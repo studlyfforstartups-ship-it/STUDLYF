@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+.env.example.save
+
+# Runtime data: never commit databases, backups, secrets or uploaded files.
+server/data/
+server/uploads/

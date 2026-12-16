@@ -1,0 +1,44 @@
+{
+  "name": "studylf",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c yellow,cyan \"node server/index.js\" \"vite\"",
+    "web": "vite",
+    "server": "node server/index.js",
+    "seed:dev": "node server/seedDev.js",
+    "dev:full": "concurrently -n API,WEB -c yellow,cyan \"node server/index.js\" \"vite\"",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:admin": "node server/admin.test.mjs",
+    "test:product": "node server/product.test.mjs",
+    "admin:create": "node server/createAdmin.js",
+    "test": "node server/admin.test.mjs && node server/product.test.mjs && node server/security.test.mjs && node server/data.test.mjs && node --test server/phase1.test.js",
+    "test:security": "node server/security.test.mjs",
+    "test:data": "node server/data.test.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "@svg-maps/india": "^2.0.0",
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "framer-motion": "^12.0.0",
+    "gsap": "^3.15.1",
+    "jsonwebtoken": "^9.0.2",
+    "lucide-react": "^0.511.0",
+    "multer": "^2.0.0",
+    "nodemailer": "^7.0.3",
+    "pdfkit": "^0.17.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "vite": "^6.1.0"
+  }
+}
