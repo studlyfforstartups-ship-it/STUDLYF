@@ -3,7 +3,11 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
+    "start": "node server/index.js",
     "dev": "concurrently -n API,WEB -c yellow,cyan \"node server/index.js\" \"vite\"",
     "web": "vite",
     "server": "node server/index.js",
@@ -14,9 +18,10 @@
     "test:admin": "node server/admin.test.mjs",
     "test:product": "node server/product.test.mjs",
     "admin:create": "node server/createAdmin.js",
-    "test": "node server/admin.test.mjs && node server/product.test.mjs && node server/security.test.mjs && node server/data.test.mjs && node --test server/phase1.test.js",
+    "test": "node server/admin.test.mjs && node server/product.test.mjs && node server/security.test.mjs && node server/data.test.mjs && node server/deploy.test.mjs && node --test server/phase1.test.js",
     "test:security": "node server/security.test.mjs",
-    "test:data": "node server/data.test.mjs"
+    "test:data": "node server/data.test.mjs",
+    "test:deploy": "node server/deploy.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

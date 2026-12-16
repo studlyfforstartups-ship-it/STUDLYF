@@ -232,6 +232,7 @@ export async function openProtectedFile(path) {
 export const api = {
   health: () => apiFetch('/api/health'),
   getPublicStats: () => apiFetch('/api/public/stats'),
+  getPublicMapMarkers: () => apiFetch('/api/public/map-markers'),
   getStartups: (params = {}) => {
     const clean = Object.fromEntries(
       Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')

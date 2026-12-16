@@ -592,6 +592,27 @@ export function initSchema() {
       updated_at TEXT NOT NULL,
       published_at TEXT
     );
+
+    -- Admin-managed map locations. No rows are seeded; the map starts empty.
+    CREATE TABLE IF NOT EXISTS map_markers (
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL DEFAULT 'startup',
+      name TEXT NOT NULL,
+      city TEXT DEFAULT '',
+      state TEXT DEFAULT '',
+      state_id TEXT DEFAULT '',
+      latitude REAL NOT NULL,
+      longitude REAL NOT NULL,
+      description TEXT DEFAULT '',
+      category TEXT DEFAULT '',
+      link TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','PUBLISHED','ARCHIVED')),
+      created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      published_at TEXT
+    );
   `);
 
   runSafeMigrations();
@@ -611,6 +632,7 @@ function runSafeMigrations() {
   db.exec("CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);");
   ensureColumn('startup_profiles', 'featured', 'INTEGER NOT NULL DEFAULT 0');
   db.exec("CREATE INDEX IF NOT EXISTS idx_content_items_status_kind ON content_items(status, kind);");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_map_markers_status ON map_markers(status);");
 
   // Account/onboarding fields. The users rebuild below normalises them into the base table.
   ensureColumn('users', 'auth_provider', "TEXT NOT NULL DEFAULT 'email'");

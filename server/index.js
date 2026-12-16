@@ -67,10 +67,12 @@ const app = express();
 /**
  * CORS allowlist. No wildcard origin for authenticated APIs.
  * - FRONTEND_ORIGIN (or CORS_ALLOWED_ORIGINS, comma separated) is authoritative.
- * - Local Vite origins are allowed only when no explicit allowlist is configured.
- * - Requests without an Origin header (curl, server-to-server) are not browser
- *   cross-origin requests and remain unaffected.
+ * - In production, the deployed STUDLYF frontend is allowed by default.
+ * - Local Vite origins are allowed only in development.
+ * - Requests without an Origin header (Railway health checks, curl, server-to-server)
+ *   are not browser cross-origin requests and remain unaffected.
  */
+const PRODUCTION_FRONTEND_ORIGIN = 'https://stud-lyf.vercel.app';
 const DEFAULT_DEV_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
@@ -87,7 +89,7 @@ const allowedOrigins = new Set(
   configuredOrigins.length > 0
     ? configuredOrigins
     : process.env.NODE_ENV === 'production'
-      ? []
+      ? [PRODUCTION_FRONTEND_ORIGIN]
       : DEFAULT_DEV_ORIGINS
 );
 const isOriginAllowed = (origin) => !origin || allowedOrigins.has(origin);
@@ -299,23 +301,26 @@ function computeProfileCompletion(row) {
 // ------------------------------------------------------------------
 // HEALTH & SYSTEM CAPABILITIES
 // ------------------------------------------------------------------
-app.get('/api/health', (req, res) => {
+// Safe liveness/readiness response. Never expose provider configuration,
+// environment values, file paths or credentials here.
+app.get('/api/health', (_req, res) => {
   try {
     db.prepare('SELECT 1').get();
-    res.json({
+    res.status(200).json({
       ok: true,
-      database: 'sqlite',
-      ai: getAiProviderStatus(),
-      email: getEmailProviderConfig(),
-      calendar: getCalendarConfigStatus(),
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.round(process.uptime()),
+      database: 'ok',
+      // Public, non-sensitive: the sign-in page uses this to show/hide the Google button.
       google: {
         configured: Boolean(
           (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim()
         ),
       },
     });
-  } catch (err) {
-    res.status(503).json({ ok: false, error: 'Database unavailable' });
+  } catch {
+    res.status(503).json({ ok: false, status: 'error', error: 'Database unavailable' });
   }
 });
 
@@ -894,6 +899,46 @@ app.get('/api/public/stats', (_req, res) => {
     },
     startupsBySector,
     opportunitiesByType,
+  });
+});
+
+// ------------------------------------------------------------------
+// PUBLIC MAP LOCATIONS (admin-managed, published records only)
+// ------------------------------------------------------------------
+function safeMarkerLink(link) {
+  if (typeof link !== 'string') return '';
+  const value = link.trim();
+  if (!value) return '';
+  if (/^https?:\/\//i.test(value)) return value;
+  if (value.startsWith('/') && !value.startsWith('//')) return value;
+  return '';
+}
+
+app.get('/api/public/map-markers', (_req, res) => {
+  const rows = db
+    .prepare(`
+      SELECT id, type, name, city, state, state_id, latitude, longitude,
+             description, category, link, status, published_at
+      FROM map_markers WHERE status = 'PUBLISHED'
+      ORDER BY published_at DESC, created_at DESC LIMIT 500
+    `)
+    .all();
+  res.json({
+    items: rows.map((row) => ({
+      id: row.id,
+      type: row.type,
+      name: row.name,
+      city: row.city || '',
+      state: row.state || '',
+      stateId: row.state_id || '',
+      latitude: Number(row.latitude),
+      longitude: Number(row.longitude),
+      description: row.description || '',
+      category: row.category || '',
+      link: safeMarkerLink(row.link),
+      status: row.status,
+    })),
+    total: rows.length,
   });
 });
 
@@ -3239,10 +3284,82 @@ app.use((err, req, res, _next) => {
 });
 
 const PORT = Number(process.env.PORT || 3001);
-if (process.env.NODE_ENV !== 'test') {
-  app.listen(PORT, () => {
-    console.log(`STUDYLF API running on http://localhost:${PORT}`);
+const isTest = process.env.NODE_ENV === 'test';
+let httpServer = null;
+let shuttingDown = false;
+
+if (!isTest) {
+  // Railway/container hosting routes traffic to 0.0.0.0 on the injected PORT.
+  httpServer = app.listen(PORT, '0.0.0.0', () => {
+    console.log(
+      JSON.stringify({
+        event: 'server_started',
+        port: PORT,
+        environment: process.env.NODE_ENV || 'development',
+        googleSignIn: Boolean(
+          (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim()
+        ),
+      })
+    );
+  });
+  httpServer.on('error', (err) => {
+    console.error(JSON.stringify({ event: 'server_error', message: err?.message }));
+    process.exit(1);
   });
 }
+
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(JSON.stringify({ event: 'shutdown_started', signal }));
+
+  const finish = (code) => {
+    try {
+      db.close();
+    } catch {
+      /* already closed */
+    }
+    console.log(JSON.stringify({ event: 'shutdown_complete', code }));
+    process.exit(code);
+  };
+
+  if (!httpServer) {
+    finish(0);
+    return;
+  }
+
+  httpServer.close((err) => {
+    if (err) {
+      console.error(JSON.stringify({ event: 'shutdown_error', message: err.message }));
+    }
+    finish(err ? 1 : 0);
+  });
+
+  // Never hang on a stuck connection during a Railway deploy/restart.
+  setTimeout(() => {
+    console.error(
+      JSON.stringify({ event: 'shutdown_timeout', message: 'Forcing exit after 10 seconds' })
+    );
+    finish(1);
+  }, 10000).unref();
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('uncaughtException', (err) => {
+  console.error(
+    JSON.stringify({ event: 'fatal', type: 'uncaughtException', message: err?.message })
+  );
+  shutdown('uncaughtException');
+});
+process.on('unhandledRejection', (reason) => {
+  console.error(
+    JSON.stringify({
+      event: 'fatal',
+      type: 'unhandledRejection',
+      message: reason?.message || String(reason),
+    })
+  );
+});
 
 export { app };

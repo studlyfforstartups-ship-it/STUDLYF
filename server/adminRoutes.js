@@ -8,7 +8,9 @@ import {
   ADMIN_PERMISSIONS,
 } from './auth.js';
 import { completionReport } from './onboarding.js';
-import { sendTransactionalEmail } from './services/emailService.js';
+import { sendTransactionalEmail, getEmailProviderConfig } from './services/emailService.js';
+import { getAiProviderStatus } from './services/aiService.js';
+import { getCalendarConfigStatus } from './services/calendarService.js';
 
 /**
  * Every route in this module is mounted behind `requireAuth` + `requireAdmin`,
@@ -490,9 +492,9 @@ export function registerAdminRoutes(app) {
       opportunitiesByType,
       recentAudit,
       integrations: {
-        ai: { configured: Boolean(process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY) },
-        email: { configured: Boolean(process.env.SMTP_HOST || process.env.RESEND_API_KEY) },
-        calendar: { configured: Boolean(process.env.GOOGLE_CALENDAR_CLIENT_EMAIL) },
+        ai: { configured: getAiProviderStatus().configured },
+        email: { configured: getEmailProviderConfig().configured },
+        calendar: { configured: getCalendarConfigStatus().configured },
       },
     });
   });

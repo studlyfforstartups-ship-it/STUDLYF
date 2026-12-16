@@ -159,6 +159,33 @@ try {
     assert.equal(r.data.stats.startups, 1);
     assert.deepEqual(r.data.startupsBySector, [{ label: 'FinTech', count: 1 }]);
   });
+
+  await check('map markers start empty and only published records are public', async () => {
+    const before = await request('GET', '/api/public/map-markers');
+    assert.equal(before.status, 200);
+    assert.deepEqual(before.data.items, []);
+
+    const now = new Date().toISOString();
+    const insert = (id, status, link) => db.prepare(`
+      INSERT INTO map_markers (id, type, name, city, state, state_id, latitude, longitude,
+        description, category, link, status, created_at, updated_at, published_at)
+      VALUES (?, 'startup', ?, 'Bengaluru', 'Karnataka', 'ka', 12.9716, 77.5946,
+        'A real published location', 'AI', ?, ?, ?, ?, ?)
+    `).run(id, `Marker ${id}`, link, status, now, now, status === 'PUBLISHED' ? now : null);
+
+    insert('map-draft', 'DRAFT', 'https://example.com');
+    insert('map-archived', 'ARCHIVED', 'https://example.com');
+    insert('map-live', 'PUBLISHED', 'javascript:alert(1)');
+
+    const after = await request('GET', '/api/public/map-markers');
+    assert.equal(after.data.items.length, 1);
+    const marker = after.data.items[0];
+    assert.equal(marker.id, 'map-live');
+    assert.equal(marker.name, 'Marker map-live');
+    assert.equal(marker.stateId, 'ka');
+    assert.equal(marker.latitude, 12.9716);
+    assert.equal(marker.link, ''); // unsafe link sanitised server-side
+  });
 } catch (err) {
   console.error(err);
 } finally {

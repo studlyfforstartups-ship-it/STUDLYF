@@ -15,13 +15,7 @@ const EASE_OUT_EXPO = [0.22, 1, 0.36, 1];
  */
 export const Hero = React.forwardRef(function Hero(
   {
-    startups,
-    savedIds,
-    viewCounts,
-    onToggleSave,
-    onViewDetails,
     onOpenFounderJoin,
-    isDetailOpen = false,
     userSession,
     onOpenAuth,
     onOpenWorkspace,
@@ -104,16 +98,7 @@ export const Hero = React.forwardRef(function Hero(
               <circle cx="250" cy="250" r="235" fill="none" stroke="currentColor" strokeWidth="0.7" />
             </svg>
 
-            <InteractiveIndiaMap
-              startups={startups}
-              savedIds={savedIds}
-              viewCounts={viewCounts}
-              onToggleSave={onToggleSave}
-              onViewDetails={onViewDetails}
-              onOpenFounderJoin={onOpenFounderJoin}
-              autoPlay
-              isDetailOpen={isDetailOpen}
-            />
+            <InteractiveIndiaMap onOpenFounderJoin={onOpenFounderJoin} />
           </div>
         </div>
 
