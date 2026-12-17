@@ -1,9 +1,11 @@
+// Exercises MongoDB (in-memory MongoDB-compatible driver mode); no SQLite.
 /**
  * Production-deployment smoke tests.
  *
  * Launches the real Express server as a child process with production-like
  * environment and verifies health, CORS, safe logging and graceful shutdown.
- * Uses an isolated temp database; no real data is touched.
+ * The healthy-server spawn uses an isolated in-memory MongoDB store; no real
+ * data or external database is touched.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,11 +30,14 @@ async function check(name, fn) {
 
 const env = {
   ...process.env,
-  NODE_ENV: 'production',
+  // Run in development mode with an explicit CORS origin, but connect the server
+  // to the in-memory MongoDB store so the real data layer is exercised.
+  NODE_ENV: 'development',
+  MONGODB_TEST_MODE: '1',
+  MONGODB_DB_NAME: `studlyf-deploy-test-${port}`,
   PORT: String(port),
   JWT_SECRET: 'production-test-secret-1234567890abcdef',
-  FRONTEND_ORIGIN: '',
-  STUDLY_DB_PATH: path.join(tmpDir, 'deploy-test.db'),
+  FRONTEND_ORIGIN: 'https://stud-lyf.vercel.app',
   STUDLY_UPLOAD_DIR: path.join(tmpDir, 'uploads'),
 };
 
@@ -66,6 +71,42 @@ try {
     assert.equal(pkg.scripts.start, 'node server/index.js');
   });
 
+  await check('production fails fast when MongoDB configuration is missing', async () => {
+    const failEnv = {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(port + 1),
+      JWT_SECRET: 'production-test-secret-1234567890abcdef',
+      MONGODB_URI: '',
+      MONGODB_DB_NAME: '',
+    };
+    const failing = spawn(process.execPath, ['server/index.js'], {
+      cwd: process.cwd(), env: failEnv, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    failing.stdout.on('data', (d) => { output += d.toString(); });
+    failing.stderr.on('data', (d) => { output += d.toString(); });
+    const code = await Promise.race([
+      new Promise((resolve) => failing.once('exit', resolve)),
+      new Promise((resolve) => setTimeout(() => resolve('timeout'), 8000)),
+    ]);
+    if (code === 'timeout') failing.kill('SIGKILL');
+    assert.equal(code, 1);
+    assert.match(output, /MONGODB_URI|MONGODB_DB_NAME/);
+  });
+
+  await check('production requires STORAGE_PROVIDER=s3', async () => {
+    const storage = await import('./storage.js');
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    delete process.env.STORAGE_PROVIDER;
+    try {
+      assert.throws(() => storage.requireStorageConfig(), /STORAGE_PROVIDER=s3/);
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
+
   await waitForHealth();
 
   await check('production health response is safe and minimal', async () => {
@@ -75,6 +116,7 @@ try {
     assert.equal(body.ok, true);
     assert.equal(body.status, 'ok');
     assert.equal(body.database, 'ok');
+    assert.equal(body.databaseProvider, 'mongodb');
     assert.equal(typeof body.google.configured, 'boolean');
     for (const key of ['ai', 'email', 'calendar', 'requiredEnv', 'from', 'host']) {
       assert.ok(!(key in body), `${key} must not be exposed`);

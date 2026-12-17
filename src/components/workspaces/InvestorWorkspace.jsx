@@ -538,7 +538,7 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onOpenPro
                           <strong className="text-[#0E1012]">STUDYLF AI:</strong>{' '}
                           {workspace?.aiConfig?.configured
                             ? `Connected (${workspace.aiConfig.provider})`
-                            : 'Not configured (GEMINI_API_KEY / OPENAI_API_KEY required)'}
+                            : 'Not configured (AI provider required on server)'}
                         </p>
                         <p>
                           <strong className="text-[#0E1012]">Google Calendar:</strong>{' '}

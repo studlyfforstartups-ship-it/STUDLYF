@@ -23,6 +23,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { SiteAnnouncements } from './components/SiteAnnouncements';
 import { RolePortalHeader } from './components/RolePortalHeader';
 import { AuthGate, destinationFor, useAuth } from './components/AuthGate';
+import { startupMapDemoData } from './data/startupMapDemoData';
 
 const InvestorPage = lazy(() =>
   import('./pages/InvestorPage').then((m) => ({
@@ -121,6 +122,27 @@ export default function App() {
   const isAdminRoute = location.pathname.startsWith('/adminportal');
 
   const [startups, setStartups] = useState([]);
+
+  /**
+   * LANDING-PAGE DEMONSTRATION LAYER (frontend presentation only).
+   *
+   * Real, API-backed startups always take part in this list. The static demo
+   * entries in `startupMapDemoData` keep the public landing-page map, hover
+   * cards and discovery drawer visually rich even when the database is empty,
+   * and they are never removed when real profiles are later published.
+   *
+   * These entries are plain frontend constants: they are NOT users, accounts,
+   * applications, grants, opportunities or platform activity. They are never
+   * sent to the API/MongoDB, never counted in dashboard or public statistics,
+   * and are scoped to the landing page only. All other pages keep using the
+   * real `startups` array from the backend.
+   */
+  const landingStartups = useMemo(() => {
+    const realStartups = Array.isArray(startups) ? startups : [];
+    if (realStartups.length === 0) return startupMapDemoData;
+    return [...startupMapDemoData, ...realStartups];
+  }, [startups]);
+
   const [loadingStartups, setLoadingStartups] = useState(true);
   const [opportunities, setOpportunities] = useState({
     grants: [],
@@ -651,7 +673,7 @@ export default function App() {
                   {/* 1. Initial Viewport: Split-screen Brand Narrative + Interactive Animated Map of India */}
                   <Hero
                     ref={heroRef}
-                    startups={startups}
+                    startups={landingStartups}
                     savedIds={savedIds}
                     viewCounts={viewCounts}
                     onToggleSave={handleToggleSave}

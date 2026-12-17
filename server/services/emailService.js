@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
-import { db } from '../db.js';
+import { insertOne } from '../store.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -28,7 +28,7 @@ export function getEmailProviderConfig() {
   };
 }
 
-function logEmailAttempt({
+async function logEmailAttempt({
   userId = null,
   recipientEmail,
   eventType = 'notification',
@@ -40,24 +40,20 @@ function logEmailAttempt({
 }) {
   const id = `eml-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO email_logs (
-      id, user_id, recipient_email, event_type, subject, provider, status,
-      provider_message_id, error_message, attempt_count, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-  `).run(
+  await insertOne('email_logs', {
     id,
-    userId,
-    recipientEmail || '',
-    eventType,
+    user_id: userId,
+    recipient_email: recipientEmail || '',
+    event_type: eventType,
     subject,
-    provider || null,
+    provider: provider || null,
     status,
-    providerMessageId,
-    errorMessage,
-    now,
-    now
-  );
+    provider_message_id: providerMessageId,
+    error_message: errorMessage,
+    attempt_count: 1,
+    created_at: now,
+    updated_at: now,
+  });
   return id;
 }
 
@@ -72,7 +68,7 @@ export async function sendTransactionalEmail({
 }) {
   if (!to || typeof to !== 'string' || !EMAIL_RE.test(to.trim())) {
     const error = 'Invalid recipient email address.';
-    const logId = logEmailAttempt({
+    const logId = await logEmailAttempt({
       userId,
       recipientEmail: String(to || ''),
       eventType,
@@ -90,7 +86,7 @@ export async function sendTransactionalEmail({
   if (!cfg.configured) {
     const error =
       'Email provider not configured. Set RESEND_API_KEY or SMTP_HOST/SMTP_USER/SMTP_PASS on the server.';
-    const logId = logEmailAttempt({
+    const logId = await logEmailAttempt({
       userId,
       recipientEmail: recipient,
       eventType,
@@ -134,7 +130,7 @@ export async function sendTransactionalEmail({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const error = data.message || `Resend API error (${res.status})`;
-        const logId = logEmailAttempt({
+        const logId = await logEmailAttempt({
           userId,
           recipientEmail: recipient,
           eventType,
@@ -146,7 +142,7 @@ export async function sendTransactionalEmail({
         return { sent: false, status: 'failed', provider: 'resend', logId, error };
       }
 
-      const logId = logEmailAttempt({
+      const logId = await logEmailAttempt({
         userId,
         recipientEmail: recipient,
         eventType,
@@ -185,7 +181,7 @@ export async function sendTransactionalEmail({
       attachments,
     });
 
-    const logId = logEmailAttempt({
+    const logId = await logEmailAttempt({
       userId,
       recipientEmail: recipient,
       eventType,
@@ -204,7 +200,7 @@ export async function sendTransactionalEmail({
     };
   } catch (err) {
     const error = err instanceof Error ? err.message : 'Email delivery failed';
-    const logId = logEmailAttempt({
+    const logId = await logEmailAttempt({
       userId,
       recipientEmail: recipient,
       eventType,
@@ -239,19 +235,17 @@ export async function createNotificationAndEmail({
   const id = `ntf-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
 
-  db.prepare(`
-    INSERT INTO notifications (id, user_id, type, title, body, email_status, email_detail, is_read, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-  `).run(
+  await insertOne('notifications', {
     id,
-    userId,
+    user_id: userId,
     type,
     title,
     body,
-    emailResult.status,
-    emailResult.messageId || emailResult.error || null,
-    now
-  );
+    email_status: emailResult.status,
+    email_detail: emailResult.messageId || emailResult.error || null,
+    is_read: 0,
+    created_at: now,
+  });
 
   return { notificationId: id, emailResult };
 }

@@ -92,7 +92,7 @@ export function StudylfAiPanel({
 
     if (!getStoredToken() || !liveAiStatus.configured) {
       setInlineNotice(
-        'Live AI is unavailable. Sign in and configure GEMINI_API_KEY or OPENAI_API_KEY on the server to use STUDYLF AI.'
+        'Live AI is unavailable. Sign in and ask an administrator to configure the AI provider on the server.'
       );
       setLoading(false);
       return;
@@ -190,15 +190,8 @@ export function StudylfAiPanel({
           <div className="flex items-center gap-2">
             <Info className="h-4 w-4 shrink-0 text-[#3B49DF]" aria-hidden="true" />
             <span>
-              <strong>Live AI unavailable:</strong> Sign in and configure{' '}
-              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px]">
-                GEMINI_API_KEY
-              </code>{' '}
-              or{' '}
-              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px]">
-                OPENAI_API_KEY
-              </code>{' '}
-              on the server for live AI responses.
+              <strong>Live AI unavailable:</strong> Sign in and ask an administrator to configure
+              the AI provider on the server for live responses.
             </span>
           </div>
         </div>

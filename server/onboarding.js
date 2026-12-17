@@ -1,5 +1,4 @@
-import crypto from 'node:crypto';
-import { db } from './db.js';
+import { findOne, find, insertOne, updateOne, newId, now } from './store.js';
 import { requireAuth, signToken } from './auth.js';
 import { text as validatedText, stringArray, url as validateUrl } from './validation.js';
 
@@ -32,13 +31,17 @@ function asUrl(value) {
   return validateUrl(value, 'URL', { max: 1000 });
 }
 
-export function getAuthUser(userId) {
-  return db.prepare(`
-    SELECT id, full_name, email, phone, role, email_verified, avatar_url,
-           auth_provider, provider_account_id, onboarding_completed, token_version,
-           account_status, created_at, updated_at
-    FROM users WHERE id = ?
-  `).get(userId);
+/** MongoDB equivalent of SQL `SET col = COALESCE(?, col)`: skip null/undefined values. */
+function setCoalesced(target, values) {
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== null && value !== undefined) target[key] = value;
+  }
+  return target;
+}
+
+/** Returns the full user document (safeUser picks the public fields). */
+export async function getAuthUser(userId) {
+  return findOne('users', { id: userId });
 }
 
 export function safeUser(user) {
@@ -61,13 +64,15 @@ export function safeUser(user) {
   };
 }
 
-function roleProfile(role, userId) {
+async function roleProfile(role, userId) {
   if (!role) return null;
   if (role === 'founder') {
-    const founder = db.prepare('SELECT * FROM founder_profiles WHERE user_id = ?').get(userId) || {};
-    const startup = db.prepare(
-      'SELECT * FROM startup_profiles WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 1'
-    ).get(userId) || {};
+    const founder = (await findOne('founder_profiles', { user_id: userId })) || {};
+    const startups = await find('startup_profiles', { owner_user_id: userId }, {
+      sort: { updated_at: -1 },
+      limit: 1,
+    });
+    const startup = startups[0] || {};
     return {
       ...founder,
       lookingFor: parseJson(founder.looking_for_json),
@@ -86,7 +91,7 @@ function roleProfile(role, userId) {
     };
   }
   if (role === 'investor') {
-    const row = db.prepare('SELECT * FROM investor_profiles WHERE user_id = ?').get(userId) || {};
+    const row = (await findOne('investor_profiles', { user_id: userId })) || {};
     return {
       ...row,
       preferredIndustries: parseJson(row.preferred_industries_json),
@@ -99,7 +104,7 @@ function roleProfile(role, userId) {
   }
   if (role === 'mentor' || role === 'expert') {
     const table = ROLE_TABLES[role];
-    const row = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).get(userId) || {};
+    const row = (await findOne(table, { user_id: userId })) || {};
     return {
       ...row,
       skills: parseJson(row.skills_json),
@@ -111,9 +116,9 @@ function roleProfile(role, userId) {
 }
 
 /** Required fields unlock the dashboard; optional fields can be skipped and finished later. */
-export function completionReport(user) {
+export async function completionReport(user) {
   const role = user?.role || null;
-  const p = role ? roleProfile(role, user.id) : null;
+  const p = role ? await roleProfile(role, user.id) : null;
   const checks = [];
   const add = (label, done, required) => checks.push({ label, done: Boolean(done), required });
   add('Full name', user?.full_name, true);
@@ -179,9 +184,10 @@ export function completionReport(user) {
   };
 }
 
-export function onboardingStatus(user) {
+/** NOTE: async (MongoDB lookups) — callers MUST await this. */
+export async function onboardingStatus(user) {
   const role = user?.role || null;
-  const completion = completionReport(user);
+  const completion = await completionReport(user);
   let nextStep = 'done';
   if (!role) nextStep = 'role';
   else if (!user.onboarding_completed) nextStep = role;
@@ -195,73 +201,72 @@ export function onboardingStatus(user) {
   };
 }
 
-export function buildAuthResponse(user) {
+/** NOTE: async — callers MUST await this. */
+export async function buildAuthResponse(user) {
   return {
     token: signToken(user),
     user: safeUser(user),
-    onboarding: onboardingStatus(user),
+    onboarding: await onboardingStatus(user),
   };
 }
 
-function ensureRoleRow(userId, role, user) {
-  const now = new Date().toISOString();
+async function ensureRoleRow(userId, role, user) {
+  const timestamp = now();
   if (role === 'founder') {
-    if (!db.prepare('SELECT user_id FROM founder_profiles WHERE user_id = ?').get(userId)) {
-      db.prepare('INSERT INTO founder_profiles (user_id, updated_at) VALUES (?, ?)').run(userId, now);
+    if (!(await findOne('founder_profiles', { user_id: userId }))) {
+      await insertOne('founder_profiles', { user_id: userId, updated_at: timestamp });
     }
   } else if (role === 'investor') {
-    if (!db.prepare('SELECT user_id FROM investor_profiles WHERE user_id = ?').get(userId)) {
-      db.prepare('INSERT INTO investor_profiles (user_id, updated_at) VALUES (?, ?)').run(userId, now);
+    if (!(await findOne('investor_profiles', { user_id: userId }))) {
+      await insertOne('investor_profiles', { user_id: userId, updated_at: timestamp });
     }
-    if (!db.prepare("SELECT id FROM shortlists WHERE investor_user_id = ?").get(userId)) {
-      db.prepare('INSERT INTO shortlists (id, investor_user_id, name, created_at) VALUES (?, ?, ?, ?)').run(
-        `sl-${crypto.randomUUID()}`,
-        userId,
-        'Primary Watchlist',
-        now
-      );
+    if (!(await findOne('shortlists', { investor_user_id: userId }))) {
+      await insertOne('shortlists', {
+        id: newId('sl'),
+        investor_user_id: userId,
+        name: 'Primary Watchlist',
+        created_at: timestamp,
+      });
     }
   } else if (ROLE_TABLES[role]) {
     const table = ROLE_TABLES[role];
-    if (!db.prepare(`SELECT id FROM ${table} WHERE user_id = ?`).get(userId)) {
-      db.prepare(`
-        INSERT INTO ${table} (id, user_id, name, email, expertise, industry, description, is_verified, updated_at)
-        VALUES (?, ?, ?, ?, '', 'Cross-Sector', '', 0, ?)
-      `).run(`${role === 'mentor' ? 'mtr' : 'exp'}-${crypto.randomUUID()}`, userId, user.full_name, user.email, now);
+    if (!(await findOne(table, { user_id: userId }))) {
+      await insertOne(table, {
+        id: newId(role === 'mentor' ? 'mtr' : 'exp'),
+        user_id: userId,
+        name: user.full_name,
+        email: user.email,
+        expertise: '',
+        industry: 'Cross-Sector',
+        description: '',
+        is_verified: 0,
+        updated_at: timestamp,
+      });
     }
   }
 }
 
-function saveRoleProfile(user, body) {
+async function saveRoleProfile(user, body) {
   const role = user.role;
-  const now = new Date().toISOString();
-  ensureRoleRow(user.id, role, user);
+  const timestamp = now();
+  await ensureRoleRow(user.id, role, user);
 
   const profileImage = asUrl(body.profileImage);
   if (profileImage) {
-    db.prepare('UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?').run(profileImage, now, user.id);
+    await updateOne('users', { id: user.id }, { $set: { avatar_url: profileImage, updated_at: timestamp } });
   }
 
   if (role === 'founder') {
     const lookingFor = JSON.stringify(asArray(body.lookingFor));
-    db.prepare(`
-      UPDATE founder_profiles
-      SET bio = COALESCE(?, bio), linkedin = COALESCE(?, linkedin),
-          city = COALESCE(?, city), state = COALESCE(?, state),
-          location = COALESCE(?, location), looking_for_json = ?,
-          profile_image_url = COALESCE(?, profile_image_url), updated_at = ?
-      WHERE user_id = ?
-    `).run(
-      asText(body.bio) || null,
-      asUrl(body.linkedin) || null,
-      asText(body.city) || null,
-      asText(body.state) || null,
-      [asText(body.city), asText(body.state)].filter(Boolean).join(', ') || null,
-      lookingFor,
-      profileImage || null,
-      now,
-      user.id
-    );
+    const founderSet = setCoalesced({ looking_for_json: lookingFor, updated_at: timestamp }, {
+      bio: asText(body.bio) || null,
+      linkedin: asUrl(body.linkedin) || null,
+      city: asText(body.city) || null,
+      state: asText(body.state) || null,
+      location: [asText(body.city), asText(body.state)].filter(Boolean).join(', ') || null,
+      profile_image_url: profileImage || null,
+    });
+    await updateOne('founder_profiles', { user_id: user.id }, { $set: founderSet });
 
     const startupFields = {
       name: asText(body.startupName),
@@ -272,213 +277,172 @@ function saveRoleProfile(user, body) {
       website: asText(body.website),
       fundingStage: asText(body.stage || body.fundingStage),
     };
-    const existing = db.prepare(
-      'SELECT id FROM startup_profiles WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 1'
-    ).get(user.id);
-    if (existing) {
-      db.prepare(`
-        UPDATE startup_profiles SET
-          name = COALESCE(?, name), description = COALESCE(?, description),
-          short_description = COALESCE(?, short_description), industry = COALESCE(?, industry),
-          headquarters = COALESCE(?, headquarters), state_name = COALESCE(?, state_name),
-          website = COALESCE(?, website), funding_stage = COALESCE(?, funding_stage),
-          founder_details = COALESCE(?, founder_details), updated_at = ?
-        WHERE id = ?
-      `).run(
-        startupFields.name || null,
-        startupFields.description || null,
-        startupFields.description.slice(0, 180) || null,
-        startupFields.industry || null,
-        startupFields.headquarters || null,
-        startupFields.stateName || null,
-        startupFields.website || null,
-        startupFields.fundingStage || null,
-        user.full_name,
-        now,
-        existing.id
-      );
+    const existing = await find('startup_profiles', { owner_user_id: user.id }, {
+      sort: { updated_at: -1 },
+      limit: 1,
+    });
+    const startup = existing[0];
+    if (startup) {
+      const startupSet = setCoalesced({ updated_at: timestamp }, {
+        name: startupFields.name || null,
+        description: startupFields.description || null,
+        short_description: startupFields.description.slice(0, 180) || null,
+        industry: startupFields.industry || null,
+        headquarters: startupFields.headquarters || null,
+        state_name: startupFields.stateName || null,
+        website: startupFields.website || null,
+        funding_stage: startupFields.fundingStage || null,
+        founder_details: user.full_name,
+      });
+      await updateOne('startup_profiles', { id: startup.id }, { $set: startupSet });
     } else if (startupFields.name) {
-      db.prepare(`
-        INSERT INTO startup_profiles (
-          id, owner_user_id, name, short_description, description, industry,
-          state_id, state_name, headquarters, founder_details, funding_stage,
-          is_verified, verification_status, source_name, provenance, popularity_score,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 'ka', ?, ?, ?, ?, 0, 'User submitted', 'User submitted',
-          'Submitted directly by founder during onboarding', 55, ?, ?)
-      `).run(
-        `stp-${crypto.randomUUID()}`,
-        user.id,
-        startupFields.name,
-        startupFields.description.slice(0, 180),
-        startupFields.description,
-        startupFields.industry || 'Other',
-        startupFields.stateName || 'Karnataka',
-        startupFields.headquarters || '',
-        user.full_name,
-        startupFields.fundingStage || 'Idea',
-        now,
-        now
-      );
+      await insertOne('startup_profiles', {
+        id: newId('stp'),
+        owner_user_id: user.id,
+        name: startupFields.name,
+        short_description: startupFields.description.slice(0, 180),
+        description: startupFields.description,
+        industry: startupFields.industry || 'Other',
+        state_id: 'ka',
+        state_name: startupFields.stateName || 'Karnataka',
+        headquarters: startupFields.headquarters || '',
+        founder_details: user.full_name,
+        funding_stage: startupFields.fundingStage || 'Idea',
+        is_verified: 0,
+        verification_status: 'User submitted',
+        source_name: 'User submitted',
+        provenance: 'Submitted directly by founder during onboarding',
+        popularity_score: 55,
+        created_at: timestamp,
+        updated_at: timestamp,
+      });
     }
   } else if (role === 'investor') {
-    db.prepare(`
-      UPDATE investor_profiles SET
-        organization = COALESCE(?, organization), investor_type = COALESCE(?, investor_type),
-        website = COALESCE(?, website), location = COALESCE(?, location),
-        city = COALESCE(?, city), state = COALESCE(?, state), bio = COALESCE(?, bio),
-        linkedin = COALESCE(?, linkedin), investment_range = COALESCE(?, investment_range),
-        investment_experience = COALESCE(?, investment_experience),
-        portfolio_info = COALESCE(?, portfolio_info),
-        investment_preferences = COALESCE(?, investment_preferences),
-        preferred_industries_json = COALESCE(?, preferred_industries_json),
-        investment_stages_json = COALESCE(?, investment_stages_json),
-        preferred_locations_json = COALESCE(?, preferred_locations_json),
-        investment_interests_json = COALESCE(?, investment_interests_json),
-        geographic_preference = COALESCE(?, geographic_preference),
-        looking_for_json = COALESCE(?, looking_for_json),
-        profile_image_url = COALESCE(?, profile_image_url), updated_at = ?
-      WHERE user_id = ?
-    `).run(
-      asText(body.organization) || null,
-      asText(body.investorType) || null,
-      asUrl(body.website) || null,
-      [asText(body.city), asText(body.state)].filter(Boolean).join(', ') || null,
-      asText(body.city) || null,
-      asText(body.state) || null,
-      asText(body.bio) || null,
-      asUrl(body.linkedin) || null,
-      asText(body.investmentRange) || null,
-      asText(body.investmentExperience) || null,
-      asText(body.portfolioInfo) || null,
-      asText(body.lookingForText || body.investmentPreferences) || null,
-      body.sectors ? JSON.stringify(asArray(body.sectors)) : null,
-      body.stages ? JSON.stringify(asArray(body.stages)) : null,
-      body.preferredLocations ? JSON.stringify(asArray(body.preferredLocations)) : null,
-      body.interests ? JSON.stringify(asArray(body.interests)) : null,
-      asText(body.geographicPreference) || null,
-      body.lookingFor ? JSON.stringify(asArray(body.lookingFor)) : null,
-      profileImage || null,
-      now,
-      user.id
-    );
+    const investorSet = setCoalesced({ updated_at: timestamp }, {
+      organization: asText(body.organization) || null,
+      investor_type: asText(body.investorType) || null,
+      website: asUrl(body.website) || null,
+      location: [asText(body.city), asText(body.state)].filter(Boolean).join(', ') || null,
+      city: asText(body.city) || null,
+      state: asText(body.state) || null,
+      bio: asText(body.bio) || null,
+      linkedin: asUrl(body.linkedin) || null,
+      investment_range: asText(body.investmentRange) || null,
+      investment_experience: asText(body.investmentExperience) || null,
+      portfolio_info: asText(body.portfolioInfo) || null,
+      investment_preferences: asText(body.lookingForText || body.investmentPreferences) || null,
+      preferred_industries_json: body.sectors ? JSON.stringify(asArray(body.sectors)) : null,
+      investment_stages_json: body.stages ? JSON.stringify(asArray(body.stages)) : null,
+      preferred_locations_json: body.preferredLocations ? JSON.stringify(asArray(body.preferredLocations)) : null,
+      investment_interests_json: body.interests ? JSON.stringify(asArray(body.interests)) : null,
+      geographic_preference: asText(body.geographicPreference) || null,
+      looking_for_json: body.lookingFor ? JSON.stringify(asArray(body.lookingFor)) : null,
+      profile_image_url: profileImage || null,
+    });
+    await updateOne('investor_profiles', { user_id: user.id }, { $set: investorSet });
   } else if (ROLE_TABLES[role]) {
     const table = ROLE_TABLES[role];
-    db.prepare(`
-      UPDATE ${table} SET
-        name = COALESCE(?, name), description = COALESCE(?, description),
-        expertise = COALESCE(?, expertise), experience_years = COALESCE(?, experience_years),
-        industry = COALESCE(?, industry), organization = COALESCE(?, organization),
-        availability = COALESCE(?, availability), linkedin = COALESCE(?, linkedin),
-        website = COALESCE(?, website), city = COALESCE(?, city), state = COALESCE(?, state),
-        current_designation = COALESCE(?, current_designation),
-        previous_experience = COALESCE(?, previous_experience),
-        skills_json = COALESCE(?, skills_json), help_founders_json = COALESCE(?, help_founders_json),
-        profile_image_url = COALESCE(?, profile_image_url), updated_at = ?
-      WHERE user_id = ?
-    `).run(
-      asText(body.fullName) || null,
-      asText(body.bio) || null,
-      asText(body.expertise) || null,
-      asText(body.experienceYears) || null,
-      asText(body.industry) || null,
-      asText(body.currentDesignation) || null,
-      asText(body.availability) || null,
-      asUrl(body.linkedin) || null,
-      asUrl(body.website) || null,
-      asText(body.city) || null,
-      asText(body.state) || null,
-      asText(body.currentDesignation) || null,
-      asText(body.previousExperience) || null,
-      body.skills ? JSON.stringify(asArray(body.skills)) : null,
-      body.helpFounders ? JSON.stringify(asArray(body.helpFounders)) : null,
-      profileImage || null,
-      now,
-      user.id
-    );
+    const roleSet = setCoalesced({ updated_at: timestamp }, {
+      name: asText(body.fullName) || null,
+      description: asText(body.bio) || null,
+      expertise: asText(body.expertise) || null,
+      experience_years: asText(body.experienceYears) || null,
+      industry: asText(body.industry) || null,
+      organization: asText(body.currentDesignation) || null,
+      availability: asText(body.availability) || null,
+      linkedin: asUrl(body.linkedin) || null,
+      website: asUrl(body.website) || null,
+      city: asText(body.city) || null,
+      state: asText(body.state) || null,
+      current_designation: asText(body.currentDesignation) || null,
+      previous_experience: asText(body.previousExperience) || null,
+      skills_json: body.skills ? JSON.stringify(asArray(body.skills)) : null,
+      help_founders_json: body.helpFounders ? JSON.stringify(asArray(body.helpFounders)) : null,
+      profile_image_url: profileImage || null,
+    });
+    await updateOne(table, { user_id: user.id }, { $set: roleSet });
   }
 
   const fullName = asText(body.fullName);
   if (fullName) {
-    db.prepare('UPDATE users SET full_name = ?, updated_at = ? WHERE id = ?').run(fullName, now, user.id);
+    await updateOne('users', { id: user.id }, { $set: { full_name: fullName, updated_at: timestamp } });
   }
 
-  const refreshed = getAuthUser(user.id);
-  const report = completionReport(refreshed);
+  const refreshed = await getAuthUser(user.id);
+  const report = await completionReport(refreshed);
   if (report.required.missing.length === 0) {
-    db.prepare('UPDATE users SET onboarding_completed = 1, updated_at = ? WHERE id = ?').run(now, user.id);
+    await updateOne('users', { id: user.id }, { $set: { onboarding_completed: 1, updated_at: timestamp } });
   }
   return getAuthUser(user.id);
 }
 
-function statusResponse(userId) {
-  const user = getAuthUser(userId);
+async function statusResponse(userId) {
+  const user = await getAuthUser(userId);
   return {
     user: safeUser(user),
-    onboarding: onboardingStatus(user),
-    profile: roleProfile(user.role, user.id),
-    completion: completionReport(user),
+    onboarding: await onboardingStatus(user),
+    profile: await roleProfile(user.role, user.id),
+    completion: await completionReport(user),
   };
 }
 
 export function registerOnboardingRoutes(app) {
-  app.get('/api/onboarding/status', requireAuth, (req, res) => {
-    res.json(statusResponse(req.user.id));
+  app.get('/api/onboarding/status', requireAuth, async (req, res) => {
+    res.json(await statusResponse(req.user.id));
   });
 
-  app.post('/api/onboarding/role', requireAuth, (req, res) => {
+  app.post('/api/onboarding/role', requireAuth, async (req, res) => {
     const role = req.body?.role;
     if (!VALID_ROLES.includes(role)) {
       return res.status(400).json({ error: 'Choose a valid role: founder, investor, or mentor.' });
     }
-    const now = new Date().toISOString();
-    db.prepare('UPDATE users SET role = ?, onboarding_completed = 0, updated_at = ? WHERE id = ?')
-      .run(role, now, req.user.id);
-    const user = getAuthUser(req.user.id);
-    ensureRoleRow(user.id, role, user);
-    res.json(statusResponse(user.id));
+    const timestamp = now();
+    await updateOne('users', { id: req.user.id }, {
+      $set: { role, onboarding_completed: 0, updated_at: timestamp },
+    });
+    const user = await getAuthUser(req.user.id);
+    await ensureRoleRow(user.id, role, user);
+    res.json(await statusResponse(user.id));
   });
 
-  app.patch('/api/onboarding/profile', requireAuth, (req, res) => {
+  app.patch('/api/onboarding/profile', requireAuth, async (req, res) => {
     if (!req.user.role) {
       return res.status(400).json({ error: 'Select a role before completing your profile.' });
     }
-    const user = saveRoleProfile(req.user, req.body || {});
-    res.json(statusResponse(user.id));
+    const user = await saveRoleProfile(req.user, req.body || {});
+    res.json(await statusResponse(user.id));
   });
 
   for (const role of VALID_ROLES) {
-    app.patch(`/api/onboarding/${role}`, requireAuth, (req, res) => {
+    app.patch(`/api/onboarding/${role}`, requireAuth, async (req, res) => {
       if (req.user.role !== role) {
         return res.status(403).json({ error: 'This onboarding step does not match your role.' });
       }
-      const user = saveRoleProfile(req.user, req.body || {});
-      res.json(statusResponse(user.id));
+      const user = await saveRoleProfile(req.user, req.body || {});
+      res.json(await statusResponse(user.id));
     });
   }
 
-  app.get('/api/profile', requireAuth, (req, res) => {
-    res.json(statusResponse(req.user.id));
+  app.get('/api/profile', requireAuth, async (req, res) => {
+    res.json(await statusResponse(req.user.id));
   });
 
-  app.patch('/api/profile', requireAuth, (req, res) => {
-    const now = new Date().toISOString();
+  app.patch('/api/profile', requireAuth, async (req, res) => {
+    const timestamp = now();
     const fullName = asText(req.body?.fullName);
     const phone = asText(req.body?.phone);
     const profileImage = asUrl(req.body?.profileImage);
     if (fullName || phone || profileImage) {
-      db.prepare(`
-        UPDATE users SET
-          full_name = COALESCE(?, full_name),
-          phone = COALESCE(?, phone),
-          avatar_url = COALESCE(?, avatar_url),
-          updated_at = ?
-        WHERE id = ?
-      `).run(fullName || null, phone || null, profileImage || null, now, req.user.id);
+      const userSet = setCoalesced({ updated_at: timestamp }, {
+        full_name: fullName || null,
+        phone: phone || null,
+        avatar_url: profileImage || null,
+      });
+      await updateOne('users', { id: req.user.id }, { $set: userSet });
     }
     if (req.user.role && req.body?.profile) {
-      saveRoleProfile(getAuthUser(req.user.id), req.body.profile);
+      await saveRoleProfile(await getAuthUser(req.user.id), req.body.profile);
     }
-    res.json(statusResponse(req.user.id));
+    res.json(await statusResponse(req.user.id));
   });
 }

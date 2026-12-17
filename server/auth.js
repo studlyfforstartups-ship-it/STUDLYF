@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import jwt from 'jsonwebtoken';
-import { db } from './db.js';
+import { find, findOne, upsert, deleteMany, now } from './store.js';
 
 const SECRET_FILE = path.resolve(process.cwd(), 'server/data/.jwt_secret');
 
@@ -45,13 +45,6 @@ function getJwtSecret() {
 
 const JWT_SECRET = getJwtSecret();
 
-const USER_SELECT = `
-  SELECT id, full_name, email, phone, role, email_verified, avatar_url,
-         auth_provider, provider_account_id, onboarding_completed, token_version,
-         account_status, created_at, updated_at
-  FROM users WHERE id = ?
-`;
-
 export function signToken(user) {
   return jwt.sign(
     {
@@ -79,29 +72,34 @@ function tokenHash(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
 }
 
-/** Server-side logout. Keeps the token invalid until its natural expiry. */
-export function revokeToken(token) {
+/**
+ * Server-side logout. Keeps the token invalid until its natural expiry.
+ * NOTE: async — callers MUST await this.
+ */
+export async function revokeToken(token) {
   try {
     const payload = verifyToken(token);
     const expiresAt = new Date((payload.exp || 0) * 1000).toISOString();
-    db.prepare(`
-      INSERT OR REPLACE INTO auth_revocations (token_hash, expires_at, revoked_at)
-      VALUES (?, ?, ?)
-    `).run(tokenHash(token), expiresAt, new Date().toISOString());
+    const hash = tokenHash(token);
+    await upsert('auth_revocations', { token_hash: hash }, {
+      token_hash: hash,
+      expires_at: expiresAt,
+      revoked_at: now(),
+    });
     return true;
   } catch {
     return false;
   }
 }
 
-function isRevoked(token) {
-  const row = db.prepare('SELECT 1 FROM auth_revocations WHERE token_hash = ?').get(tokenHash(token));
+async function isRevoked(token) {
+  const row = await findOne('auth_revocations', { token_hash: tokenHash(token) });
   return Boolean(row);
 }
 
-function pruneRevocations() {
+async function pruneRevocations() {
   try {
-    db.prepare('DELETE FROM auth_revocations WHERE expires_at < ?').run(new Date().toISOString());
+    await deleteMany('auth_revocations', { expires_at: { $lt: now() } });
   } catch {
     // Non-critical cleanup.
   }
@@ -123,7 +121,7 @@ class AuthError extends Error {
  * A supplied-but-invalid/revoked token is rejected rather than silently
  * downgraded to "anonymous".
  */
-function resolveAuthenticatedUser(req) {
+async function resolveAuthenticatedUser(req) {
   const header = req.headers.authorization || '';
   if (!header.startsWith('Bearer ')) return null;
 
@@ -138,10 +136,10 @@ function resolveAuthenticatedUser(req) {
   } catch {
     throw new AuthError(401, 'INVALID_SESSION', 'Invalid or expired session token');
   }
-  if (isRevoked(token)) {
+  if (await isRevoked(token)) {
     throw new AuthError(401, 'SESSION_REVOKED', 'Session has been signed out.');
   }
-  const user = db.prepare(USER_SELECT).get(payload.sub);
+  const user = await findOne('users', { id: payload.sub });
   if (!user) {
     throw new AuthError(401, 'ACCOUNT_MISSING', 'Account no longer exists');
   }
@@ -161,9 +159,9 @@ function handleAuthError(res, err) {
   return res.status(401).json({ error: 'Invalid or expired session token', code: 'INVALID_SESSION' });
 }
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   try {
-    const auth = resolveAuthenticatedUser(req);
+    const auth = await resolveAuthenticatedUser(req);
     if (!auth) {
       return res.status(401).json({ error: 'Authentication required', code: 'AUTH_REQUIRED' });
     }
@@ -181,9 +179,9 @@ export function requireAuth(req, res, next) {
  * suspended and invalid sessions are rejected instead of being treated as
  * anonymous. No authorization logic is duplicated in route handlers.
  */
-export function optionalAuth(req, res, next) {
+export async function optionalAuth(req, res, next) {
   try {
-    const auth = resolveAuthenticatedUser(req);
+    const auth = await resolveAuthenticatedUser(req);
     if (auth) {
       req.user = auth.user;
       req.authToken = auth.token;
@@ -249,16 +247,21 @@ const ROLE_PERMISSIONS = {
   moderator: MODERATOR_PERMS,
 };
 
-/** Effective permissions for an authenticated admin user (deny by default). */
-export function permissionsForUser(user) {
+/**
+ * Effective permissions for an authenticated admin user (deny by default).
+ * NOTE: async (MongoDB lookup) — ALL callers MUST await this. Do not rely on a
+ * synchronous Set return; use `await permissionsForUser(user)` and store the
+ * resulting Set (e.g. `req.adminPermissions`) for reuse.
+ */
+export async function permissionsForUser(user) {
   if (!user || !isAdminRole(user.role)) return new Set();
   const perms = new Set(ROLE_PERMISSIONS[user.role] || []);
   try {
-    for (const row of db.prepare('SELECT permission FROM admin_permissions WHERE user_id = ?').all(user.id)) {
+    for (const row of await find('admin_permissions', { user_id: user.id })) {
       if (ALL.has(row.permission)) perms.add(row.permission);
     }
   } catch {
-    // If the grants table is unavailable, fall back to role defaults only.
+    // If the grants collection is unavailable, fall back to role defaults only.
   }
   return perms;
 }
@@ -266,13 +269,13 @@ export function permissionsForUser(user) {
 /** Middleware factory: requires authentication, an admin role, and a permission. */
 export function requirePermission(...permissions) {
   const needed = new Set(permissions);
-  return (req, res, next) => {
+  return async (req, res, next) => {
     if (!req.user || !isAdminRole(req.user.role)) {
       return res.status(403).json({ error: 'Admin access required.', code: 'ADMIN_REQUIRED' });
     }
     const perms = req.adminPermissions instanceof Set
       ? req.adminPermissions
-      : permissionsForUser(req.user);
+      : await permissionsForUser(req.user);
     if (!needed.size || [...needed].every((p) => perms.has(p))) return next();
     return res.status(403).json({
       error: 'You do not have permission to perform this action.',
@@ -303,4 +306,5 @@ export function requireAdmin(req, res, next) {
   next();
 }
 
-pruneRevocations();
+// Best-effort startup cleanup; errors are intentionally non-fatal.
+void pruneRevocations();

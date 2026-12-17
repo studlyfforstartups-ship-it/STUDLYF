@@ -1,6 +1,6 @@
 # STUDYLF
 
-STUDYLF is a React + Express + SQLite platform for founders, investors and mentors.
+STUDYLF is a React + Express + MongoDB Atlas platform for founders, investors and mentors.
 
 ## Run locally
 
@@ -49,7 +49,7 @@ No Google Client Secret is required: sign-in uses Google Identity Services ID to
 ```
 
 - `AuthGate` checks the session via `GET /api/auth/me` and redirects to `/auth` when unauthenticated.
-- Every protected API re-reads the user and role from SQLite; the frontend URL is never trusted.
+- Every protected API re-reads the user and role from MongoDB; the frontend URL is never trusted.
 - Dashboard access is not blocked by optional profile fields; users can save progress and finish later.
 - Logout calls `POST /api/auth/logout`, which revokes the token server-side. Password resets bump `token_version`, invalidating older tokens.
 
@@ -79,7 +79,7 @@ The admin portal is a privileged, server-authorized content and ecosystem contro
 - Publishing workflow: `DRAFT → PUBLISHED → ARCHIVED`. Unpublish/archive immediately removes public visibility. Delete requires confirmation and is audited.
 - Privileged actions are recorded in `audit_logs` (actor, action, resource, id, timestamp, safe metadata).
 - `GET /api/public/content` serves admin-managed announcements; published blog posts feed the public Startup News section.
-- Media is URL-based. Upload real files via the authenticated document API and reference the URL in admin forms; binary files are not stored in SQLite.
+- Media is URL/ID-based. Upload real files via the authenticated document API and reference the document in admin forms; binary files are not stored in MongoDB.
 
 ### Admin API structure
 
@@ -97,9 +97,11 @@ The admin portal is a privileged, server-authorized content and ecosystem contro
 `investor_profiles`, `mentors`/`experts` and `startup_profiles`.
 ## Production database & storage note
 
-This repository does **not** ship a SQLite database or uploaded files. `initSchema()` creates empty
-tables on first boot, and all public records are created through `/adminportal`. `server/data/` and
-`server/uploads/` are gitignored runtime directories, not production data sources.
+MongoDB Atlas is the only production data store. `mongo.js` creates collections and indexes on
+first boot; all public records are created through `/adminportal` or real user flows. Binary files
+are stored in S3-compatible object storage (`storage.js`); MongoDB holds metadata/references only.
+There is no SQLite database and no SQLite fallback. `server/data/` and `server/uploads/` are
+gitignored local-development runtime directories, not production data sources.
 
 ## Production deployment (Railway)
 
@@ -118,6 +120,6 @@ sign-in with `GOOGLE_CLIENT_ID`; the Vercel frontend uses `VITE_GOOGLE_CLIENT_ID
 `VITE_API_BASE_URL`. See `.env.example` for the complete audited list. No secrets belong in this
 repository.
 
-Railway limitations to resolve before launch: SQLite at `STUDLY_DB_PATH` and uploads at
-`STUDLY_UPLOAD_DIR` are on the local ephemeral filesystem. A persistent volume or an external
-database/object store is required — see the deployment audit report.
+Production requires `MONGODB_URI`, `MONGODB_DB_NAME`, `STORAGE_PROVIDER=s3` plus object-storage
+credentials, and a strong `JWT_SECRET`. Startup fails fast if MongoDB or S3 configuration is
+missing. No production data is stored on the Railway local filesystem.

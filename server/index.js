@@ -1,12 +1,45 @@
 import './loadEnv.js';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
-import { db, initSchema, UPLOAD_DIR } from './db.js';
+import { initSchema, UPLOAD_DIR } from './db.js';
+import {
+  findOne,
+  find,
+  insertOne,
+  updateOne,
+  updateMany,
+  deleteOne,
+  deleteMany,
+  count,
+  aggregate,
+  upsert,
+  withTransaction,
+  newId,
+  now,
+  like,
+} from './store.js';
+import {
+  connectMongo,
+  closeMongo,
+  pingMongo,
+  requireMongoConfig,
+} from './mongo.js';
+import {
+  initStorage,
+  closeStorage,
+  getStorageProvider,
+  validateUpload as validateStorageUpload,
+  buildObjectKey,
+  hasMagicBytes,
+  putObject,
+  getObjectStream,
+  objectExists,
+  deleteObject,
+} from './storage.js';
 import {
   requireAuth,
   optionalAuth,
@@ -149,72 +182,50 @@ app.use('/api/auth/google', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
 app.use('/api/ai/assist', aiLimiter);
 
-// File upload rules
-const ALLOWED_MIME = new Set([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/svg+xml',
-  'image/webp',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'text/csv',
-]);
-
-const storage = multer.diskStorage({
-  destination: (_, __, cb) => cb(null, UPLOAD_DIR),
-  filename: (_, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
-    cb(null, `${crypto.randomUUID()}${ext}`);
-  },
-});
-
+// File upload rules. Buffers are written through the storage abstraction so
+// production uses object storage and local development may use disk.
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_, file, cb) => {
-    if (ALLOWED_MIME.has(file.mimetype)) cb(null, true);
-    else cb(new Error('Unsupported file type. Allowed: PDF, PNG, JPG, SVG, WEBP, DOCX, XLSX, CSV.'));
+    try {
+      validateStorageUpload(file);
+      cb(null, true);
+    } catch (err) {
+      cb(err);
+    }
   },
 });
 
-function recordActivity({ entityType, entityId, actorUserId = null, actorName = '', action, details = '' }) {
-  db.prepare(`
-    INSERT INTO activity_history (id, entity_type, entity_id, actor_user_id, actor_name, action, details, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    `act-${crypto.randomUUID()}`,
-    entityType,
-    entityId,
-    actorUserId,
-    actorName,
+async function recordActivity({ entityType, entityId, actorUserId = null, actorName = '', action, details = '' }) {
+  await insertOne('activity_history', {
+    id: newId('act'),
+    entity_type: entityType,
+    entity_id: entityId,
+    actor_user_id: actorUserId,
+    actor_name: actorName,
     action,
     details,
-    new Date().toISOString()
-  );
+    created_at: now(),
+  });
 }
 
-function recordAudit({ actorUserId = null, actorRole = '', action, targetType = '', targetId = '', metadata = {} }) {
-  db.prepare(`
-    INSERT INTO audit_logs (id, actor_user_id, actor_role, action, target_type, target_id, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    `aud-${crypto.randomUUID()}`,
-    actorUserId,
-    actorRole,
+async function recordAudit({ actorUserId = null, actorRole = '', action, targetType = '', targetId = '', metadata = {} }) {
+  await insertOne('audit_logs', {
+    id: newId('aud'),
+    actor_user_id: actorUserId,
+    actor_role: actorRole,
     action,
-    targetType,
-    targetId,
-    JSON.stringify(metadata),
-    new Date().toISOString()
-  );
+    target_type: targetType,
+    target_id: targetId,
+    metadata_json: JSON.stringify(metadata),
+    created_at: now(),
+  });
 }
 
-function formatStartupRow(row, includePrivate = false) {
+async function formatStartupRow(row, includePrivate = false) {
   if (!row) return null;
-  const tags = db
-    .prepare('SELECT id, tag, source, approved FROM tags WHERE startup_id = ? AND approved = 1')
-    .all(row.id);
+  const tags = await find('tags', { startup_id: row.id, approved: 1 }, { projection: { id: 1, tag: 1, source: 1, approved: 1 } });
 
   const logoSrc = row.logo_doc_id
     ? `/api/public/logos/${row.logo_doc_id}`
@@ -303,15 +314,17 @@ function computeProfileCompletion(row) {
 // ------------------------------------------------------------------
 // Safe liveness/readiness response. Never expose provider configuration,
 // environment values, file paths or credentials here.
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
   try {
-    db.prepare('SELECT 1').get();
+    const ok = await pingMongo();
+    if (!ok) throw new Error('MongoDB ping failed');
     res.status(200).json({
       ok: true,
       status: 'ok',
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.round(process.uptime()),
       database: 'ok',
+      databaseProvider: 'mongodb',
       // Public, non-sensitive: the sign-in page uses this to show/hide the Google button.
       google: {
         configured: Boolean(
@@ -429,192 +442,169 @@ app.post('/api/auth/register', async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
+    const existing = await findOne('users', { email: normalizedEmail }, { projection: { id: 1 } });
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
 
-    const userId = `usr-${crypto.randomUUID()}`;
-    const now = new Date().toISOString();
+    // SECURITY: a brand-new account owns no documents. Never accept document
+    // IDs from a registration request — doing so allowed any caller to steal
+    // another user's document by reassigning its owner. Documents are attached
+    // only after sign-in via the authenticated document APIs.
+    logoDocId = null;
+    pitchDeckDocId = null;
+
+    const userId = newId('usr');
+    const createdAt = now();
     const passwordHash = await bcrypt.hash(password, 10);
 
-    db.exec('BEGIN TRANSACTION;');
     try {
-      db.prepare(`
-        INSERT INTO users (
-          id, full_name, email, phone, password_hash, role, email_verified,
-          auth_provider, provider_account_id, onboarding_completed, avatar_url, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'email', NULL, ?, '', ?, ?)
-      `).run(
-        userId,
-        fullName.trim(),
-        normalizedEmail,
-        phone?.trim() || '',
-        passwordHash,
-        selectedRole,
-        selectedRole ? 1 : 0,
-        now,
-        now
-      );
+      await withTransaction(async () => {
+        await insertOne('users', {
+          id: userId,
+          full_name: fullName.trim(),
+          email: normalizedEmail,
+          phone: phone?.trim() || '',
+          password_hash: passwordHash,
+          role: selectedRole,
+          email_verified: 0,
+          auth_provider: 'email',
+          provider_account_id: null,
+          onboarding_completed: selectedRole ? 1 : 0,
+          avatar_url: '',
+          created_at: createdAt,
+          updated_at: createdAt,
+        });
 
-      if (selectedRole === 'founder') {
-        if (!startupName?.trim() || !industry?.trim() || !headquarters?.trim() || !startupDescription?.trim()) {
-          throw new Error('VALIDATION:Startup name, industry, headquarters, and description are required.');
+        if (selectedRole === 'founder') {
+          if (!startupName?.trim() || !industry?.trim() || !headquarters?.trim() || !startupDescription?.trim()) {
+            throw new Error('VALIDATION:Startup name, industry, headquarters, and description are required.');
+          }
+
+          await insertOne('founder_profiles', {
+            user_id: userId,
+            bio: startupDescription.trim(),
+            linkedin: linkedin?.trim() || '',
+            location: `${headquarters.trim()}, ${stateName || ''}`,
+            updated_at: createdAt,
+          });
+
+          const startupId = newId('stp');
+          const cleanWebsite = website?.trim()
+            ? website.trim().startsWith('http')
+              ? website.trim()
+              : `https://${website.trim()}`
+            : '';
+
+          await insertOne('startup_profiles', {
+            id: startupId,
+            owner_user_id: userId,
+            name: startupName.trim(),
+            logo_url: '',
+            logo_doc_id: null,
+            short_description: startupDescription.trim().slice(0, 180),
+            description: startupDescription.trim(),
+            website: cleanWebsite,
+            industry: industry.trim(),
+            state_id: stateId || 'ka',
+            state_name: stateName || 'Karnataka',
+            headquarters: headquarters.trim(),
+            founding_year: foundingYear ? Number(foundingYear) : null,
+            founder_details: fullName.trim(),
+            problem_statement: problemStatement?.trim() || '',
+            solution_uvp: solutionUvp?.trim() || '',
+            business_model: businessModel?.trim() || '',
+            traction: traction?.trim() || '',
+            revenue_range: revenueRange?.trim() || '',
+            customer_metrics: teamSize ? `Team size: ${String(teamSize).trim()}` : '',
+            funding_stage: fundingStage || 'Pre-Seed',
+            funding_requirements: fundingRequirements?.trim() || '',
+            pitch_deck_doc_id: null,
+            is_verified: 0,
+            verification_status: 'User submitted',
+            source_name: 'User submitted',
+            provenance: 'Submitted directly by founder during registration',
+            popularity_score: 55,
+            created_at: createdAt,
+            updated_at: createdAt,
+          });
+        } else if (selectedRole === 'investor') {
+          await insertOne('investor_profiles', {
+            user_id: userId,
+            organization: organization?.trim() || '',
+            investor_type: investorType?.trim() || 'Angel Investor',
+            website: website?.trim() || '',
+            location: location?.trim() || '',
+            preferred_industries_json: JSON.stringify(Array.isArray(preferredIndustries) ? preferredIndustries : []),
+            investment_stages_json: JSON.stringify(Array.isArray(investmentStages) ? investmentStages : []),
+            preferred_locations_json: JSON.stringify(Array.isArray(preferredLocations) ? preferredLocations : []),
+            investment_range: investmentRange?.trim() || '',
+            portfolio_info: portfolioInfo?.trim() || '',
+            investment_preferences: investmentPreferences?.trim() || '',
+            linkedin: linkedin?.trim() || '',
+            investment_experience: investmentExperience?.trim() || '',
+            bio: bio?.trim() || '',
+            is_verified: 0,
+            updated_at: createdAt,
+          });
+
+          await insertOne('shortlists', {
+            id: newId('sl'),
+            investor_user_id: userId,
+            name: 'Primary Watchlist',
+            created_at: createdAt,
+          });
+        } else if (selectedRole === 'mentor') {
+          await insertOne('mentors', {
+            id: newId('mtr'),
+            user_id: userId,
+            name: fullName.trim(),
+            email: normalizedEmail,
+            experience_years: experienceYears?.trim() || '',
+            expertise: expertise?.trim() || '',
+            industry: industry?.trim() || 'Cross-Sector',
+            organization: organization?.trim() || '',
+            description: profileDescription?.trim() || '',
+            availability: availability?.trim() || 'By Appointment',
+            linkedin: linkedin?.trim() || '',
+            is_verified: 0,
+          });
+        } else if (selectedRole === 'expert') {
+          await insertOne('experts', {
+            id: newId('exp'),
+            user_id: userId,
+            name: fullName.trim(),
+            email: normalizedEmail,
+            category: expertCategory?.trim() || 'Legal and compliance',
+            experience_years: experienceYears?.trim() || '',
+            expertise: expertise?.trim() || '',
+            industry: industry?.trim() || 'Cross-Sector',
+            organization: organization?.trim() || '',
+            description: profileDescription?.trim() || '',
+            availability: availability?.trim() || 'By Appointment',
+            linkedin: linkedin?.trim() || '',
+            is_verified: 0,
+          });
+        } else if (selectedRole === 'institution') {
+          await insertOne('institution_profiles', {
+            user_id: userId,
+            institution_name: organization?.trim() || fullName.trim(),
+            institution_type: 'Incubator',
+            city: headquarters?.trim() || '',
+            state: stateName || '',
+            website: website?.trim() || '',
+            created_at: createdAt,
+          });
         }
-
-        db.prepare('INSERT INTO founder_profiles (user_id, bio, linkedin, location) VALUES (?, ?, ?, ?)').run(
-          userId,
-          startupDescription.trim(),
-          linkedin?.trim() || '',
-          `${headquarters.trim()}, ${stateName || ''}`
-        );
-
-        const startupId = `stp-${crypto.randomUUID()}`;
-        const cleanWebsite = website?.trim()
-          ? website.trim().startsWith('http')
-            ? website.trim()
-            : `https://${website.trim()}`
-          : '';
-
-        const cleanLogoUrl = logoDocId ? `/api/public/logos/${startupId}` : '';
-
-        db.prepare(`
-          INSERT INTO startup_profiles (
-            id, owner_user_id, name, logo_url, logo_doc_id, short_description, description, website, industry,
-            state_id, state_name, headquarters, founding_year, founder_details,
-            problem_statement, solution_uvp, business_model, traction, revenue_range, customer_metrics,
-            funding_stage, funding_requirements, pitch_deck_doc_id, is_verified,
-            verification_status, source_name, provenance, popularity_score, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'User submitted', 'User submitted', 'Submitted directly by founder during registration', 55, ?, ?)
-        `).run(
-          startupId,
-          userId,
-          startupName.trim(),
-          cleanLogoUrl,
-          logoDocId || null,
-          startupDescription.trim().slice(0, 180),
-          startupDescription.trim(),
-          cleanWebsite,
-          industry.trim(),
-          stateId || 'ka',
-          stateName || 'Karnataka',
-          headquarters.trim(),
-          foundingYear ? Number(foundingYear) : null,
-          fullName.trim(),
-          problemStatement?.trim() || '',
-          solutionUvp?.trim() || '',
-          businessModel?.trim() || '',
-          traction?.trim() || '',
-          revenueRange?.trim() || '',
-          teamSize ? `Team size: ${String(teamSize).trim()}` : '',
-          fundingStage || 'Pre-Seed',
-          fundingRequirements?.trim() || '',
-          pitchDeckDocId || null,
-          now,
-          now
-        );
-
-        if (pitchDeckDocId) {
-          db.prepare('UPDATE uploaded_documents SET owner_user_id = ? WHERE id = ?').run(userId, pitchDeckDocId);
-        }
-        if (logoDocId) {
-          db.prepare('UPDATE uploaded_documents SET owner_user_id = ? WHERE id = ?').run(userId, logoDocId);
-        }
-      } else if (selectedRole === 'investor') {
-        db.prepare(`
-          INSERT INTO investor_profiles (
-            user_id, organization, investor_type, website, location,
-            preferred_industries_json, investment_stages_json, preferred_locations_json,
-            investment_range, portfolio_info, investment_preferences,
-            linkedin, investment_experience, bio, is_verified
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-        `).run(
-          userId,
-          organization?.trim() || '',
-          investorType?.trim() || 'Angel Investor',
-          website?.trim() || '',
-          location?.trim() || '',
-          JSON.stringify(Array.isArray(preferredIndustries) ? preferredIndustries : []),
-          JSON.stringify(Array.isArray(investmentStages) ? investmentStages : []),
-          JSON.stringify(Array.isArray(preferredLocations) ? preferredLocations : []),
-          investmentRange?.trim() || '',
-          portfolioInfo?.trim() || '',
-          investmentPreferences?.trim() || '',
-          linkedin?.trim() || '',
-          investmentExperience?.trim() || '',
-          bio?.trim() || ''
-        );
-
-        db.prepare('INSERT INTO shortlists (id, investor_user_id, name, created_at) VALUES (?, ?, ?, ?)').run(
-          `sl-${crypto.randomUUID()}`,
-          userId,
-          'Primary Watchlist',
-          now
-        );
-      } else if (selectedRole === 'mentor') {
-        db.prepare(`
-          INSERT INTO mentors (
-            id, user_id, name, email, experience_years, expertise, industry,
-            organization, description, availability, linkedin, is_verified
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-        `).run(
-          `mtr-${crypto.randomUUID()}`,
-          userId,
-          fullName.trim(),
-          normalizedEmail,
-          experienceYears?.trim() || '',
-          expertise?.trim() || '',
-          industry?.trim() || 'Cross-Sector',
-          organization?.trim() || '',
-          profileDescription?.trim() || '',
-          availability?.trim() || 'By Appointment',
-          linkedin?.trim() || ''
-        );
-      } else if (selectedRole === 'expert') {
-        db.prepare(`
-          INSERT INTO experts (
-            id, user_id, name, email, category, experience_years, expertise,
-            industry, organization, description, availability, linkedin, is_verified
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-        `).run(
-          `exp-${crypto.randomUUID()}`,
-          userId,
-          fullName.trim(),
-          normalizedEmail,
-          expertCategory?.trim() || 'Legal and compliance',
-          experienceYears?.trim() || '',
-          expertise?.trim() || '',
-          industry?.trim() || 'Cross-Sector',
-          organization?.trim() || '',
-          profileDescription?.trim() || '',
-          availability?.trim() || 'By Appointment',
-          linkedin?.trim() || ''
-        );
-      } else if (selectedRole === 'institution') {
-        db.prepare(`
-          INSERT INTO institution_profiles (
-            user_id, institution_name, institution_type, city, state, website, created_at
-          ) VALUES (?, ?, 'Incubator', ?, ?, ?, ?)
-        `).run(
-          userId,
-          organization?.trim() || fullName.trim(),
-          headquarters?.trim() || '',
-          stateName || '',
-          website?.trim() || '',
-          now
-        );
-      }
-
-      db.exec('COMMIT;');
+      });
     } catch (txErr) {
-      db.exec('ROLLBACK;');
       if (txErr.message?.startsWith('VALIDATION:')) {
         return res.status(400).json({ error: txErr.message.replace('VALIDATION:', '') });
       }
       throw txErr;
     }
 
-    recordAudit({
+    await recordAudit({
       actorUserId: userId,
       actorRole: selectedRole || 'unassigned',
       action: 'USER_REGISTERED',
@@ -630,9 +620,9 @@ app.post('/api/auth/register', async (req, res) => {
       body: `Hello ${fullName.trim()}, your STUDYLF account has been created.`,
     });
 
-    const user = getAuthUser(userId);
+    const user = await getAuthUser(userId);
     res.status(201).json({
-      ...buildAuthResponse(user),
+      ...(await buildAuthResponse(user)),
       emailNotification: emailNotification.emailResult,
     });
   } catch (err) {
@@ -652,9 +642,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     let row;
     try {
-      row = db
-        .prepare('SELECT id, full_name, email, phone, role, email_verified, password_hash, created_at FROM users WHERE email = ?')
-        .get(email.trim().toLowerCase());
+      row = await findOne('users', { email: email.trim().toLowerCase() });
     } catch (dbErr) {
       console.error('[AUTH_LOGIN_DB_ERROR]', { message: dbErr?.message });
       return res.status(503).json({
@@ -694,7 +682,7 @@ app.post('/api/auth/login', async (req, res) => {
       });
     }
 
-    return res.json(buildAuthResponse(getAuthUser(row.id)));
+    return res.json(await buildAuthResponse(await getAuthUser(row.id)));
   } catch (err) {
     if (isClientError(err)) {
       return res.status(err.status).json(clientErrorResponse(err));
@@ -738,15 +726,16 @@ app.post('/api/auth/google', async (req, res) => {
   }
 
   try {
-    const now = new Date().toISOString();
-    let user = db.prepare(`
-      SELECT * FROM users
-      WHERE google_id = ? OR (auth_provider = 'google' AND provider_account_id = ?)
-      LIMIT 1
-    `).get(identity.googleId, identity.googleId);
+    const timestamp = now();
+    let user = await findOne('users', {
+      $or: [
+        { google_id: identity.googleId },
+        { auth_provider: 'google', provider_account_id: identity.googleId },
+      ],
+    });
 
     if (!user) {
-      const byEmail = db.prepare('SELECT * FROM users WHERE email = ?').get(identity.email);
+      const byEmail = await findOne('users', { email: identity.email });
       if (byEmail) {
         // Safe linking: only link when Google says the email is verified. Never create a duplicate.
         if (!byEmail.email_verified) {
@@ -755,55 +744,58 @@ app.post('/api/auth/google', async (req, res) => {
             code: 'LINK_REQUIRES_EMAIL_VERIFICATION',
           });
         }
-        db.prepare(`
-          UPDATE users SET
-            google_id = ?, provider_account_id = ?, auth_provider = 'google',
-            avatar_url = COALESCE(NULLIF(avatar_url, ''), ?), email_verified = 1, updated_at = ?
-          WHERE id = ?
-        `).run(identity.googleId, identity.googleId, identity.picture, now, byEmail.id);
-        user = getAuthUser(byEmail.id);
+        await updateOne('users', { id: byEmail.id }, {
+          $set: {
+            google_id: identity.googleId,
+            provider_account_id: identity.googleId,
+            auth_provider: 'google',
+            avatar_url: byEmail.avatar_url || identity.picture,
+            email_verified: 1,
+            updated_at: timestamp,
+          },
+        });
+        user = await getAuthUser(byEmail.id);
       } else {
-        const userId = `usr-${crypto.randomUUID()}`;
-        db.prepare(`
-          INSERT INTO users (
-            id, full_name, email, phone, password_hash, role, email_verified,
-            auth_provider, provider_account_id, onboarding_completed,
-            google_id, avatar_url, created_at, updated_at
-          ) VALUES (?, ?, ?, '', NULL, NULL, 1, 'google', ?, 0, ?, ?, ?, ?)
-        `).run(
-          userId,
-          identity.name,
-          identity.email,
-          identity.googleId,
-          identity.googleId,
-          identity.picture,
-          now,
-          now
-        );
-        recordAudit({
+        const userId = newId('usr');
+        await insertOne('users', {
+          id: userId,
+          full_name: identity.name,
+          email: identity.email,
+          phone: '',
+          password_hash: null,
+          role: null,
+          email_verified: 1,
+          auth_provider: 'google',
+          provider_account_id: identity.googleId,
+          onboarding_completed: 0,
+          google_id: identity.googleId,
+          avatar_url: identity.picture,
+          created_at: timestamp,
+          updated_at: timestamp,
+        });
+        await recordAudit({
           actorUserId: userId,
           actorRole: 'unassigned',
           action: 'USER_REGISTERED_GOOGLE',
           targetType: 'user',
           targetId: userId,
         });
-        user = getAuthUser(userId);
+        user = await getAuthUser(userId);
       }
     } else if (identity.picture && (!user.avatar_url || user.avatar_url !== identity.picture)) {
-      db.prepare('UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?')
-        .run(identity.picture, now, user.id);
-      user = getAuthUser(user.id);
+      await updateOne('users', { id: user.id }, { $set: { avatar_url: identity.picture, updated_at: timestamp } });
+      user = await getAuthUser(user.id);
     }
 
-    return res.json(buildAuthResponse(user));
+    return res.json(await buildAuthResponse(user));
   } catch (err) {
     console.error('[GOOGLE_AUTH_ERROR]', { message: err?.message });
     return res.status(500).json({ error: 'Unable to complete Google sign-in. Please try again.' });
   }
 });
 
-app.post('/api/auth/logout', requireAuth, (req, res) => {
-  const revoked = revokeToken(req.authToken);
+app.post('/api/auth/logout', requireAuth, async (req, res) => {
+  const revoked = await revokeToken(req.authToken);
   res.json({ ok: revoked });
 });
 
@@ -818,11 +810,11 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     });
   }
 
-  const user = db.prepare('SELECT id, full_name, email FROM users WHERE email = ?').get(email.trim().toLowerCase());
+  const user = await findOne('users', { email: email.trim().toLowerCase() });
   if (user) {
     const resetToken = crypto.randomBytes(24).toString('hex');
     const expires = new Date(Date.now() + 3600000).toISOString();
-    db.prepare('UPDATE users SET reset_token = ?, reset_expires_at = ? WHERE id = ?').run(resetToken, expires, user.id);
+    await updateOne('users', { id: user.id }, { $set: { reset_token: resetToken, reset_expires_at: expires } });
     await sendTransactionalEmail({
       userId: user.id,
       eventType: 'password_reset',
@@ -845,57 +837,63 @@ app.post('/api/auth/reset-password', async (req, res) => {
     });
   }
   const newPassword = text(req.body.newPassword, 'newPassword', { required: true, max: 200, min: 6 });
-  const user = db.prepare('SELECT id, reset_expires_at FROM users WHERE reset_token = ?').get(String(token).trim());
+  const user = await findOne('users', { reset_token: String(token).trim() });
   if (!user || !user.reset_expires_at || new Date(user.reset_expires_at) < new Date()) {
     return res.status(400).json({ error: 'Invalid or expired reset token.' });
   }
   const hash = await bcrypt.hash(newPassword, 10);
-  db.prepare(`UPDATE users SET password_hash = ?, reset_token = NULL, reset_expires_at = NULL,
-    token_version = COALESCE(token_version, 0) + 1, updated_at = ? WHERE id = ?`).run(
-    hash,
-    new Date().toISOString(),
-    user.id
-  );
+  await updateOne('users', { id: user.id }, {
+    $set: {
+      password_hash: hash,
+      reset_token: null,
+      reset_expires_at: null,
+      token_version: (user.token_version || 0) + 1,
+      updated_at: now(),
+    },
+  });
   res.json({ ok: true, message: 'Password updated successfully.' });
 });
 
-app.get('/api/auth/me', requireAuth, (req, res) => {
-  const user = getAuthUser(req.user.id);
-  res.json({ user: safeUser(user), onboarding: onboardingStatus(user) });
+app.get('/api/auth/me', requireAuth, async (req, res) => {
+  const user = await getAuthUser(req.user.id);
+  res.json({ user: safeUser(user), onboarding: await onboardingStatus(user) });
 });
 
 // ------------------------------------------------------------------
 // PUBLIC ECOSYSTEM AGGREGATES (database-derived; no fabricated figures)
 // ------------------------------------------------------------------
-app.get('/api/public/stats', (_req, res) => {
-  const count = (sql, params = []) => db.prepare(sql).get(...params)?.count || 0;
-  const startupsBySector = db
-    .prepare(`
-      SELECT industry AS label, COUNT(*) AS count FROM startup_profiles
-      WHERE industry IS NOT NULL AND industry != ''
-      GROUP BY industry ORDER BY count DESC, label ASC LIMIT 20
-    `)
-    .all();
-  const opportunitiesByType = db
-    .prepare(`
-      SELECT type AS label, COUNT(*) AS count FROM opportunities
-      WHERE status = 'PUBLISHED'
-      GROUP BY type ORDER BY count DESC, label ASC
-    `)
-    .all();
+app.get('/api/public/stats', async (_req, res) => {
+  // All values are derived from real MongoDB records. The landing-page demo
+  // startup entries are frontend-only and never reach these aggregates.
+  const groupBy = async (collection, filter, field) => {
+    const rows = await find(collection, filter);
+    const totals = new Map();
+    for (const row of rows) {
+      const label = row[field];
+      if (!label) continue;
+      totals.set(label, (totals.get(label) || 0) + 1);
+    }
+    return [...totals.entries()]
+      .map(([label, total]) => ({ label, count: total }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  };
+
+  const startupsBySector = (await groupBy('startup_profiles', {}, 'industry')).slice(0, 20);
+  const opportunitiesByType = await groupBy('opportunities', { status: 'PUBLISHED' }, 'type');
 
   res.json({
     stats: {
-      startups: count('SELECT COUNT(*) AS count FROM startup_profiles'),
-      founders: count("SELECT COUNT(*) AS count FROM users WHERE role = 'founder'"),
-      investors: count("SELECT COUNT(*) AS count FROM users WHERE role = 'investor'"),
-      mentors: count("SELECT COUNT(*) AS count FROM users WHERE role IN ('mentor', 'expert')"),
-      opportunities: count("SELECT COUNT(*) AS count FROM opportunities WHERE status = 'PUBLISHED'"),
-      grants: count("SELECT COUNT(*) AS count FROM opportunities WHERE status = 'PUBLISHED' AND type = 'grant'"),
-      accelerators: count("SELECT COUNT(*) AS count FROM opportunities WHERE status = 'PUBLISHED' AND type = 'accelerator'"),
-      programs: count(
-        "SELECT COUNT(*) AS count FROM opportunities WHERE status = 'PUBLISHED' AND type IN ('program', 'government_scheme', 'competition', 'fellowship')"
-      ),
+      startups: await count('startup_profiles'),
+      founders: await count('users', { role: 'founder' }),
+      investors: await count('users', { role: 'investor' }),
+      mentors: await count('users', { role: { $in: ['mentor', 'expert'] } }),
+      opportunities: await count('opportunities', { status: 'PUBLISHED' }),
+      grants: await count('opportunities', { status: 'PUBLISHED', type: 'grant' }),
+      accelerators: await count('opportunities', { status: 'PUBLISHED', type: 'accelerator' }),
+      programs: await count('opportunities', {
+        status: 'PUBLISHED',
+        type: { $in: ['program', 'government_scheme', 'competition', 'fellowship'] },
+      }),
     },
     startupsBySector,
     opportunitiesByType,
@@ -914,15 +912,11 @@ function safeMarkerLink(link) {
   return '';
 }
 
-app.get('/api/public/map-markers', (_req, res) => {
-  const rows = db
-    .prepare(`
-      SELECT id, type, name, city, state, state_id, latitude, longitude,
-             description, category, link, status, published_at
-      FROM map_markers WHERE status = 'PUBLISHED'
-      ORDER BY published_at DESC, created_at DESC LIMIT 500
-    `)
-    .all();
+app.get('/api/public/map-markers', async (_req, res) => {
+  const rows = await find('map_markers', { status: 'PUBLISHED' }, {
+    sort: { published_at: -1, created_at: -1 },
+    limit: 500,
+  });
   res.json({
     items: rows.map((row) => ({
       id: row.id,
@@ -945,7 +939,7 @@ app.get('/api/public/map-markers', (_req, res) => {
 // ------------------------------------------------------------------
 // PUBLIC ECOSYSTEM DIRECTORY & DISCOVERY FILTERS
 // ------------------------------------------------------------------
-app.get('/api/startups', (req, res) => {
+app.get('/api/startups', async (req, res) => {
   const {
     q = '',
     industry = 'All',
@@ -965,7 +959,7 @@ app.get('/api/startups', (req, res) => {
     limit = '50',
   } = req.query;
 
-  let rows = db.prepare('SELECT * FROM startup_profiles').all();
+  let rows = await find('startup_profiles');
 
   const search = String(q).trim().toLowerCase();
   if (search) {
@@ -1022,13 +1016,15 @@ app.get('/api/startups', (req, res) => {
   const pageNum = Math.max(1, Number(page) || 1);
   const limitNum = Math.max(1, Math.min(100, Number(limit) || 50));
   const total = rows.length;
-  const paginated = rows.slice((pageNum - 1) * limitNum, pageNum * limitNum).map((r) => formatStartupRow(r, false));
+  const paginated = await Promise.all(
+    rows.slice((pageNum - 1) * limitNum, pageNum * limitNum).map((r) => formatStartupRow(r, false))
+  );
 
   res.json({ total, page: pageNum, limit: limitNum, startups: paginated });
 });
 
-app.get('/api/startups/:id', optionalAuth, (req, res) => {
-  const row = db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(req.params.id);
+app.get('/api/startups/:id', optionalAuth, async (req, res) => {
+  const row = await findOne('startup_profiles', { id: req.params.id });
   if (!row) {
     return res.status(404).json({ error: 'Startup profile not found.' });
   }
@@ -1040,16 +1036,16 @@ app.get('/api/startups/:id', optionalAuth, (req, res) => {
     if (req.user.id === row.owner_user_id || isAdminRole(req.user.role)) {
       authorized = true;
     } else if (req.user.role === 'investor') {
-      const approved = db
-        .prepare(
-          "SELECT id FROM startup_applications WHERE startup_id = ? AND investor_user_id = ? AND status IN ('Accepted', 'Shortlisted', 'Meeting Scheduled', 'Offer Extended')"
-        )
-        .get(row.id, req.user.id);
+      const approved = await findOne('startup_applications', {
+        startup_id: row.id,
+        investor_user_id: req.user.id,
+        status: { $in: ['Accepted', 'Shortlisted', 'Meeting Scheduled', 'Offer Extended'] },
+      });
       if (approved) authorized = true;
     }
   }
 
-  const formatted = formatStartupRow(row, authorized);
+  const formatted = await formatStartupRow(row, authorized);
   res.json({
     startup: {
       ...formatted,
@@ -1084,108 +1080,107 @@ function safeParseJson(value, fallback) {
   try { const p = JSON.parse(value || ''); return p ?? fallback; } catch { return fallback; }
 }
 
-app.get('/api/opportunities', (req, res) => {
+app.get('/api/opportunities', async (req, res) => {
   const includeClosed = req.query.includeClosed === 'true';
-  const grants = includeClosed
-    ? db.prepare('SELECT * FROM grants').all()
-    : db.prepare("SELECT * FROM grants WHERE COALESCE(status, 'Open') != 'Closed'").all();
-  const mentors = db.prepare('SELECT * FROM mentors').all();
-  const experts = db.prepare('SELECT * FROM experts').all();
-  const dataSources = db.prepare('SELECT * FROM data_sources').all();
+  const grantFilter = includeClosed ? {} : { $or: [{ status: { $exists: false } }, { status: { $ne: 'Closed' } }] };
+  const grants = await find('grants', grantFilter);
+  const mentors = await find('mentors');
+  const experts = await find('experts');
+  const dataSources = await find('data_sources');
 
-  const investors = db
-    .prepare(`
-      SELECT u.id, u.full_name, ip.organization, ip.investor_type, ip.website,
-             ip.location, ip.preferred_industries_json, ip.investment_stages_json,
-             ip.investment_range, ip.portfolio_info, ip.investment_preferences,
-             ip.linkedin, ip.investment_experience, ip.is_verified
-      FROM users u
-      JOIN investor_profiles ip ON ip.user_id = u.id
-      WHERE u.role = 'investor'
-    `)
-    .all()
-    .map((inv) => ({
-      id: inv.id,
-      name: inv.full_name,
+  // Real investor accounts are returned straight from MongoDB. A verified
+  // investor appears automatically in the public Funders section; nothing is
+  // hardcoded in the frontend.
+  const [investorUsers, investorProfiles] = await Promise.all([
+    find('users', { role: 'investor' }),
+    find('investor_profiles'),
+  ]);
+  const profileByUser = new Map(investorProfiles.map((p) => [p.user_id, p]));
+  const investors = investorUsers.map((u) => {
+    const inv = profileByUser.get(u.id) || {};
+    return {
+      id: u.id,
+      name: u.full_name,
       organization: inv.organization,
       investorType: inv.investor_type,
       website: inv.website,
       location: inv.location,
-      preferredIndustries: JSON.parse(inv.preferred_industries_json || '[]'),
-      investmentStages: JSON.parse(inv.investment_stages_json || '[]'),
+      preferredIndustries: safeParseJson(inv.preferred_industries_json, []),
+      investmentStages: safeParseJson(inv.investment_stages_json, []),
       investmentRange: inv.investment_range,
       portfolioInfo: inv.portfolio_info,
       investmentPreferences: inv.investment_preferences,
       linkedin: inv.linkedin || '',
       investmentExperience: inv.investment_experience || '',
       isVerified: Boolean(inv.is_verified),
-    }));
+    };
+  });
 
   // Admin-managed published opportunities (single source of truth for ecosystem content).
-  const publishedOpportunities = db.prepare(`
-    SELECT * FROM opportunities WHERE status = 'PUBLISHED' ORDER BY featured DESC, updated_at DESC
-  `).all().map((row) => ({ ...row, tags: safeParseJson(row.tags_json, []), featured: Boolean(row.featured) }));
+  const publishedOpportunities = (
+    await find('opportunities', { status: 'PUBLISHED' }, { sort: { featured: -1, updated_at: -1 } })
+  ).map((row) => ({ ...row, tags: safeParseJson(row.tags_json, []), featured: Boolean(row.featured) }));
 
   res.json({ grants, investors, mentors, experts, dataSources, opportunities: publishedOpportunities });
 });
 
-app.get('/api/public/opportunities', (req, res) => {
+app.get('/api/public/opportunities', async (req, res) => {
   const { type, q, featured } = req.query;
-  const where = ["status = 'PUBLISHED'"];
-  const params = [];
-  if (type) { where.push('type = ?'); params.push(String(type).toLowerCase()); }
-  if (featured !== undefined) { where.push('featured = ?'); params.push(featured === 'true' || featured === '1' ? 1 : 0); }
+  const filter = { status: 'PUBLISHED' };
+  if (type) filter.type = String(type).toLowerCase();
+  if (featured !== undefined) filter.featured = featured === 'true' || featured === '1' ? 1 : 0;
   if (q) {
-    where.push('(title LIKE ? OR organization LIKE ? OR description LIKE ? OR industry LIKE ? OR location LIKE ?)');
-    const like = `%${String(q).trim()}%`;
-    params.push(like, like, like, like, like);
+    const matcher = like(String(q).trim());
+    filter.$or = [
+      { title: matcher }, { organization: matcher }, { description: matcher },
+      { industry: matcher }, { location: matcher },
+    ];
   }
-  const items = db.prepare(`SELECT * FROM opportunities WHERE ${where.join(' AND ')} ORDER BY featured DESC, updated_at DESC LIMIT 200`).all(...params)
-    .map((row) => ({ ...row, tags: safeParseJson(row.tags_json, []), featured: Boolean(row.featured) }));
+  const items = (
+    await find('opportunities', filter, { sort: { featured: -1, updated_at: -1 }, limit: 200 })
+  ).map((row) => ({ ...row, tags: safeParseJson(row.tags_json, []), featured: Boolean(row.featured) }));
   res.json({ items, total: items.length });
 });
 
 // Public detail view — respects the publishing workflow (PUBLISHED only).
-app.get('/api/public/opportunities/:id', (req, res) => {
-  const row = db.prepare("SELECT * FROM opportunities WHERE id = ? AND status = 'PUBLISHED'").get(req.params.id);
+app.get('/api/public/opportunities/:id', async (req, res) => {
+  const row = await findOne('opportunities', { id: req.params.id, status: 'PUBLISHED' });
   if (!row) return res.status(404).json({ error: 'Opportunity not found.' });
   res.json({ item: { ...row, tags: safeParseJson(row.tags_json, []), featured: Boolean(row.featured) } });
 });
 
 // Public, admin-managed site content (announcements, banners, FAQs, highlights).
-app.get('/api/public/content', (req, res) => {
+app.get('/api/public/content', async (req, res) => {
   const { kind } = req.query;
-  const where = ["status = 'PUBLISHED'"];
-  const params = [];
-  if (kind) { where.push('kind = ?'); params.push(String(kind).toLowerCase()); }
-  const items = db.prepare(`
-    SELECT id, kind, title, body, url, image_url, reference_type, reference_id, featured, sort_order, published_at
-    FROM content_items WHERE ${where.join(' AND ')}
-    ORDER BY featured DESC, sort_order ASC, published_at DESC LIMIT 100
-  `).all(...params).map((row) => ({ ...row, featured: Boolean(row.featured) }));
+  const filter = { status: 'PUBLISHED' };
+  if (kind) filter.kind = String(kind).toLowerCase();
+  const items = (
+    await find('content_items', filter, { sort: { featured: -1, sort_order: 1, published_at: -1 }, limit: 100 })
+  ).map((row) => ({ ...row, featured: Boolean(row.featured) }));
   res.json({ items });
 });
 
-app.get('/api/public/blog', (_req, res) => {
-  const items = db.prepare(`
-    SELECT id, title, slug, excerpt, cover_image_url, author_name, category, tags_json, seo_title, seo_description, status, featured, published_at, updated_at
-    FROM blog_posts WHERE status = 'PUBLISHED' ORDER BY featured DESC, published_at DESC, updated_at DESC LIMIT 100
-  `).all().map((row) => ({ ...row, tags: safeParseJson(row.tags_json, []), featured: Boolean(row.featured) }));
+app.get('/api/public/blog', async (_req, res) => {
+  const items = (
+    await find('blog_posts', { status: 'PUBLISHED' }, {
+      sort: { featured: -1, published_at: -1, updated_at: -1 }, limit: 100,
+    })
+  ).map((row) => ({ ...row, tags: safeParseJson(row.tags_json, []), featured: Boolean(row.featured) }));
   res.json({ items });
 });
 
-app.get('/api/public/blog/:slug', (req, res) => {
-  const row = db.prepare(`SELECT * FROM blog_posts WHERE slug = ? AND status = 'PUBLISHED'`).get(req.params.slug);
+app.get('/api/public/blog/:slug', async (req, res) => {
+  const row = await findOne('blog_posts', { slug: req.params.slug, status: 'PUBLISHED' });
   if (!row) return res.status(404).json({ error: 'Article not found.' });
   res.json({ item: { ...row, tags: safeParseJson(row.tags_json, []), featured: Boolean(row.featured) } });
 });
 
-app.post('/api/startups/:id/report', requireAuth, (req, res) => {
-  const startup = db.prepare('SELECT id, name FROM startup_profiles WHERE id = ?').get(req.params.id);
+app.post('/api/startups/:id/report', requireAuth, async (req, res) => {
+  const startup = await findOne('startup_profiles', { id: req.params.id });
   if (!startup) return res.status(404).json({ error: 'Startup not found.' });
   const reason = req.body?.reason?.trim() || 'Flagged for admin verification review.';
-  db.prepare('UPDATE startup_profiles SET is_reported = 1, report_reason = ? WHERE id = ?').run(reason, startup.id);
-  recordAudit({
+  await updateOne('startup_profiles', { id: startup.id }, { $set: { is_reported: 1, report_reason: reason } });
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: 'PROFILE_REPORTED',
@@ -1197,77 +1192,112 @@ app.post('/api/startups/:id/report', requireAuth, (req, res) => {
 });
 
 // Public logo image endpoint ONLY for logo_doc_id explicitly marked as 'startup_logo'
-app.get('/api/public/logos/:id', (req, res) => {
-  const doc = db
-    .prepare("SELECT * FROM uploaded_documents WHERE id = ? AND category = 'startup_logo'")
-    .get(req.params.id);
+app.get('/api/public/logos/:id', async (req, res) => {
+  const doc = await findOne('uploaded_documents', { id: req.params.id, category: 'startup_logo' });
   if (!doc) return res.status(404).end();
-  const filePath = path.resolve(UPLOAD_DIR, path.basename(doc.stored_name));
-  if (!filePath.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(filePath)) return res.status(404).end();
   res.setHeader('Content-Type', doc.mime_type);
   if (doc.mime_type === 'image/svg+xml') {
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
   }
-  fs.createReadStream(filePath).pipe(res);
-});
-
-function validateFileMagicBytes(filePath, mimeType) {
   try {
-    const fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(8);
-    const bytesRead = fs.readSync(fd, buf, 0, 8, 0);
-    fs.closeSync(fd);
-    if (bytesRead < 4) return false;
-    if (mimeType === 'application/pdf') {
-      return buf.subarray(0, 5).toString('ascii') === '%PDF-';
-    }
-    if (mimeType === 'image/png') {
-      return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
-    }
-    if (mimeType === 'image/jpeg') {
-      return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
-    }
-    return true;
-  } catch {
-    return false;
+    if (!(await objectExists(doc.stored_name))) return res.status(404).end();
+    const stream = await getObjectStream(doc.stored_name);
+    if (stream && typeof stream.pipe === 'function') stream.pipe(res);
+    else if (stream && typeof stream.getReader === 'function') {
+      const reader = stream.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+      res.end();
+    } else res.end(Buffer.from(stream));
+  } catch (err) {
+    console.error('[PUBLIC_LOGO_ERROR]', { message: err?.message });
+    if (!res.headersSent) res.status(404).end();
+    else res.end();
   }
-}
+});
 
 // ------------------------------------------------------------------
 // SECURE DOCUMENT UPLOAD & RBAC DOWNLOAD
 // ------------------------------------------------------------------
-app.post('/api/documents/upload', requireAuth, upload.single('file'), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'No valid file provided.' });
 
-  const uploadedPath = path.resolve(UPLOAD_DIR, path.basename(req.file.filename));
-  if (!validateFileMagicBytes(uploadedPath, req.file.mimetype)) {
-    try {
-      fs.unlinkSync(uploadedPath);
-    } catch {
-      // ignore cleanup error
-    }
+// Upload categories are an explicit allowlist. In particular, a user must not
+// be able to self-declare an arbitrary category that grants public visibility
+// (e.g. 'startup_logo') for a private file.
+const ALLOWED_DOCUMENT_CATEGORIES = new Set([
+  'general',
+  'profile_photo',
+  'startup_logo',
+  'pitch_deck',
+  'business_plan',
+  'financials',
+  'financial_doc',
+  'incorporation',
+  'dpiit_certificate',
+  'product_doc',
+  'investor_requested',
+  'supporting_document',
+  'offer_attachment',
+  'assignment_attachment',
+]);
+
+/**
+ * A document ID supplied by a client may only be attached to that client's
+ * own records if the client already owns the document. This closes the IDOR
+ * where a caller referenced another user's document to unlock private reads.
+ */
+async function assertDocumentOwnership(userId, docId) {
+  if (!docId) return null;
+  const doc = await findOne('uploaded_documents', { id: docId });
+  if (!doc || doc.owner_user_id !== userId) {
+    const err = new Error('Document not found or you are not its owner.');
+    err.status = 400;
+    err.code = 'DOCUMENT_OWNERSHIP_REQUIRED';
+    throw err;
+  }
+  return doc;
+}
+
+app.post('/api/documents/upload', requireAuth, upload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No valid file provided.' });
+  try {
+    validateStorageUpload(req.file);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+  if (!hasMagicBytes(req.file.buffer, req.file.mimetype)) {
     return res.status(400).json({ error: 'File signature does not match declared MIME type.' });
   }
 
   const category = req.body?.category || 'general';
+  if (!ALLOWED_DOCUMENT_CATEGORIES.has(category)) {
+    return res.status(400).json({ error: 'Invalid document category.', code: 'INVALID_CATEGORY' });
+  }
   const ownerId = req.user.id;
+  const key = buildObjectKey({ ownerId, mimetype: req.file.mimetype });
 
-  const docId = `doc-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
+  try {
+    await putObject({ key, body: req.file.buffer, mimetype: req.file.mimetype });
+  } catch (err) {
+    console.error('[STORAGE_UPLOAD_ERROR]', { message: err?.message });
+    return res.status(502).json({ error: 'File storage is temporarily unavailable.' });
+  }
 
-  db.prepare(`
-    INSERT INTO uploaded_documents (id, owner_user_id, original_name, stored_name, mime_type, size_bytes, category, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    docId,
-    ownerId,
-    req.file.originalname,
-    req.file.filename,
-    req.file.mimetype,
-    req.file.size,
+  const docId = newId('doc');
+  const createdAt = now();
+
+  await insertOne('uploaded_documents', {
+    id: docId,
+    owner_user_id: ownerId,
+    original_name: req.file.originalname,
+    stored_name: key,
+    mime_type: req.file.mimetype,
+    size_bytes: req.file.size,
     category,
-    now
-  );
+    created_at: createdAt,
+  });
 
   return res.status(201).json({
     id: docId,
@@ -1278,45 +1308,61 @@ app.post('/api/documents/upload', requireAuth, upload.single('file'), (req, res)
   });
 });
 
-app.get('/api/documents/:id', requireAuth, (req, res) => {
-  const doc = db.prepare('SELECT * FROM uploaded_documents WHERE id = ?').get(req.params.id);
+app.get('/api/documents/:id', requireAuth, async (req, res) => {
+  const doc = await findOne('uploaded_documents', { id: req.params.id });
   if (!doc) return res.status(404).json({ error: 'Document not found' });
 
-  const isAdmin = req.user.role === 'admin';
+  // All admin roles are treated consistently here (same set as auth.js).
+  const isAdmin = isAdminRole(req.user.role);
   const isOwner = doc.owner_user_id === req.user.id;
-  const hasAppAccess = db
-    .prepare(`
-      SELECT id FROM startup_applications
-      WHERE status != 'Withdrawn'
-        AND (pitch_deck_doc_id = ? OR supporting_doc_id = ? OR startup_id IN (
-          SELECT id FROM startup_profiles WHERE pitch_deck_doc_id = ? OR financial_doc_id = ? OR dpiit_certificate_doc_id = ?
-        )) AND (founder_user_id = ? OR investor_user_id = ?)
-    `)
-    .get(doc.id, doc.id, doc.id, doc.id, doc.id, req.user.id, req.user.id);
-  const hasAssignmentAccess = db
-    .prepare(`
-      SELECT id FROM assignments
-      WHERE (attachment_doc_id = ? OR submission_doc_id = ?)
-        AND (founder_user_id = ? OR investor_user_id = ?)
-    `)
-    .get(doc.id, doc.id, req.user.id, req.user.id);
-  const hasOfferAccess = db
-    .prepare(`
-      SELECT id FROM investment_offers
-      WHERE attachment_doc_id = ? AND (founder_user_id = ? OR investor_user_id = ?)
-    `)
-    .get(doc.id, req.user.id, req.user.id);
+
+  // A document can be reached through an application only when the current
+  // user is a party to that application AND the document was legitimately
+  // attached to it. Document IDs are validated on attachment (see
+  // assertDocumentOwnership), so an arbitrary ID can no longer unlock a file.
+  const startupsWithDoc = await find('startup_profiles', {
+    $or: [
+      { pitch_deck_doc_id: doc.id },
+      { financial_doc_id: doc.id },
+      { dpiit_certificate_doc_id: doc.id },
+    ],
+  }, { projection: { id: 1 } });
+  const startupIds = new Set(startupsWithDoc.map((s) => s.id));
+  const appFilter = {
+    status: { $ne: 'Withdrawn' },
+    $and: [{
+      $or: [
+        { pitch_deck_doc_id: doc.id },
+        { supporting_doc_id: doc.id },
+        ...(startupIds.size ? [{ startup_id: { $in: [...startupIds] } }] : []),
+      ],
+    }],
+    $or: [{ founder_user_id: req.user.id }, { investor_user_id: req.user.id }],
+  };
+  const hasAppAccess = Boolean(await findOne('startup_applications', appFilter));
+  const hasAssignmentAccess = Boolean(await findOne('assignments', {
+    $or: [{ attachment_doc_id: doc.id }, { submission_doc_id: doc.id }],
+    $and: [{ $or: [{ founder_user_id: req.user.id }, { investor_user_id: req.user.id }] }],
+  }));
+  const hasOfferAccess = Boolean(await findOne('investment_offers', {
+    attachment_doc_id: doc.id,
+    $or: [{ founder_user_id: req.user.id }, { investor_user_id: req.user.id }],
+  }));
 
   if (!isAdmin && !isOwner && !hasAppAccess && !hasAssignmentAccess && !hasOfferAccess) {
     return res.status(403).json({ error: 'You are not authorized to access this private document.' });
   }
 
-  const filePath = path.resolve(UPLOAD_DIR, path.basename(doc.stored_name));
-  if (!filePath.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(filePath)) {
-    return res.status(404).json({ error: 'File missing on storage.' });
+  try {
+    if (!(await objectExists(doc.stored_name))) {
+      return res.status(404).json({ error: 'File missing on storage.' });
+    }
+  } catch (err) {
+    console.error('[STORAGE_READ_ERROR]', { message: err?.message });
+    return res.status(502).json({ error: 'File storage is temporarily unavailable.' });
   }
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: 'DOCUMENT_ACCESSED',
@@ -1330,7 +1376,115 @@ app.get('/api/documents/:id', requireAuth, (req, res) => {
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
   }
   res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(doc.original_name)}"`);
-  fs.createReadStream(filePath).pipe(res);
+  try {
+    const stream = await getObjectStream(doc.stored_name);
+    if (stream && typeof stream.pipe === 'function') {
+      stream.pipe(res);
+    } else if (stream && typeof stream.getReader === 'function') {
+      const reader = stream.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+      res.end();
+    } else {
+      res.end(Buffer.from(stream));
+    }
+  } catch (err) {
+    console.error('[STREAM_ERROR]', { message: err?.message });
+    if (!res.headersSent) res.status(502).json({ error: 'Unable to serve this file.' });
+    else res.end();
+  }
+});
+
+/**
+ * Delete a document (object-store binary + MongoDB metadata). Only the owner
+ * or an admin may delete. References in other documents are cleared so no
+ * dangling doc IDs remain.
+ */
+app.delete('/api/documents/:id', requireAuth, async (req, res) => {
+  const doc = await findOne('uploaded_documents', { id: req.params.id });
+  if (!doc) return res.status(404).json({ error: 'Document not found' });
+  if (!isAdminRole(req.user.role) && doc.owner_user_id !== req.user.id) {
+    return res.status(403).json({ error: 'You are not authorized to delete this document.' });
+  }
+
+  try {
+    await deleteObject(doc.stored_name);
+  } catch (err) {
+    console.error('[STORAGE_DELETE_ERROR]', { message: err?.message });
+    return res.status(502).json({ error: 'File storage is temporarily unavailable.' });
+  }
+
+  const referenceFields = [
+    'logo_doc_id', 'pitch_deck_doc_id', 'financial_doc_id', 'dpiit_certificate_doc_id',
+  ];
+  for (const field of referenceFields) {
+    await updateMany('startup_profiles', { [field]: doc.id }, { $set: { [field]: null } });
+  }
+  await updateMany('uploaded_documents', { id: doc.id }, { $set: { deleted_at: now() } });
+  await deleteOne('uploaded_documents', { id: doc.id });
+  await recordAudit({
+    actorUserId: req.user.id,
+    actorRole: req.user.role,
+    action: 'DOCUMENT_DELETED',
+    targetType: 'uploaded_document',
+    targetId: doc.id,
+    metadata: { category: doc.category },
+  });
+  res.json({ ok: true });
+});
+
+/** Replace a document's binary in place, keeping the same stable document ID. */
+app.put('/api/documents/:id/replace', requireAuth, upload.single('file'), async (req, res) => {
+  const doc = await findOne('uploaded_documents', { id: req.params.id });
+  if (!doc) return res.status(404).json({ error: 'Document not found' });
+  if (!isAdminRole(req.user.role) && doc.owner_user_id !== req.user.id) {
+    return res.status(403).json({ error: 'You are not authorized to replace this document.' });
+  }
+  if (!req.file) return res.status(400).json({ error: 'No valid file provided.' });
+  if (!hasMagicBytes(req.file.buffer, req.file.mimetype)) {
+    return res.status(400).json({ error: 'File signature does not match declared MIME type.' });
+  }
+
+  const key = buildObjectKey({ ownerId: doc.owner_user_id, mimetype: req.file.mimetype });
+  try {
+    await putObject({ key, body: req.file.buffer, mimetype: req.file.mimetype });
+  } catch (err) {
+    console.error('[STORAGE_REPLACE_ERROR]', { message: err?.message });
+    return res.status(502).json({ error: 'File storage is temporarily unavailable.' });
+  }
+  const previousKey = doc.stored_name;
+  await updateOne('uploaded_documents', { id: doc.id }, {
+    $set: {
+      original_name: req.file.originalname,
+      stored_name: key,
+      mime_type: req.file.mimetype,
+      size_bytes: req.file.size,
+      updated_at: now(),
+    },
+  });
+  try {
+    if (previousKey && previousKey !== key) await deleteObject(previousKey);
+  } catch (err) {
+    console.error('[STORAGE_CLEANUP_ERROR]', { message: err?.message });
+  }
+  await recordAudit({
+    actorUserId: req.user.id,
+    actorRole: req.user.role,
+    action: 'DOCUMENT_REPLACED',
+    targetType: 'uploaded_document',
+    targetId: doc.id,
+    metadata: { category: doc.category },
+  });
+  res.json({
+    id: doc.id,
+    originalName: req.file.originalname,
+    mimeType: req.file.mimetype,
+    sizeBytes: req.file.size,
+    category: doc.category,
+  });
 });
 
 // ------------------------------------------------------------------
@@ -1341,16 +1495,24 @@ app.post('/api/network/requests', requireAuth, async (req, res) => {
   if (!['mentor', 'expert'].includes(targetType) || !targetId || !topic?.trim()) {
     return res.status(400).json({ error: 'Target type, target ID, and topic are required.' });
   }
-  const table = targetType === 'mentor' ? 'mentors' : 'experts';
-  const target = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(targetId);
+  const collection = targetType === 'mentor' ? 'mentors' : 'experts';
+  const target = await findOne(collection, { id: targetId });
   if (!target) return res.status(404).json({ error: `${targetType} not found.` });
 
-  const id = `req-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO mentorship_requests (id, target_type, target_id, requester_user_id, topic, requirements, preferred_time, status, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'Requested', ?, ?)
-  `).run(id, targetType, targetId, req.user.id, topic.trim(), requirements.trim(), preferredTime.trim(), now, now);
+  const id = newId('req');
+  const createdAt = now();
+  await insertOne('mentorship_requests', {
+    id,
+    target_type: targetType,
+    target_id: targetId,
+    requester_user_id: req.user.id,
+    topic: topic.trim(),
+    requirements: requirements.trim(),
+    preferred_time: preferredTime.trim(),
+    status: 'Requested',
+    created_at: createdAt,
+    updated_at: createdAt,
+  });
 
   const emailRes = await sendTransactionalEmail({
     userId: target.user_id || null,
@@ -1361,57 +1523,62 @@ app.post('/api/network/requests', requireAuth, async (req, res) => {
   });
 
   res.status(201).json({
-    request: { id, targetType, targetId, topic, requirements, preferredTime, status: 'Requested', createdAt: now },
+    request: { id, targetType, targetId, topic, requirements, preferredTime, status: 'Requested', createdAt },
     emailResult: emailRes,
   });
 });
 
-app.get('/api/network/workspace', requireAuth, requireRole('mentor', 'expert'), (req, res) => {
-  const table = req.user.role === 'mentor' ? 'mentors' : 'experts';
-  const profile = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).get(req.user.id);
-  const requests = profile
-    ? db
-      .prepare(`
-          SELECT mr.*, u.full_name AS requester_name, u.email AS requester_email
-          FROM mentorship_requests mr
-          JOIN users u ON u.id = mr.requester_user_id
-          WHERE mr.target_type = ? AND mr.target_id = ?
-          ORDER BY mr.created_at DESC
-        `)
-      .all(req.user.role, profile.id)
-    : [];
+app.get('/api/network/workspace', requireAuth, requireRole('mentor', 'expert'), async (req, res) => {
+  const collection = req.user.role === 'mentor' ? 'mentors' : 'experts';
+  const profile = await findOne(collection, { user_id: req.user.id });
+  let requests = [];
+  if (profile) {
+    const rows = await find('mentorship_requests', {
+      target_type: req.user.role,
+      target_id: profile.id,
+    }, { sort: { created_at: -1 } });
+    const requesterIds = [...new Set(rows.map((r) => r.requester_user_id))];
+    const users = requesterIds.length ? await find('users', { id: { $in: requesterIds } }) : [];
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    requests = rows.map((row) => {
+      const u = userMap.get(row.requester_user_id) || {};
+      return { ...row, requester_name: u.full_name, requester_email: u.email };
+    });
+  }
 
   res.json({ profile, requests });
 });
 
-app.put('/api/network/profile', requireAuth, requireRole('mentor', 'expert'), (req, res) => {
-  const table = req.user.role === 'mentor' ? 'mentors' : 'experts';
-  const existing = db.prepare(`SELECT id FROM ${table} WHERE user_id = ?`).get(req.user.id);
+app.put('/api/network/profile', requireAuth, requireRole('mentor', 'expert'), async (req, res) => {
+  const collection = req.user.role === 'mentor' ? 'mentors' : 'experts';
+  const existing = await findOne(collection, { user_id: req.user.id });
   if (!existing) return res.status(404).json({ error: 'Profile record not found.' });
 
   const { organization, expertise, industry, experienceYears, description, availability, linkedin, category } = req.body || {};
-  if (req.user.role === 'expert') {
-    db.prepare(`
-      UPDATE experts SET organization = ?, expertise = ?, industry = ?, category = ?, experience_years = ?, description = ?, availability = ?, linkedin = ?
-      WHERE id = ?
-    `).run(organization || '', expertise || '', industry || '', category || 'Legal', experienceYears || '', description || '', availability || '', linkedin || '', existing.id);
-  } else {
-    db.prepare(`
-      UPDATE mentors SET organization = ?, expertise = ?, industry = ?, experience_years = ?, description = ?, availability = ?, linkedin = ?
-      WHERE id = ?
-    `).run(organization || '', expertise || '', industry || '', experienceYears || '', description || '', availability || '', linkedin || '', existing.id);
-  }
+  const fields = {
+    organization: String(organization || ''),
+    expertise: String(expertise || ''),
+    industry: String(industry || ''),
+    experience_years: String(experienceYears || ''),
+    description: String(description || ''),
+    availability: String(availability || ''),
+    linkedin: String(linkedin || ''),
+  };
+  if (req.user.role === 'expert') fields.category = String(category || 'Legal');
+  await updateOne(collection, { id: existing.id }, { $set: fields });
   res.json({ ok: true });
 });
 
 app.patch('/api/network/requests/:id', requireAuth, requireRole('mentor', 'expert'), async (req, res) => {
-  const table = req.user.role === 'mentor' ? 'mentors' : 'experts';
-  const profile = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).get(req.user.id);
+  const collection = req.user.role === 'mentor' ? 'mentors' : 'experts';
+  const profile = await findOne(collection, { user_id: req.user.id });
   if (!profile) return res.status(404).json({ error: 'Profile not found.' });
 
-  const requestRow = db
-    .prepare('SELECT * FROM mentorship_requests WHERE id = ? AND target_type = ? AND target_id = ?')
-    .get(req.params.id, req.user.role, profile.id);
+  const requestRow = await findOne('mentorship_requests', {
+    id: req.params.id,
+    target_type: req.user.role,
+    target_id: profile.id,
+  });
   if (!requestRow) return res.status(404).json({ error: 'Request not found.' });
 
   const { status, meetingLink = '', responseNote = '' } = req.body || {};
@@ -1419,12 +1586,11 @@ app.patch('/api/network/requests/:id', requireAuth, requireRole('mentor', 'exper
     return res.status(400).json({ error: 'Invalid status.' });
   }
 
-  db.prepare(`
-    UPDATE mentorship_requests SET status = ?, meeting_link = ?, response_note = ?, updated_at = ?
-    WHERE id = ?
-  `).run(status, meetingLink.trim(), responseNote.trim(), new Date().toISOString(), requestRow.id);
+  await updateOne('mentorship_requests', { id: requestRow.id }, {
+    $set: { status, meeting_link: meetingLink.trim(), response_note: responseNote.trim(), updated_at: now() },
+  });
 
-  const requester = db.prepare('SELECT * FROM users WHERE id = ?').get(requestRow.requester_user_id);
+  const requester = await findOne('users', { id: requestRow.requester_user_id });
   if (requester) {
     await createNotificationAndEmail({
       userId: requester.id,
@@ -1441,126 +1607,117 @@ app.patch('/api/network/requests/:id', requireAuth, requireRole('mentor', 'exper
 // ------------------------------------------------------------------
 // FOUNDER WORKSPACE ENDPOINTS (RBAC: FOUNDER ONLY)
 // ------------------------------------------------------------------
-app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res) => {
-  const startupRow = db
-    .prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 1')
-    .get(req.user.id);
+app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (req, res) => {
+  const userId = req.user.id;
+  const startupRows = await find('startup_profiles', { owner_user_id: userId }, {
+    sort: { updated_at: -1 }, limit: 1,
+  });
+  const startupRow = startupRows[0] || null;
 
-  const applications = db
-    .prepare(`
-      SELECT a.*, sp.name AS startup_name, u.full_name AS investor_name, ip.organization AS investor_org
-      FROM startup_applications a
-      JOIN startup_profiles sp ON sp.id = a.startup_id
-      JOIN users u ON u.id = a.investor_user_id
-      LEFT JOIN investor_profiles ip ON ip.user_id = a.investor_user_id
-      WHERE a.founder_user_id = ?
-      ORDER BY a.updated_at DESC
-    `)
-    .all(req.user.id)
-    .map((appRow) => ({
-      ...appRow,
-      history: db
-        .prepare("SELECT * FROM activity_history WHERE entity_type = 'application' AND entity_id = ? ORDER BY created_at DESC")
-        .all(appRow.id),
-    }));
+  // Bulk-load related records once instead of per-row SQL joins.
+  const [applicationRows, grantApplicationRows, savedGrants, savedOpportunities,
+    assignmentRows, meetingRows, offerRows, documents, mentorshipRequestRows,
+    notifications] = await Promise.all([
+      find('startup_applications', { founder_user_id: userId }, { sort: { updated_at: -1 } }),
+      find('grant_applications', { founder_user_id: userId }, { sort: { created_at: -1 } }),
+      find('saved_grants', { user_id: userId }, { projection: { grant_id: 1 } }),
+      find('saved_opportunities', { user_id: userId }, { projection: { opportunity_id: 1 } }),
+      find('assignments', { founder_user_id: userId }, { sort: { due_date: 1 } }),
+      find('meetings', { founder_user_id: userId }, { sort: { scheduled_at: 1 } }),
+      find('investment_offers', { founder_user_id: userId, status: { $ne: 'Draft' } }, { sort: { updated_at: -1 } }),
+      find('uploaded_documents', { owner_user_id: userId }, {
+        sort: { created_at: -1 },
+        projection: { id: 1, original_name: 1, mime_type: 1, size_bytes: 1, category: 1, created_at: 1 },
+      }),
+      find('mentorship_requests', { requester_user_id: userId }, { sort: { created_at: -1 } }),
+      find('notifications', { user_id: userId }, { sort: { created_at: -1 }, limit: 30 }),
+    ]);
 
-  const grantApplications = db
-    .prepare(`
-      SELECT ga.*, g.title AS grant_title, g.provider AS grant_provider, g.deadline AS grant_deadline, g.source_url AS grant_source_url
-      FROM grant_applications ga
-      JOIN grants g ON g.id = ga.grant_id
-      WHERE ga.founder_user_id = ?
-      ORDER BY ga.created_at DESC
-    `)
-    .all(req.user.id);
+  const ids = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))];
+  const recentActivityRows = await find('activity_history', {
+    $or: [
+      { actor_user_id: userId },
+      { entity_type: 'application', entity_id: { $in: ids(applicationRows, 'id') } },
+    ],
+  }, { sort: { created_at: -1 }, limit: 20 });
+  const [startups, users, investorProfiles, grants, historyRows, comments, offerHistory, mentors, experts] = await Promise.all([
+    find('startup_profiles', { id: { $in: ids([...applicationRows, ...assignmentRows, ...offerRows], 'startup_id') } }),
+    find('users', { id: { $in: ids([...applicationRows, ...assignmentRows, ...meetingRows, ...offerRows], 'investor_user_id') } }),
+    find('investor_profiles', { user_id: { $in: ids([...applicationRows, ...assignmentRows, ...meetingRows, ...offerRows], 'investor_user_id') } }),
+    find('grants', { id: { $in: ids(grantApplicationRows, 'grant_id') } }),
+    find('activity_history', { entity_type: 'application', entity_id: { $in: ids(applicationRows, 'id') } }, { sort: { created_at: -1 } }),
+    find('assignment_comments', { assignment_id: { $in: ids(assignmentRows, 'id') } }, { sort: { created_at: 1 } }),
+    find('offer_status_history', { offer_id: { $in: ids(offerRows, 'id') } }, { sort: { created_at: -1 } }),
+    find('mentors'),
+    find('experts'),
+  ]);
 
-  const savedGrantIds = db
-    .prepare('SELECT grant_id FROM saved_grants WHERE user_id = ?')
-    .all(req.user.id)
-    .map((r) => r.grant_id);
+  const startupMap = new Map(startups.map((s) => [s.id, s]));
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const profileMap = new Map(investorProfiles.map((p) => [p.user_id, p]));
+  const grantMap = new Map(grants.map((g) => [g.id, g]));
+  const mentorMap = new Map(mentors.map((m) => [m.id, m]));
+  const expertMap = new Map(experts.map((e) => [e.id, e]));
+  const group = (rows, key) => {
+    const out = new Map();
+    for (const row of rows) {
+      if (!out.has(row[key])) out.set(row[key], []);
+      out.get(row[key]).push(row);
+    }
+    return out;
+  };
+  const historyByApp = group(historyRows, 'entity_id');
+  const commentsByAssignment = group(comments, 'assignment_id');
+  const offerHistoryByOffer = group(offerHistory, 'offer_id');
+  const investorView = (investorId) => ({
+    investor_name: userMap.get(investorId)?.full_name,
+    investor_org: profileMap.get(investorId)?.organization,
+  });
 
-  const savedOpportunityIds = db
-    .prepare('SELECT opportunity_id FROM saved_opportunities WHERE user_id = ?')
-    .all(req.user.id)
-    .map((r) => r.opportunity_id);
+  const applications = applicationRows.map((a) => ({
+    ...a,
+    startup_name: startupMap.get(a.startup_id)?.name,
+    ...investorView(a.investor_user_id),
+    history: historyByApp.get(a.id) || [],
+  }));
+  const grantApplications = grantApplicationRows.map((ga) => {
+    const g = grantMap.get(ga.grant_id) || {};
+    return {
+      ...ga,
+      grant_title: g.title,
+      grant_provider: g.provider,
+      grant_deadline: g.deadline,
+      grant_source_url: g.source_url,
+    };
+  });
+  const savedGrantIds = savedGrants.map((r) => r.grant_id);
+  const savedOpportunityIds = savedOpportunities.map((r) => r.opportunity_id);
 
-  const assignments = db
-    .prepare(`
-      SELECT asg.*, sp.name AS startup_name, u.full_name AS investor_name, ip.organization AS investor_org
-      FROM assignments asg
-      JOIN startup_profiles sp ON sp.id = asg.startup_id
-      JOIN users u ON u.id = asg.investor_user_id
-      LEFT JOIN investor_profiles ip ON ip.user_id = asg.investor_user_id
-      WHERE asg.founder_user_id = ?
-      ORDER BY asg.due_date ASC
-    `)
-    .all(req.user.id)
-    .map((asg) => ({
-      ...asg,
-      comments: db
-        .prepare('SELECT * FROM assignment_comments WHERE assignment_id = ? ORDER BY created_at ASC')
-        .all(asg.id),
-    }));
+  const assignments = assignmentRows.map((asg) => ({
+    ...asg,
+    startup_name: startupMap.get(asg.startup_id)?.name,
+    ...investorView(asg.investor_user_id),
+    comments: commentsByAssignment.get(asg.id) || [],
+  }));
+  const meetings = meetingRows.map((m) => ({ ...m, ...investorView(m.investor_user_id) }));
+  const offers = offerRows.map((o) => ({
+    ...o,
+    startup_name: startupMap.get(o.startup_id)?.name,
+    ...investorView(o.investor_user_id),
+    investor_email: userMap.get(o.investor_user_id)?.email,
+    history: offerHistoryByOffer.get(o.id) || [],
+  }));
 
-  const meetings = db
-    .prepare(`
-      SELECT m.*, u.full_name AS investor_name, ip.organization AS investor_org
-      FROM meetings m
-      LEFT JOIN users u ON u.id = m.investor_user_id
-      LEFT JOIN investor_profiles ip ON ip.user_id = m.investor_user_id
-      WHERE m.founder_user_id = ?
-      ORDER BY m.scheduled_at ASC
-    `)
-    .all(req.user.id);
+  const mentorshipRequests = mentorshipRequestRows.map((mr) => {
+    const target = mr.target_type === 'mentor' ? mentorMap.get(mr.target_id) : expertMap.get(mr.target_id);
+    return {
+      ...mr,
+      target_name: target?.name,
+      target_org: target?.organization,
+    };
+  });
 
-  const offers = db
-    .prepare(`
-      SELECT o.*, sp.name AS startup_name, u.full_name AS investor_name, u.email AS investor_email, ip.organization AS investor_org
-      FROM investment_offers o
-      JOIN startup_profiles sp ON sp.id = o.startup_id
-      JOIN users u ON u.id = o.investor_user_id
-      LEFT JOIN investor_profiles ip ON ip.user_id = o.investor_user_id
-      WHERE o.founder_user_id = ? AND o.status != 'Draft'
-      ORDER BY o.updated_at DESC
-    `)
-    .all(req.user.id)
-    .map((o) => ({
-      ...o,
-      history: db
-        .prepare('SELECT * FROM offer_status_history WHERE offer_id = ? ORDER BY created_at DESC')
-        .all(o.id),
-    }));
-
-  const documents = db
-    .prepare('SELECT id, original_name, mime_type, size_bytes, category, created_at FROM uploaded_documents WHERE owner_user_id = ? ORDER BY created_at DESC')
-    .all(req.user.id);
-
-  const mentorshipRequests = db
-    .prepare(`
-      SELECT mr.*,
-             COALESCE(m.name, e.name) AS target_name,
-             COALESCE(m.organization, e.organization) AS target_org
-      FROM mentorship_requests mr
-      LEFT JOIN mentors m ON mr.target_type = 'mentor' AND mr.target_id = m.id
-      LEFT JOIN experts e ON mr.target_type = 'expert' AND mr.target_id = e.id
-      WHERE mr.requester_user_id = ?
-      ORDER BY mr.created_at DESC
-    `)
-    .all(req.user.id);
-
-  const notifications = db
-    .prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30')
-    .all(req.user.id);
-
-  const recentActivity = db
-    .prepare(`
-      SELECT * FROM activity_history
-      WHERE actor_user_id = ? OR (entity_type = 'application' AND entity_id IN (SELECT id FROM startup_applications WHERE founder_user_id = ?))
-      ORDER BY created_at DESC LIMIT 20
-    `)
-    .all(req.user.id, req.user.id);
-
-  // Dynamic Overview KPIs computed strictly from real records
+  // Dynamic Overview KPIs computed strictly from real MongoDB records
   const nowIso = new Date().toISOString();
   const profileCompletion = computeProfileCompletion(startupRow);
   const overview = {
@@ -1577,7 +1734,7 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
 
   res.json({
     overview,
-    startup: formatStartupRow(startupRow, true),
+    startup: await formatStartupRow(startupRow, true),
     applications,
     grantApplications,
     savedGrantIds,
@@ -1588,12 +1745,12 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
     documents,
     mentorshipRequests,
     notifications,
-    recentActivity,
+    recentActivity: recentActivityRows,
     aiConfig: getAiProviderStatus(),
   });
 });
 
-app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) => {
+app.put('/api/founder/startup', requireAuth, requireRole('founder'), async (req, res) => {
   const {
     name,
     logoUrl,
@@ -1636,10 +1793,20 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) 
       .json({ error: 'Startup name, detailed description, industry, and headquarters are required.' });
   }
 
-  const now = new Date().toISOString();
-  const existing = db
-    .prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ? LIMIT 1')
-    .get(req.user.id);
+  // SECURITY: only documents already owned by this founder may be attached.
+  try {
+    await Promise.all([
+      assertDocumentOwnership(req.user.id, logoDocId),
+      assertDocumentOwnership(req.user.id, dpiitCertificateDocId),
+      assertDocumentOwnership(req.user.id, pitchDeckDocId),
+      assertDocumentOwnership(req.user.id, financialDocId),
+    ]);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+
+  const timestamp = now();
+  const existing = await findOne('startup_profiles', { owner_user_id: req.user.id }, { sort: { updated_at: -1 } });
 
   const cleanWebsite = website?.trim()
     ? website.trim().startsWith('http')
@@ -1647,60 +1814,52 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) 
       : `https://${website.trim()}`
     : '';
 
+  const baseFields = {
+    name: name.trim(),
+    logo_url: logoUrl?.trim() || '',
+    short_description: (shortDescription?.trim() || description.trim()).slice(0, 220),
+    description: description.trim(),
+    website: cleanWebsite,
+    industry: industry.trim(),
+    sub_industry: subIndustry?.trim() || '',
+    state_id: stateId || 'ka',
+    state_name: stateName || 'Karnataka',
+    headquarters: headquarters.trim(),
+    founding_year: foundingYear ? Number(foundingYear) : null,
+    legal_entity_type: legalEntityType?.trim() || '',
+    founder_details: founderDetails?.trim() || req.user.full_name,
+    team_members_json: JSON.stringify(Array.isArray(teamMembers) ? teamMembers : []),
+    problem_statement: problemStatement?.trim() || '',
+    solution_uvp: solutionUvp?.trim() || '',
+    business_model: businessModel?.trim() || '',
+    target_customers: targetCustomers?.trim() || '',
+    market_info: marketInfo?.trim() || '',
+    product_info: productInfo?.trim() || '',
+    traction: traction?.trim() || '',
+    revenue_range: revenueRange?.trim() || '',
+    customer_metrics: customerMetrics?.trim() || '',
+    funding_stage: fundingStage || 'Seed',
+    funding_requirements: fundingRequirements?.trim() || '',
+    previous_funding: previousFunding?.trim() || '',
+    b2b_b2c: b2bB2c?.trim() || '',
+    tech_categories_json: JSON.stringify(Array.isArray(techCategories) ? techCategories : []),
+    dpiit_recognized: dpiitRecognized ? 1 : 0,
+  };
+  // COALESCE semantics: only overwrite a document reference when supplied.
+  for (const [key, value] of Object.entries({
+    logo_doc_id: logoDocId,
+    dpiit_certificate_doc_id: dpiitCertificateDocId,
+    pitch_deck_doc_id: pitchDeckDocId,
+    financial_doc_id: financialDocId,
+  })) {
+    if (value) baseFields[key] = value;
+  }
+
   if (existing) {
-    db.prepare(`
-      UPDATE startup_profiles SET
-        name = ?, logo_url = ?, logo_doc_id = COALESCE(?, logo_doc_id),
-        short_description = ?, description = ?, website = ?, industry = ?, sub_industry = ?,
-        state_id = ?, state_name = ?, headquarters = ?, founding_year = ?, legal_entity_type = ?,
-        founder_details = ?, team_members_json = ?, problem_statement = ?, solution_uvp = ?,
-        business_model = ?, target_customers = ?, market_info = ?, product_info = ?,
-        traction = ?, revenue_range = ?, customer_metrics = ?, funding_stage = ?,
-        funding_requirements = ?, previous_funding = ?, b2b_b2c = ?, tech_categories_json = ?,
-        dpiit_recognized = ?, dpiit_certificate_doc_id = COALESCE(?, dpiit_certificate_doc_id),
-        pitch_deck_doc_id = COALESCE(?, pitch_deck_doc_id),
-        financial_doc_id = COALESCE(?, financial_doc_id),
-        updated_at = ?
-      WHERE id = ? AND owner_user_id = ?
-    `).run(
-      name.trim(),
-      logoUrl?.trim() || '',
-      logoDocId || null,
-      (shortDescription?.trim() || description.trim()).slice(0, 220),
-      description.trim(),
-      cleanWebsite,
-      industry.trim(),
-      subIndustry?.trim() || '',
-      stateId || 'ka',
-      stateName || 'Karnataka',
-      headquarters.trim(),
-      foundingYear ? Number(foundingYear) : null,
-      legalEntityType?.trim() || '',
-      founderDetails?.trim() || req.user.full_name,
-      JSON.stringify(Array.isArray(teamMembers) ? teamMembers : []),
-      problemStatement?.trim() || '',
-      solutionUvp?.trim() || '',
-      businessModel?.trim() || '',
-      targetCustomers?.trim() || '',
-      marketInfo?.trim() || '',
-      productInfo?.trim() || '',
-      traction?.trim() || '',
-      revenueRange?.trim() || '',
-      customerMetrics?.trim() || '',
-      fundingStage || 'Seed',
-      fundingRequirements?.trim() || '',
-      previousFunding?.trim() || '',
-      b2bB2c?.trim() || '',
-      JSON.stringify(Array.isArray(techCategories) ? techCategories : []),
-      dpiitRecognized ? 1 : 0,
-      dpiitCertificateDocId || null,
-      pitchDeckDocId || null,
-      financialDocId || null,
-      now,
-      existing.id,
-      req.user.id
-    );
-    recordActivity({
+    await updateOne('startup_profiles', { id: existing.id, owner_user_id: req.user.id }, {
+      $set: { ...baseFields, updated_at: timestamp },
+    });
+    await recordActivity({
       entityType: 'startup',
       entityId: existing.id,
       actorUserId: req.user.id,
@@ -1708,110 +1867,74 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) 
       action: 'PROFILE_UPDATED',
       details: `Updated startup profile for ${name.trim()}`,
     });
-    const updated = db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(existing.id);
-    return res.json({ startup: formatStartupRow(updated, true) });
+    const updated = await findOne('startup_profiles', { id: existing.id });
+    return res.json({ startup: await formatStartupRow(updated, true) });
   }
 
-  const id = `stp-${crypto.randomUUID()}`;
-  db.prepare(`
-    INSERT INTO startup_profiles (
-      id, owner_user_id, name, logo_url, logo_doc_id, short_description, description, website,
-      industry, sub_industry, state_id, state_name, headquarters, founding_year, legal_entity_type,
-      founder_details, team_members_json, problem_statement, solution_uvp, business_model,
-      target_customers, market_info, product_info, traction, revenue_range, customer_metrics,
-      funding_stage, funding_requirements, previous_funding, b2b_b2c, tech_categories_json,
-      dpiit_recognized, dpiit_certificate_doc_id, pitch_deck_doc_id, financial_doc_id,
-      is_verified, verification_status, source_name, provenance, popularity_score, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'User submitted', 'User submitted', 'Submitted directly by founder', 55, ?, ?)
-  `).run(
+  const id = newId('stp');
+  await insertOne('startup_profiles', {
     id,
-    req.user.id,
-    name.trim(),
-    logoUrl?.trim() || '',
-    logoDocId || null,
-    (shortDescription?.trim() || description.trim()).slice(0, 220),
-    description.trim(),
-    cleanWebsite,
-    industry.trim(),
-    subIndustry?.trim() || '',
-    stateId || 'ka',
-    stateName || 'Karnataka',
-    headquarters.trim(),
-    foundingYear ? Number(foundingYear) : null,
-    legalEntityType?.trim() || '',
-    founderDetails?.trim() || req.user.full_name,
-    JSON.stringify(Array.isArray(teamMembers) ? teamMembers : []),
-    problemStatement?.trim() || '',
-    solutionUvp?.trim() || '',
-    businessModel?.trim() || '',
-    targetCustomers?.trim() || '',
-    marketInfo?.trim() || '',
-    productInfo?.trim() || '',
-    traction?.trim() || '',
-    revenueRange?.trim() || '',
-    customerMetrics?.trim() || '',
-    fundingStage || 'Seed',
-    fundingRequirements?.trim() || '',
-    previousFunding?.trim() || '',
-    b2bB2c?.trim() || '',
-    JSON.stringify(Array.isArray(techCategories) ? techCategories : []),
-    dpiitRecognized ? 1 : 0,
-    dpiitCertificateDocId || null,
-    pitchDeckDocId || null,
-    financialDocId || null,
-    now,
-    now
-  );
-  const created = db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(id);
-  res.status(201).json({ startup: formatStartupRow(created, true) });
+    owner_user_id: req.user.id,
+    ...baseFields,
+    is_verified: 0,
+    verification_status: 'User submitted',
+    source_name: 'User submitted',
+    provenance: 'Submitted directly by founder',
+    popularity_score: 55,
+    created_at: timestamp,
+    updated_at: timestamp,
+  });
+  const created = await findOne('startup_profiles', { id });
+  res.status(201).json({ startup: await formatStartupRow(created, true) });
 });
 
 app.post('/api/founder/applications', requireAuth, requireRole('founder'), async (req, res) => {
   const { investorUserId, pitchNote, pitchDeckDocId, supportingDocId } = req.body || {};
-  const startup = db
-    .prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? LIMIT 1')
-    .get(req.user.id);
+  const startup = await findOne('startup_profiles', { owner_user_id: req.user.id }, { sort: { updated_at: -1 } });
   if (!startup) {
     return res.status(400).json({ error: 'Please complete your startup profile before applying.' });
   }
-  const investor = db
-    .prepare("SELECT * FROM users WHERE id = ? AND role = 'investor'")
-    .get(investorUserId);
+  const investor = await findOne('users', { id: investorUserId, role: 'investor' });
   if (!investor) return res.status(404).json({ error: 'Investor not found.' });
 
+  // SECURITY: documents attached to an application must belong to the caller.
+  try {
+    await Promise.all([
+      assertDocumentOwnership(req.user.id, pitchDeckDocId),
+      assertDocumentOwnership(req.user.id, supportingDocId),
+    ]);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+
   // Prevent duplicate active applications to the same investor
-  const duplicate = db
-    .prepare(`
-      SELECT id, status FROM startup_applications
-      WHERE startup_id = ? AND investor_user_id = ? AND status NOT IN ('Withdrawn', 'Rejected')
-    `)
-    .get(startup.id, investor.id);
+  const duplicate = await findOne('startup_applications', {
+    startup_id: startup.id,
+    investor_user_id: investor.id,
+    status: { $nin: ['Withdrawn', 'Rejected'] },
+  });
   if (duplicate) {
     return res.status(409).json({
       error: `You already have an active application (${duplicate.status}) with this investor.`,
     });
   }
 
-  const id = `app-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO startup_applications (
-      id, startup_id, founder_user_id, investor_user_id, status, pitch_note,
-      pitch_deck_doc_id, supporting_doc_id, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?)
-  `).run(
+  const id = newId('app');
+  const createdAt = now();
+  await insertOne('startup_applications', {
     id,
-    startup.id,
-    req.user.id,
-    investor.id,
-    pitchNote?.trim() || '',
-    pitchDeckDocId || startup.pitch_deck_doc_id || null,
-    supportingDocId || null,
-    now,
-    now
-  );
+    startup_id: startup.id,
+    founder_user_id: req.user.id,
+    investor_user_id: investor.id,
+    status: 'Received',
+    pitch_note: pitchNote?.trim() || '',
+    pitch_deck_doc_id: pitchDeckDocId || startup.pitch_deck_doc_id || null,
+    supporting_doc_id: supportingDocId || null,
+    created_at: createdAt,
+    updated_at: createdAt,
+  });
 
-  recordActivity({
+  await recordActivity({
     entityType: 'application',
     entityId: id,
     actorUserId: req.user.id,
@@ -1833,21 +1956,16 @@ app.post('/api/founder/applications', requireAuth, requireRole('founder'), async
 });
 
 app.post('/api/founder/applications/:id/respond', requireAuth, requireRole('founder'), async (req, res) => {
-  const appRow = db
-    .prepare('SELECT * FROM startup_applications WHERE id = ? AND founder_user_id = ?')
-    .get(req.params.id, req.user.id);
+  const appRow = await findOne('startup_applications', { id: req.params.id, founder_user_id: req.user.id });
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
 
   const { responseMessage } = req.body || {};
   if (!responseMessage?.trim()) return res.status(400).json({ error: 'Response message required.' });
 
-  const now = new Date().toISOString();
-  db.prepare('UPDATE startup_applications SET founder_response_message = ?, updated_at = ? WHERE id = ?').run(
-    responseMessage.trim(),
-    now,
-    appRow.id
-  );
-  recordActivity({
+  await updateOne('startup_applications', { id: appRow.id }, {
+    $set: { founder_response_message: responseMessage.trim(), updated_at: now() },
+  });
+  await recordActivity({
     entityType: 'application',
     entityId: appRow.id,
     actorUserId: req.user.id,
@@ -1856,7 +1974,7 @@ app.post('/api/founder/applications/:id/respond', requireAuth, requireRole('foun
     details: responseMessage.trim(),
   });
 
-  const investor = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.investor_user_id);
+  const investor = await findOne('users', { id: appRow.investor_user_id });
   if (investor) {
     await createNotificationAndEmail({
       userId: investor.id,
@@ -1869,20 +1987,17 @@ app.post('/api/founder/applications/:id/respond', requireAuth, requireRole('foun
   res.json({ ok: true });
 });
 
-app.patch('/api/founder/applications/:id/withdraw', requireAuth, requireRole('founder'), (req, res) => {
-  const appRow = db
-    .prepare('SELECT * FROM startup_applications WHERE id = ? AND founder_user_id = ?')
-    .get(req.params.id, req.user.id);
+app.patch('/api/founder/applications/:id/withdraw', requireAuth, requireRole('founder'), async (req, res) => {
+  const appRow = await findOne('startup_applications', { id: req.params.id, founder_user_id: req.user.id });
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
   if (['Accepted', 'Rejected', 'Withdrawn'].includes(appRow.status)) {
     return res.status(400).json({ error: `Cannot withdraw application in status ${appRow.status}.` });
   }
 
-  db.prepare("UPDATE startup_applications SET status = 'Withdrawn', updated_at = ? WHERE id = ?").run(
-    new Date().toISOString(),
-    appRow.id
-  );
-  recordActivity({
+  await updateOne('startup_applications', { id: appRow.id }, {
+    $set: { status: 'Withdrawn', updated_at: now() },
+  });
+  await recordActivity({
     entityType: 'application',
     entityId: appRow.id,
     actorUserId: req.user.id,
@@ -1894,58 +2009,63 @@ app.patch('/api/founder/applications/:id/withdraw', requireAuth, requireRole('fo
 });
 
 // Curated opportunities are saved against the SAME table the admin portal manages.
-app.get('/api/founder/opportunities/saved', requireAuth, requireRole('founder'), (req, res) => {
-  const ids = db
-    .prepare('SELECT opportunity_id FROM saved_opportunities WHERE user_id = ? ORDER BY saved_at DESC')
-    .all(req.user.id)
-    .map((r) => r.opportunity_id);
-  res.json({ ids });
+app.get('/api/founder/opportunities/saved', requireAuth, requireRole('founder'), async (req, res) => {
+  const rows = await find('saved_opportunities', { user_id: req.user.id }, { sort: { saved_at: -1 } });
+  res.json({ ids: rows.map((r) => r.opportunity_id) });
 });
 
-app.post('/api/founder/opportunities/:id/save', requireAuth, requireRole('founder'), (req, res) => {
-  const opportunity = db.prepare("SELECT id FROM opportunities WHERE id = ? AND status = 'PUBLISHED'").get(req.params.id);
+app.post('/api/founder/opportunities/:id/save', requireAuth, requireRole('founder'), async (req, res) => {
+  const opportunity = await findOne('opportunities', { id: req.params.id, status: 'PUBLISHED' });
   if (!opportunity) return res.status(404).json({ error: 'Published opportunity not found.' });
-  db.prepare('INSERT OR IGNORE INTO saved_opportunities (user_id, opportunity_id, saved_at) VALUES (?, ?, ?)')
-    .run(req.user.id, opportunity.id, new Date().toISOString());
+  await updateOne('saved_opportunities', { user_id: req.user.id, opportunity_id: opportunity.id }, {
+    $set: { user_id: req.user.id, opportunity_id: opportunity.id, saved_at: now() },
+  }, { upsert: true });
   res.json({ ok: true });
 });
 
-app.delete('/api/founder/opportunities/:id/save', requireAuth, requireRole('founder'), (req, res) => {
-  db.prepare('DELETE FROM saved_opportunities WHERE user_id = ? AND opportunity_id = ?')
-    .run(req.user.id, req.params.id);
+app.delete('/api/founder/opportunities/:id/save', requireAuth, requireRole('founder'), async (req, res) => {
+  await deleteOne('saved_opportunities', { user_id: req.user.id, opportunity_id: req.params.id });
   res.json({ ok: true });
 });
 
-app.post('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'), (req, res) => {
-  db.prepare('INSERT OR IGNORE INTO saved_grants (user_id, grant_id, saved_at) VALUES (?, ?, ?)').run(
-    req.user.id,
-    req.params.grantId,
-    new Date().toISOString()
-  );
+app.post('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'), async (req, res) => {
+  const grant = await findOne('grants', { id: req.params.grantId });
+  if (!grant) return res.status(404).json({ error: 'Grant not found.' });
+  await updateOne('saved_grants', { user_id: req.user.id, grant_id: grant.id }, {
+    $set: { user_id: req.user.id, grant_id: grant.id, saved_at: now() },
+  }, { upsert: true });
   res.json({ ok: true });
 });
 
-app.delete('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'), (req, res) => {
-  db.prepare('DELETE FROM saved_grants WHERE user_id = ? AND grant_id = ?').run(
-    req.user.id,
-    req.params.grantId
-  );
+app.delete('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'), async (req, res) => {
+  await deleteOne('saved_grants', { user_id: req.user.id, grant_id: req.params.grantId });
   res.json({ ok: true });
 });
 
 app.post('/api/founder/grants/:grantId/apply', requireAuth, requireRole('founder'), async (req, res) => {
   const { statement, documentId } = req.body || {};
-  const grant = db.prepare('SELECT * FROM grants WHERE id = ?').get(req.params.grantId);
+  const grant = await findOne('grants', { id: req.params.grantId });
   if (!grant) return res.status(404).json({ error: 'Grant not found' });
   if (!statement?.trim()) return res.status(400).json({ error: 'Application statement is required.' });
 
-  const startup = db.prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ? LIMIT 1').get(req.user.id);
-  const id = `ga-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO grant_applications (id, grant_id, founder_user_id, startup_id, statement, document_id, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'Submitted', ?)
-  `).run(id, grant.id, req.user.id, startup?.id || null, statement.trim(), documentId || null, now);
+  try {
+    await assertDocumentOwnership(req.user.id, documentId);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+
+  const startup = await findOne('startup_profiles', { owner_user_id: req.user.id }, { sort: { updated_at: -1 } });
+  const id = newId('ga');
+  await insertOne('grant_applications', {
+    id,
+    grant_id: grant.id,
+    founder_user_id: req.user.id,
+    startup_id: startup?.id || null,
+    statement: statement.trim(),
+    document_id: documentId || null,
+    status: 'Submitted',
+    created_at: now(),
+  });
 
   await createNotificationAndEmail({
     userId: req.user.id,
@@ -1959,9 +2079,7 @@ app.post('/api/founder/grants/:grantId/apply', requireAuth, requireRole('founder
 });
 
 app.post('/api/founder/assignments/:id/submit', requireAuth, requireRole('founder'), async (req, res) => {
-  const asg = db
-    .prepare('SELECT * FROM assignments WHERE id = ? AND founder_user_id = ?')
-    .get(req.params.id, req.user.id);
+  const asg = await findOne('assignments', { id: req.params.id, founder_user_id: req.user.id });
   if (!asg) return res.status(404).json({ error: 'Assignment not found.' });
 
   const { submissionNotes, submissionDocId } = req.body || {};
@@ -1969,13 +2087,21 @@ app.post('/api/founder/assignments/:id/submit', requireAuth, requireRole('founde
     return res.status(400).json({ error: 'Provide submission notes or attach a document.' });
   }
 
-  const now = new Date().toISOString();
-  db.prepare(`
-    UPDATE assignments SET submission_notes = ?, submission_doc_id = COALESCE(?, submission_doc_id), status = 'Submitted', updated_at = ?
-    WHERE id = ? AND founder_user_id = ?
-  `).run(submissionNotes?.trim() || '', submissionDocId || null, now, asg.id, req.user.id);
+  try {
+    await assertDocumentOwnership(req.user.id, submissionDocId);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
 
-  const investor = db.prepare('SELECT * FROM users WHERE id = ?').get(asg.investor_user_id);
+  const updateFields = {
+    submission_notes: submissionNotes?.trim() || '',
+    status: 'Submitted',
+    updated_at: now(),
+  };
+  if (submissionDocId) updateFields.submission_doc_id = submissionDocId;
+  await updateOne('assignments', { id: asg.id, founder_user_id: req.user.id }, { $set: updateFields });
+
+  const investor = await findOne('users', { id: asg.investor_user_id });
   if (investor) {
     await createNotificationAndEmail({
       userId: investor.id,
@@ -1989,8 +2115,8 @@ app.post('/api/founder/assignments/:id/submit', requireAuth, requireRole('founde
   res.json({ ok: true, status: 'Submitted' });
 });
 
-app.post('/api/assignments/:id/comments', requireAuth, (req, res) => {
-  const asg = db.prepare('SELECT * FROM assignments WHERE id = ?').get(req.params.id);
+app.post('/api/assignments/:id/comments', requireAuth, async (req, res) => {
+  const asg = await findOne('assignments', { id: req.params.id });
   if (!asg) return res.status(404).json({ error: 'Assignment not found.' });
   if (asg.founder_user_id !== req.user.id && asg.investor_user_id !== req.user.id) {
     return res.status(403).json({ error: 'Unauthorized.' });
@@ -1998,19 +2124,22 @@ app.post('/api/assignments/:id/comments', requireAuth, (req, res) => {
   const { comment } = req.body || {};
   if (!comment?.trim()) return res.status(400).json({ error: 'Comment text required.' });
 
-  const id = `asc-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO assignment_comments (id, assignment_id, author_user_id, author_name, author_role, comment, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(id, asg.id, req.user.id, req.user.full_name, req.user.role, comment.trim(), now);
-  res.status(201).json({ id, comment: comment.trim(), created_at: now });
+  const id = newId('asc');
+  const createdAt = now();
+  await insertOne('assignment_comments', {
+    id,
+    assignment_id: asg.id,
+    author_user_id: req.user.id,
+    author_name: req.user.full_name,
+    author_role: req.user.role,
+    comment: comment.trim(),
+    created_at: createdAt,
+  });
+  res.status(201).json({ id, comment: comment.trim(), created_at: createdAt });
 });
 
 app.patch('/api/founder/meetings/:id', requireAuth, requireRole('founder'), async (req, res) => {
-  const mtg = db
-    .prepare('SELECT * FROM meetings WHERE id = ? AND founder_user_id = ?')
-    .get(req.params.id, req.user.id);
+  const mtg = await findOne('meetings', { id: req.params.id, founder_user_id: req.user.id });
   if (!mtg) return res.status(404).json({ error: 'Meeting not found.' });
 
   const { status, rescheduleNote, notes } = req.body || {};
@@ -2018,17 +2147,19 @@ app.patch('/api/founder/meetings/:id', requireAuth, requireRole('founder'), asyn
     return res.status(400).json({ error: 'Invalid founder meeting response.' });
   }
 
-  db.prepare(`
-    UPDATE meetings
-    SET status = COALESCE(?, status),
-        reschedule_note = COALESCE(?, reschedule_note),
-        notes = COALESCE(?, notes),
-        attendance_status = CASE WHEN ? = 'Accepted' THEN 'Confirmed' WHEN ? = 'Declined' THEN 'Declined' ELSE attendance_status END
-    WHERE id = ?
-  `).run(status || null, rescheduleNote?.trim() || null, notes?.trim() || null, status || null, status || null, mtg.id);
+  const meetingUpdates = {};
+  if (status) {
+    meetingUpdates.status = status;
+    meetingUpdates.attendance_status = status === 'Accepted' ? 'Confirmed' : status === 'Declined' ? 'Declined' : mtg.attendance_status;
+  }
+  if (rescheduleNote?.trim()) meetingUpdates.reschedule_note = rescheduleNote.trim();
+  if (notes?.trim()) meetingUpdates.notes = notes.trim();
+  if (Object.keys(meetingUpdates).length) {
+    await updateOne('meetings', { id: mtg.id }, { $set: meetingUpdates });
+  }
 
   if (status) {
-    const investor = db.prepare('SELECT * FROM users WHERE id = ?').get(mtg.investor_user_id);
+    const investor = await findOne('users', { id: mtg.investor_user_id });
     if (investor) {
       await createNotificationAndEmail({
         userId: investor.id,
@@ -2044,9 +2175,9 @@ app.patch('/api/founder/meetings/:id', requireAuth, requireRole('founder'), asyn
 });
 
 app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async (req, res) => {
-  const offer = db
-    .prepare("SELECT * FROM investment_offers WHERE id = ? AND founder_user_id = ? AND status != 'Draft'")
-    .get(req.params.id, req.user.id);
+  const offer = await findOne('investment_offers', {
+    id: req.params.id, founder_user_id: req.user.id, status: { $ne: 'Draft' },
+  });
   if (!offer) return res.status(404).json({ error: 'Offer not found.' });
 
   const { action, responseNote, founderSignatureName } = req.body || {};
@@ -2061,40 +2192,31 @@ app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async 
   }
 
   const nextStatus = mapStatus[action];
-  const now = new Date().toISOString();
-  db.prepare(`
-    UPDATE investment_offers
-    SET status = ?, founder_response_note = ?, founder_signature_name = COALESCE(?, founder_signature_name), updated_at = ?
-    WHERE id = ?
-  `).run(
-    nextStatus,
-    responseNote?.trim() || offer.founder_response_note || null,
-    founderSignatureName?.trim() || null,
-    now,
-    offer.id
-  );
+  const timestamp = now();
+  const offerUpdates = {
+    status: nextStatus,
+    founder_response_note: responseNote?.trim() || offer.founder_response_note || null,
+    updated_at: timestamp,
+  };
+  if (founderSignatureName?.trim()) offerUpdates.founder_signature_name = founderSignatureName.trim();
+  await updateOne('investment_offers', { id: offer.id }, { $set: offerUpdates });
 
-  db.prepare(`
-    INSERT INTO offer_status_history (id, offer_id, status, actor_user_id, note, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(
-    `osh-${crypto.randomUUID()}`,
-    offer.id,
-    action === 'clarify' ? 'Clarification Requested' : nextStatus,
-    req.user.id,
-    responseNote?.trim() || '',
-    now
-  );
+  await insertOne('offer_status_history', {
+    id: newId('osh'),
+    offer_id: offer.id,
+    status: action === 'clarify' ? 'Clarification Requested' : nextStatus,
+    actor_user_id: req.user.id,
+    note: responseNote?.trim() || '',
+    created_at: timestamp,
+  });
 
   if (offer.application_id && (action === 'accept' || action === 'decline')) {
-    db.prepare('UPDATE startup_applications SET status = ?, updated_at = ? WHERE id = ?').run(
-      action === 'accept' ? 'Accepted' : 'Rejected',
-      now,
-      offer.application_id
-    );
+    await updateOne('startup_applications', { id: offer.application_id }, {
+      $set: { status: action === 'accept' ? 'Accepted' : 'Rejected', updated_at: timestamp },
+    });
   }
 
-  const investor = db.prepare('SELECT * FROM users WHERE id = ?').get(offer.investor_user_id);
+  const investor = await findOne('users', { id: offer.investor_user_id });
   if (investor) {
     await createNotificationAndEmail({
       userId: investor.id,
@@ -2112,120 +2234,125 @@ app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async 
 // ------------------------------------------------------------------
 // INVESTOR WORKSPACE ENDPOINTS (RBAC: INVESTOR ONLY)
 // ------------------------------------------------------------------
-app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, res) => {
-  const profile = db.prepare('SELECT * FROM investor_profiles WHERE user_id = ?').get(req.user.id);
+app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (req, res) => {
+  const userId = req.user.id;
+  const profile = await findOne('investor_profiles', { user_id: userId });
 
-  const applications = db
-    .prepare(`
-      SELECT a.*,
-             sp.name AS startup_name, sp.industry AS startup_industry, sp.sub_industry AS startup_sub_industry,
-             sp.headquarters AS startup_hq, sp.state_name AS startup_state, sp.funding_stage AS startup_stage,
-             sp.description AS startup_description, sp.website AS startup_website,
-             sp.funding_requirements AS startup_funding_req, sp.business_model AS startup_business_model,
-             sp.traction AS startup_traction, sp.revenue_range AS startup_revenue_range,
-             sp.team_members_json AS startup_team_json, sp.dpiit_recognized AS startup_dpiit,
-             sp.pitch_deck_doc_id AS startup_pitch_deck_id, sp.financial_doc_id AS startup_financial_doc_id,
-             u.full_name AS founder_name, u.email AS founder_email, u.phone AS founder_phone
-      FROM startup_applications a
-      JOIN startup_profiles sp ON sp.id = a.startup_id
-      JOIN users u ON u.id = a.founder_user_id
-      WHERE a.investor_user_id = ?
-      ORDER BY a.updated_at DESC
-    `)
-    .all(req.user.id)
-    .map((appRow) => ({
-      ...appRow,
-      teamMembers: JSON.parse(appRow.startup_team_json || '[]'),
-      tags: db
-        .prepare('SELECT id, tag, source, approved FROM tags WHERE application_id = ? OR startup_id = ?')
-        .all(appRow.id, appRow.startup_id),
-      history: db
-        .prepare("SELECT * FROM activity_history WHERE entity_type = 'application' AND entity_id = ? ORDER BY created_at DESC")
-        .all(appRow.id),
-    }));
+  const [applicationRows, shortlistRows, offerRows, assignmentRows, meetingRows,
+    aiConversationRows, notificationRows] = await Promise.all([
+    find('startup_applications', { investor_user_id: userId }, { sort: { updated_at: -1 } }),
+    find('shortlists', { investor_user_id: userId }, { sort: { created_at: -1 } }),
+    find('investment_offers', { investor_user_id: userId }, { sort: { updated_at: -1 } }),
+    find('assignments', { investor_user_id: userId }, { sort: { due_date: 1 } }),
+    find('meetings', { investor_user_id: userId }, { sort: { scheduled_at: 1 } }),
+    find('ai_conversations', { user_id: userId }, { sort: { created_at: -1 }, limit: 20 }),
+    find('notifications', { user_id: userId }, { sort: { created_at: -1 }, limit: 30 }),
+  ]);
 
-  const shortlists = db
-    .prepare('SELECT * FROM shortlists WHERE investor_user_id = ? ORDER BY created_at DESC')
-    .all(req.user.id)
-    .map((sl) => {
-      const items = db
-        .prepare(`
-          SELECT si.private_notes, si.added_at, sp.*
-          FROM shortlist_items si
-          JOIN startup_profiles sp ON sp.id = si.startup_id
-          WHERE si.shortlist_id = ?
-          ORDER BY si.added_at DESC
-        `)
-        .all(sl.id)
-        .map((row) => ({
-          ...formatStartupRow(row, false),
-          privateNotes: row.private_notes,
-          addedAt: row.added_at,
-        }));
-      return { ...sl, items };
-    });
+  const ids = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))];
+  const [startups, founders, tags, appHistory, shortlistItems, offerHistory, assignmentComments, recentActivityRows] = await Promise.all([
+    find('startup_profiles', {
+      id: { $in: ids([...applicationRows, ...offerRows, ...assignmentRows, ...meetingRows], 'startup_id') },
+    }),
+    find('users', { id: { $in: ids([...applicationRows, ...offerRows, ...assignmentRows, ...meetingRows], 'founder_user_id') } }),
+    find('tags', { $or: [
+      { application_id: { $in: ids(applicationRows, 'id') } },
+      { startup_id: { $in: ids(applicationRows, 'startup_id') } },
+    ] }),
+    find('activity_history', { entity_type: 'application', entity_id: { $in: ids(applicationRows, 'id') } }, { sort: { created_at: -1 } }),
+    find('shortlist_items', { shortlist_id: { $in: ids(shortlistRows, 'id') } }, { sort: { added_at: -1 } }),
+    find('offer_status_history', { offer_id: { $in: ids(offerRows, 'id') } }, { sort: { created_at: -1 } }),
+    find('assignment_comments', { assignment_id: { $in: ids(assignmentRows, 'id') } }, { sort: { created_at: 1 } }),
+    find('activity_history', {
+      $or: [
+        { actor_user_id: userId },
+        { entity_type: 'application', entity_id: { $in: ids(applicationRows, 'id') } },
+      ],
+    }, { sort: { created_at: -1 }, limit: 20 }),
+  ]);
 
-  const offers = db
-    .prepare(`
-      SELECT o.*, sp.name AS startup_name, u.full_name AS founder_name, u.email AS founder_email
-      FROM investment_offers o
-      JOIN startup_profiles sp ON sp.id = o.startup_id
-      JOIN users u ON u.id = o.founder_user_id
-      WHERE o.investor_user_id = ?
-      ORDER BY o.updated_at DESC
-    `)
-    .all(req.user.id)
-    .map((o) => ({
-      ...o,
-      history: db
-        .prepare('SELECT * FROM offer_status_history WHERE offer_id = ? ORDER BY created_at DESC')
-        .all(o.id),
-    }));
+  const startupMap = new Map(startups.map((s) => [s.id, s]));
+  const founderMap = new Map(founders.map((u) => [u.id, u]));
+  const group = (rows, key) => {
+    const out = new Map();
+    for (const row of rows) {
+      if (!out.has(row[key])) out.set(row[key], []);
+      out.get(row[key]).push(row);
+    }
+    return out;
+  };
+  const tagsByApp = group(tags, 'application_id');
+  const historyByApp = group(appHistory, 'entity_id');
+  const itemsByShortlist = group(shortlistItems, 'shortlist_id');
+  const offerHistoryByOffer = group(offerHistory, 'offer_id');
+  const commentsByAssignment = group(assignmentComments, 'assignment_id');
 
-  const assignments = db
-    .prepare(`
-      SELECT asg.*, sp.name AS startup_name, u.full_name AS founder_name
-      FROM assignments asg
-      JOIN startup_profiles sp ON sp.id = asg.startup_id
-      JOIN users u ON u.id = asg.founder_user_id
-      WHERE asg.investor_user_id = ?
-      ORDER BY asg.due_date ASC
-    `)
-    .all(req.user.id)
-    .map((asg) => ({
-      ...asg,
-      comments: db
-        .prepare('SELECT * FROM assignment_comments WHERE assignment_id = ? ORDER BY created_at ASC')
-        .all(asg.id),
-    }));
+  const applications = applicationRows.map((a) => {
+    const sp = startupMap.get(a.startup_id) || {};
+    const founder = founderMap.get(a.founder_user_id) || {};
+    return {
+      ...a,
+      startup_name: sp.name,
+      startup_industry: sp.industry,
+      startup_sub_industry: sp.sub_industry,
+      startup_hq: sp.headquarters,
+      startup_state: sp.state_name,
+      startup_stage: sp.funding_stage,
+      startup_description: sp.description,
+      startup_website: sp.website,
+      startup_funding_req: sp.funding_requirements,
+      startup_business_model: sp.business_model,
+      startup_traction: sp.traction,
+      startup_revenue_range: sp.revenue_range,
+      startup_team_json: sp.team_members_json,
+      startup_dpiit: sp.dpiit_recognized,
+      startup_pitch_deck_id: sp.pitch_deck_doc_id,
+      startup_financial_doc_id: sp.financial_doc_id,
+      founder_name: founder.full_name,
+      founder_email: founder.email,
+      founder_phone: founder.phone,
+      teamMembers: safeParseJson(sp.team_members_json, []),
+      tags: tagsByApp.get(a.id) || [],
+      history: historyByApp.get(a.id) || [],
+    };
+  });
 
-  const meetings = db
-    .prepare(`
-      SELECT m.*, sp.name AS startup_name, u.full_name AS founder_name, u.email AS founder_email
-      FROM meetings m
-      LEFT JOIN startup_profiles sp ON sp.id = m.startup_id
-      LEFT JOIN users u ON u.id = m.founder_user_id
-      WHERE m.investor_user_id = ?
-      ORDER BY m.scheduled_at ASC
-    `)
-    .all(req.user.id);
+  const shortlists = [];
+  for (const sl of shortlistRows) {
+    const items = [];
+    for (const si of itemsByShortlist.get(sl.id) || []) {
+      const startup = startupMap.get(si.startup_id);
+      if (!startup) continue;
+      items.push({
+        ...(await formatStartupRow(startup, false)),
+        privateNotes: si.private_notes,
+        addedAt: si.added_at,
+      });
+    }
+    shortlists.push({ ...sl, items });
+  }
 
-  const aiConversations = db
-    .prepare('SELECT * FROM ai_conversations WHERE user_id = ? ORDER BY created_at DESC LIMIT 20')
-    .all(req.user.id)
-    .map((r) => ({ ...r, response: JSON.parse(r.response_json || '{}') }));
-
-  const notifications = db
-    .prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30')
-    .all(req.user.id);
-
-  const recentActivity = db
-    .prepare(`
-      SELECT * FROM activity_history
-      WHERE actor_user_id = ? OR (entity_type = 'application' AND entity_id IN (SELECT id FROM startup_applications WHERE investor_user_id = ?))
-      ORDER BY created_at DESC LIMIT 20
-    `)
-    .all(req.user.id, req.user.id);
+  const offers = offerRows.map((o) => ({
+    ...o,
+    startup_name: startupMap.get(o.startup_id)?.name,
+    founder_name: founderMap.get(o.founder_user_id)?.full_name,
+    founder_email: founderMap.get(o.founder_user_id)?.email,
+    history: offerHistoryByOffer.get(o.id) || [],
+  }));
+  const assignments = assignmentRows.map((asg) => ({
+    ...asg,
+    startup_name: startupMap.get(asg.startup_id)?.name,
+    founder_name: founderMap.get(asg.founder_user_id)?.full_name,
+    comments: commentsByAssignment.get(asg.id) || [],
+  }));
+  const meetings = meetingRows.map((m) => ({
+    ...m,
+    startup_name: startupMap.get(m.startup_id)?.name,
+    founder_name: founderMap.get(m.founder_user_id)?.full_name,
+    founder_email: founderMap.get(m.founder_user_id)?.email,
+  }));
+  const aiConversations = aiConversationRows.map((r) => ({ ...r, response: safeParseJson(r.response_json, {}) }));
+  const notifications = notificationRows;
 
   const nowIso = new Date().toISOString().slice(0, 16);
   const uniqueShortlisted = new Set(shortlists.flatMap((sl) => sl.items.map((i) => i.id)));
@@ -2255,14 +2382,14 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, r
     meetings,
     aiConversations,
     notifications,
-    recentActivity,
+    recentActivity: recentActivityRows,
     emailConfig: getEmailProviderConfig(),
     aiConfig: getAiProviderStatus(),
     calendarConfig: getCalendarConfigStatus(),
   });
 });
 
-app.put('/api/investor/profile', requireAuth, requireRole('investor'), (req, res) => {
+app.put('/api/investor/profile', requireAuth, requireRole('investor'), async (req, res) => {
   const {
     organization,
     investorType,
@@ -2277,36 +2404,26 @@ app.put('/api/investor/profile', requireAuth, requireRole('investor'), (req, res
     investmentExperience,
   } = req.body || {};
 
-  db.prepare(`
-    UPDATE investor_profiles
-    SET organization = COALESCE(?, organization),
-        investor_type = COALESCE(?, investor_type),
-        website = COALESCE(?, website),
-        location = COALESCE(?, location),
-        preferred_industries_json = COALESCE(?, preferred_industries_json),
-        investment_stages_json = COALESCE(?, investment_stages_json),
-        investment_range = COALESCE(?, investment_range),
-        portfolio_info = COALESCE(?, portfolio_info),
-        investment_preferences = COALESCE(?, investment_preferences),
-        linkedin = COALESCE(?, linkedin),
-        investment_experience = COALESCE(?, investment_experience)
-    WHERE user_id = ?
-  `).run(
-    organization !== undefined ? String(organization).trim() : null,
-    investorType !== undefined ? String(investorType).trim() : null,
-    website !== undefined ? String(website).trim() : null,
-    location !== undefined ? String(location).trim() : null,
-    Array.isArray(preferredIndustries) ? JSON.stringify(preferredIndustries) : null,
-    Array.isArray(investmentStages) ? JSON.stringify(investmentStages) : null,
-    investmentRange !== undefined ? String(investmentRange).trim() : null,
-    portfolioInfo !== undefined ? String(portfolioInfo).trim() : null,
-    investmentPreferences !== undefined ? String(investmentPreferences).trim() : null,
-    linkedin !== undefined ? String(linkedin).trim() : null,
-    investmentExperience !== undefined ? String(investmentExperience).trim() : null,
-    req.user.id
-  );
+  const updates = {};
+  const setIfProvided = (key, value) => {
+    if (value !== undefined && value !== null) updates[key] = String(value).trim();
+  };
+  setIfProvided('organization', organization);
+  setIfProvided('investor_type', investorType);
+  setIfProvided('website', website);
+  setIfProvided('location', location);
+  setIfProvided('investment_range', investmentRange);
+  setIfProvided('portfolio_info', portfolioInfo);
+  setIfProvided('investment_preferences', investmentPreferences);
+  setIfProvided('linkedin', linkedin);
+  setIfProvided('investment_experience', investmentExperience);
+  if (Array.isArray(preferredIndustries)) updates.preferred_industries_json = JSON.stringify(preferredIndustries);
+  if (Array.isArray(investmentStages)) updates.investment_stages_json = JSON.stringify(investmentStages);
+  if (Object.keys(updates).length) {
+    await updateOne('investor_profiles', { user_id: req.user.id }, { $set: updates });
+  }
 
-  const updated = db.prepare('SELECT * FROM investor_profiles WHERE user_id = ?').get(req.user.id);
+  const updated = await findOne('investor_profiles', { user_id: req.user.id });
   res.json({
     profile: updated
       ? {
@@ -2319,9 +2436,7 @@ app.put('/api/investor/profile', requireAuth, requireRole('investor'), (req, res
 });
 
 app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor'), async (req, res) => {
-  const appRow = db
-    .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+  const appRow = await findOne('startup_applications', { id: req.params.id, investor_user_id: req.user.id });
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
 
   const { status, decisionReason, internalNotes } = req.body || {};
@@ -2344,23 +2459,12 @@ app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor')
   }
 
   const nextStatus = status || appRow.status;
-  const now = new Date().toISOString();
+  const appUpdates = { status: nextStatus, updated_at: now() };
+  if (decisionReason !== undefined) appUpdates.decision_reason = decisionReason.trim();
+  if (internalNotes !== undefined) appUpdates.internal_notes = internalNotes.trim();
+  await updateOne('startup_applications', { id: appRow.id, investor_user_id: req.user.id }, { $set: appUpdates });
 
-  db.prepare(`
-    UPDATE startup_applications
-    SET status = ?, decision_reason = COALESCE(?, decision_reason),
-        internal_notes = COALESCE(?, internal_notes), updated_at = ?
-    WHERE id = ? AND investor_user_id = ?
-  `).run(
-    nextStatus,
-    decisionReason !== undefined ? decisionReason.trim() : null,
-    internalNotes !== undefined ? internalNotes.trim() : null,
-    now,
-    appRow.id,
-    req.user.id
-  );
-
-  recordActivity({
+  await recordActivity({
     entityType: 'application',
     entityId: appRow.id,
     actorUserId: req.user.id,
@@ -2370,8 +2474,8 @@ app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor')
   });
 
   if (status && status !== appRow.status) {
-    const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
-    const startup = db.prepare('SELECT name FROM startup_profiles WHERE id = ?').get(appRow.startup_id);
+    const founder = await findOne('users', { id: appRow.founder_user_id });
+    const startup = await findOne('startup_profiles', { id: appRow.startup_id });
     if (founder) {
       await createNotificationAndEmail({
         userId: founder.id,
@@ -2388,21 +2492,16 @@ app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor')
 });
 
 app.post('/api/investor/applications/:id/request-info', requireAuth, requireRole('investor'), async (req, res) => {
-  const appRow = db
-    .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+  const appRow = await findOne('startup_applications', { id: req.params.id, investor_user_id: req.user.id });
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
 
   const { message } = req.body || {};
   if (!message?.trim()) return res.status(400).json({ error: 'Information request message required.' });
 
-  const now = new Date().toISOString();
-  db.prepare('UPDATE startup_applications SET info_request_message = ?, updated_at = ? WHERE id = ?').run(
-    message.trim(),
-    now,
-    appRow.id
-  );
-  recordActivity({
+  await updateOne('startup_applications', { id: appRow.id }, {
+    $set: { info_request_message: message.trim(), updated_at: now() },
+  });
+  await recordActivity({
     entityType: 'application',
     entityId: appRow.id,
     actorUserId: req.user.id,
@@ -2411,8 +2510,8 @@ app.post('/api/investor/applications/:id/request-info', requireAuth, requireRole
     details: message.trim(),
   });
 
-  const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
-  const startup = db.prepare('SELECT name FROM startup_profiles WHERE id = ?').get(appRow.startup_id);
+  const founder = await findOne('users', { id: appRow.founder_user_id });
+  const startup = await findOne('startup_profiles', { id: appRow.startup_id });
   if (founder) {
     await createNotificationAndEmail({
       userId: founder.id,
@@ -2426,89 +2525,88 @@ app.post('/api/investor/applications/:id/request-info', requireAuth, requireRole
 });
 
 // Shortlist CRUD + Export
-app.post('/api/investor/shortlists', requireAuth, requireRole('investor'), (req, res) => {
+app.post('/api/investor/shortlists', requireAuth, requireRole('investor'), async (req, res) => {
   const { name } = req.body || {};
   if (!name?.trim()) return res.status(400).json({ error: 'Shortlist name required.' });
-  const id = `sl-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-  db.prepare('INSERT INTO shortlists (id, investor_user_id, name, created_at) VALUES (?, ?, ?, ?)').run(
-    id,
-    req.user.id,
-    name.trim(),
-    now
-  );
+  const id = newId('sl');
+  await insertOne('shortlists', { id, investor_user_id: req.user.id, name: name.trim(), created_at: now() });
   res.status(201).json({ id, name: name.trim(), items: [] });
 });
 
-app.post('/api/investor/shortlists/:id/items', requireAuth, requireRole('investor'), (req, res) => {
-  const sl = db
-    .prepare('SELECT * FROM shortlists WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+app.post('/api/investor/shortlists/:id/items', requireAuth, requireRole('investor'), async (req, res) => {
+  const sl = await findOne('shortlists', { id: req.params.id, investor_user_id: req.user.id });
   if (!sl) return res.status(404).json({ error: 'Shortlist not found.' });
 
   const { startupId, startupIds, privateNotes = '' } = req.body || {};
   const idsToAdd = Array.isArray(startupIds) ? startupIds : startupId ? [startupId] : [];
   if (idsToAdd.length === 0) return res.status(400).json({ error: 'No startupId provided.' });
 
-  const now = new Date().toISOString();
-  const stmt = db.prepare(`
-    INSERT OR IGNORE INTO shortlist_items (shortlist_id, startup_id, private_notes, added_at)
-    VALUES (?, ?, ?, ?)
-  `);
-  for (const sid of idsToAdd) stmt.run(sl.id, sid, privateNotes, now);
+  const addedAt = now();
+  for (const sid of idsToAdd) {
+    await updateOne('shortlist_items', { shortlist_id: sl.id, startup_id: sid }, {
+      $set: { shortlist_id: sl.id, startup_id: sid, private_notes: String(privateNotes), added_at: addedAt },
+    }, { upsert: true });
+  }
   res.status(201).json({ ok: true });
 });
 
-app.patch('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireRole('investor'), (req, res) => {
-  const sl = db
-    .prepare('SELECT * FROM shortlists WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+app.patch('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireRole('investor'), async (req, res) => {
+  const sl = await findOne('shortlists', { id: req.params.id, investor_user_id: req.user.id });
   if (!sl) return res.status(404).json({ error: 'Shortlist not found.' });
 
-  db.prepare('UPDATE shortlist_items SET private_notes = ? WHERE shortlist_id = ? AND startup_id = ?').run(
-    req.body?.privateNotes || '',
-    sl.id,
-    req.params.startupId
-  );
+  await updateMany('shortlist_items', { shortlist_id: sl.id, startup_id: req.params.startupId }, {
+    $set: { private_notes: String(req.body?.privateNotes || '') },
+  });
   res.json({ ok: true });
 });
 
-app.delete('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireRole('investor'), (req, res) => {
-  const sl = db
-    .prepare('SELECT * FROM shortlists WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+app.delete('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireRole('investor'), async (req, res) => {
+  const sl = await findOne('shortlists', { id: req.params.id, investor_user_id: req.user.id });
   if (!sl) return res.status(404).json({ error: 'Shortlist not found.' });
 
-  db.prepare('DELETE FROM shortlist_items WHERE shortlist_id = ? AND startup_id = ?').run(sl.id, req.params.startupId);
+  await deleteMany('shortlist_items', { shortlist_id: sl.id, startup_id: req.params.startupId });
   res.json({ ok: true });
 });
 
-app.get('/api/investor/shortlists/:id/export', requireAuth, requireRole('investor'), (req, res) => {
-  const sl = db
-    .prepare('SELECT * FROM shortlists WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+app.get('/api/investor/shortlists/:id/export', requireAuth, requireRole('investor'), async (req, res) => {
+  const sl = await findOne('shortlists', { id: req.params.id, investor_user_id: req.user.id });
   if (!sl) return res.status(404).json({ error: 'Shortlist not found.' });
 
-  const items = db
-    .prepare(`
-      SELECT sp.name, sp.industry, sp.headquarters, sp.state_name, sp.funding_stage, sp.website, sp.verification_status, si.private_notes, si.added_at
-      FROM shortlist_items si
-      JOIN startup_profiles sp ON sp.id = si.startup_id
-      WHERE si.shortlist_id = ?
-    `)
-    .all(sl.id);
+  const shortlistItems = await find('shortlist_items', { shortlist_id: sl.id });
+  const startups = await find('startup_profiles', { id: { $in: shortlistItems.map((i) => i.startup_id) } });
+  const startupMap = new Map(startups.map((s) => [s.id, s]));
+  const items = shortlistItems.map((si) => {
+    const sp = startupMap.get(si.startup_id) || {};
+    return {
+      name: sp.name,
+      industry: sp.industry,
+      headquarters: sp.headquarters,
+      state_name: sp.state_name,
+      funding_stage: sp.funding_stage,
+      website: sp.website,
+      verification_status: sp.verification_status,
+      private_notes: si.private_notes,
+      added_at: si.added_at,
+    };
+  });
 
   const csvRows = [
     ['Startup', 'Industry', 'City', 'State', 'Stage', 'Website', 'Verification', 'Private Notes', 'Added At'].join(','),
     ...items.map((r) =>
       [r.name, r.industry, r.headquarters, r.state_name, r.funding_stage, r.website, r.verification_status, r.private_notes, r.added_at]
-        .map((v) => `"${String(v || '').replace(/"/g, '""')}"`)
+        .map((v) => {
+          let safe = String(v ?? '');
+          // Prevent CSV formula injection when opened in a spreadsheet.
+          if (/^[=+\-@\t\r]/.test(safe)) safe = `'${safe}`;
+          return `"${safe.replace(/"/g, '""')}"`;
+        })
         .join(',')
     ),
   ];
 
   res.setHeader('Content-Type', 'text/csv');
-  res.setHeader('Content-Disposition', `attachment; filename="STUDYLF-${sl.name.replace(/\s+/g, '-')}.csv"`);
+  const safeFilename = sl.name.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 80);
+  res.setHeader('Content-Disposition', `attachment; filename="STUDYLF-${safeFilename}.csv"`);
   res.send(csvRows.join('\n'));
 });
 
@@ -2531,20 +2629,29 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
   const signatureName = text(body.signatureName, 'signatureName', { required: true, max: 200 });
   const confirmSend = body.confirmSend === true || body.confirmSend === 1;
 
-  const appRow = db
-    .prepare(`
-      SELECT a.*, sp.name AS startup_name, sp.industry AS startup_industry, sp.headquarters AS startup_hq,
-             u.full_name AS founder_name, u.email AS founder_email
-      FROM startup_applications a
-      JOIN startup_profiles sp ON sp.id = a.startup_id
-      JOIN users u ON u.id = a.founder_user_id
-      WHERE a.id = ? AND a.investor_user_id = ?
-    `)
-    .get(applicationId, req.user.id);
-  if (!appRow) return res.status(404).json({ error: 'Application not found in your workspace.' });
+  const application = await findOne('startup_applications', { id: applicationId, investor_user_id: req.user.id });
+  if (!application) return res.status(404).json({ error: 'Application not found in your workspace.' });
+  const [startup, founder] = await Promise.all([
+    findOne('startup_profiles', { id: application.startup_id }),
+    findOne('users', { id: application.founder_user_id }),
+  ]);
+  const appRow = {
+    ...application,
+    startup_name: startup?.name,
+    startup_industry: startup?.industry,
+    startup_hq: startup?.headquarters,
+    founder_name: founder?.full_name,
+    founder_email: founder?.email,
+  };
 
-  const investorProfile = db.prepare('SELECT organization FROM investor_profiles WHERE user_id = ?').get(req.user.id);
-  const id = `off-${crypto.randomUUID()}`;
+  try {
+    await assertDocumentOwnership(req.user.id, attachmentDocId);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+
+  const investorProfile = await findOne('investor_profiles', { user_id: req.user.id });
+  const id = newId('off');
   const now = new Date().toISOString();
   const effectiveOfferDate = offerDate;
   // The recipient is always the authoritative founder email from the database.
@@ -2596,70 +2703,42 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
     });
 
     offerRecord.status = 'Sent';
-    db.prepare("UPDATE startup_applications SET status = 'Offer Sent', updated_at = ? WHERE id = ?").run(now, appRow.id);
-    db.prepare(`
-      INSERT INTO notifications (id, user_id, type, title, body, email_status, email_detail, is_read, created_at)
-      VALUES (?, ?, 'offer_sent', ?, ?, ?, ?, 0, ?)
-    `).run(
-      `ntf-${crypto.randomUUID()}`,
-      appRow.founder_user_id,
-      `Investment Offer Proposal: ${offerRecord.currency} ${offerRecord.proposed_amount}`,
-      `${req.user.full_name} issued a proposed investment offer for ${appRow.startup_name} in your STUDYLF Offer Letters vault.`,
-      emailResult.sent ? 'sent' : emailResult.status,
-      emailResult.sent ? emailResult.messageId || null : emailResult.error || null,
-      now
-    );
+    await updateOne('startup_applications', { id: appRow.id }, {
+      $set: { status: 'Offer Sent', updated_at: now },
+    });
+    await insertOne('notifications', {
+      id: newId('ntf'),
+      user_id: appRow.founder_user_id,
+      type: 'offer_sent',
+      title: `Investment Offer Proposal: ${offerRecord.currency} ${offerRecord.proposed_amount}`,
+      body: `${req.user.full_name} issued a proposed investment offer for ${appRow.startup_name} in your STUDYLF Offer Letters vault.`,
+      email_status: emailResult.sent ? 'sent' : emailResult.status,
+      email_detail: emailResult.sent ? emailResult.messageId || null : emailResult.error || null,
+      is_read: 0,
+      created_at: now,
+    });
   }
 
-  db.prepare(`
-    INSERT INTO investment_offers (
-      id, application_id, startup_id, investor_user_id, founder_user_id,
-      proposed_amount, currency, valuation, instrument_type, equity_terms,
-      terms_and_conditions, additional_conditions, investor_legal_details, startup_legal_details,
-      attachment_doc_id, offer_date, expiry_date, signature_name, status,
-      email_provider_message_id, email_error, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    appRow.id,
-    appRow.startup_id,
-    req.user.id,
-    appRow.founder_user_id,
-    offerRecord.proposed_amount,
-    offerRecord.currency,
-    offerRecord.valuation,
-    offerRecord.instrument_type,
-    offerRecord.equity_terms,
-    offerRecord.terms_and_conditions,
-    offerRecord.additional_conditions,
-    offerRecord.investor_legal_details,
-    offerRecord.startup_legal_details,
-    offerRecord.attachment_doc_id,
-    offerRecord.offer_date,
-    offerRecord.expiry_date,
-    offerRecord.signature_name,
-    offerRecord.status,
-    emailResult?.messageId || null,
-    emailResult?.sent ? null : emailResult?.error || null,
-    now,
-    now
-  );
+  await insertOne('investment_offers', {
+    ...offerRecord,
+    email_provider_message_id: emailResult?.messageId || null,
+    email_error: emailResult?.sent ? null : emailResult?.error || null,
+    created_at: now,
+    updated_at: now,
+  });
 
-  db.prepare(`
-    INSERT INTO offer_status_history (id, offer_id, status, actor_user_id, note, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(
-    `osh-${crypto.randomUUID()}`,
-    id,
-    offerRecord.status,
-    req.user.id,
-    confirmSend
+  await insertOne('offer_status_history', {
+    id: newId('osh'),
+    offer_id: id,
+    status: offerRecord.status,
+    actor_user_id: req.user.id,
+    note: confirmSend
       ? emailResult?.sent
         ? 'Offer sent in-app and via email'
         : `Offer delivered in-app; external email ${emailResult?.status || 'not_configured'}: ${emailResult?.error || ''}`
       : 'Offer draft created',
-    now
-  );
+    created_at: now,
+  });
 
   res.status(201).json({
     offer: { ...offerRecord, email_error: emailResult?.error || null },
@@ -2667,41 +2746,42 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
   });
 });
 
-app.patch('/api/investor/offers/:id/withdraw', requireAuth, requireRole('investor'), (req, res) => {
-  const offer = db
-    .prepare('SELECT * FROM investment_offers WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+app.patch('/api/investor/offers/:id/withdraw', requireAuth, requireRole('investor'), async (req, res) => {
+  const offer = await findOne('investment_offers', { id: req.params.id, investor_user_id: req.user.id });
   if (!offer) return res.status(404).json({ error: 'Offer not found.' });
-  const now = new Date().toISOString();
-  db.prepare("UPDATE investment_offers SET status = 'Withdrawn', updated_at = ? WHERE id = ?").run(now, offer.id);
-  db.prepare('INSERT INTO offer_status_history (id, offer_id, status, actor_user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-    `osh-${crypto.randomUUID()}`,
-    offer.id,
-    'Withdrawn',
-    req.user.id,
-    req.body?.note || 'Withdrawn by investor',
-    now
-  );
+  const timestamp = now();
+  await updateOne('investment_offers', { id: offer.id }, { $set: { status: 'Withdrawn', updated_at: timestamp } });
+  await insertOne('offer_status_history', {
+    id: newId('osh'),
+    offer_id: offer.id,
+    status: 'Withdrawn',
+    actor_user_id: req.user.id,
+    note: req.body?.note || 'Withdrawn by investor',
+    created_at: timestamp,
+  });
   res.json({ ok: true, status: 'Withdrawn' });
 });
 
 app.get('/api/offers/:id/pdf', requireAuth, async (req, res) => {
-  const offer = db
-    .prepare(`
-      SELECT o.*,
-             sp.name AS startup_name, sp.industry AS startup_industry, sp.headquarters AS startup_hq,
-             iu.full_name AS investor_name, iu.email AS investor_email, ip.organization AS investor_org,
-             fu.full_name AS founder_name, fu.email AS founder_email
-      FROM investment_offers o
-      JOIN startup_profiles sp ON sp.id = o.startup_id
-      JOIN users iu ON iu.id = o.investor_user_id
-      LEFT JOIN investor_profiles ip ON ip.user_id = o.investor_user_id
-      JOIN users fu ON fu.id = o.founder_user_id
-      WHERE o.id = ?
-    `)
-    .get(req.params.id);
-
-  if (!offer) return res.status(404).json({ error: 'Offer not found.' });
+  const offerRow = await findOne('investment_offers', { id: req.params.id });
+  if (!offerRow) return res.status(404).json({ error: 'Offer not found.' });
+  const [startup, investor, investorProfile, founder] = await Promise.all([
+    findOne('startup_profiles', { id: offerRow.startup_id }),
+    findOne('users', { id: offerRow.investor_user_id }),
+    findOne('investor_profiles', { user_id: offerRow.investor_user_id }),
+    findOne('users', { id: offerRow.founder_user_id }),
+  ]);
+  const offer = {
+    ...offerRow,
+    startup_name: startup?.name,
+    startup_industry: startup?.industry,
+    startup_hq: startup?.headquarters,
+    investor_name: investor?.full_name,
+    investor_email: investor?.email,
+    investor_org: investorProfile?.organization,
+    founder_name: founder?.full_name,
+    founder_email: founder?.email,
+  };
   if (offer.investor_user_id !== req.user.id && offer.founder_user_id !== req.user.id) {
     return res.status(403).json({ error: 'Unauthorized to download this offer letter.' });
   }
@@ -2727,37 +2807,36 @@ app.post('/api/investor/assignments', requireAuth, requireRole('investor'), asyn
   const priority = enumValue(body.priority ?? 'Medium', ['Low', 'Medium', 'High'], 'priority', 'Medium');
   const dueDate = isoDate(body.dueDate, 'dueDate', { required: true });
   const attachmentDocId = optionalText(body.attachmentDocId, 'attachmentDocId', 200);
-  const appRow = db
-    .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
-    .get(applicationId, req.user.id);
+  const appRow = await findOne('startup_applications', { id: applicationId, investor_user_id: req.user.id });
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
 
-  const id = `asg-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO assignments (
-      id, application_id, startup_id, investor_user_id, founder_user_id,
-      title, description, instructions, submission_requirements, priority, due_date,
-      attachment_doc_id, status, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Assigned', ?, ?)
-  `).run(
-    id,
-    appRow.id,
-    appRow.startup_id,
-    req.user.id,
-    appRow.founder_user_id,
-    title.trim(),
-    description.trim(),
-    instructions.trim(),
-    submissionRequirements.trim(),
-    ['Low', 'Medium', 'High'].includes(priority) ? priority : 'Medium',
-    dueDate,
-    attachmentDocId,
-    now,
-    now
-  );
+  try {
+    await assertDocumentOwnership(req.user.id, attachmentDocId);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
 
-  const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
+  const id = newId('asg');
+  const createdAt = now();
+  await insertOne('assignments', {
+    id,
+    application_id: appRow.id,
+    startup_id: appRow.startup_id,
+    investor_user_id: req.user.id,
+    founder_user_id: appRow.founder_user_id,
+    title: title.trim(),
+    description: description.trim(),
+    instructions: instructions.trim(),
+    submission_requirements: submissionRequirements.trim(),
+    priority: ['Low', 'Medium', 'High'].includes(priority) ? priority : 'Medium',
+    due_date: dueDate,
+    attachment_doc_id: attachmentDocId || null,
+    status: 'Assigned',
+    created_at: createdAt,
+    updated_at: createdAt,
+  });
+
+  const founder = await findOne('users', { id: appRow.founder_user_id });
   if (founder) {
     await createNotificationAndEmail({
       userId: founder.id,
@@ -2772,9 +2851,7 @@ app.post('/api/investor/assignments', requireAuth, requireRole('investor'), asyn
 });
 
 app.patch('/api/investor/assignments/:id', requireAuth, requireRole('investor'), async (req, res) => {
-  const asg = db
-    .prepare('SELECT * FROM assignments WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+  const asg = await findOne('assignments', { id: req.params.id, investor_user_id: req.user.id });
   if (!asg) return res.status(404).json({ error: 'Assignment not found.' });
 
   const { status, reviewComments } = req.body || {};
@@ -2782,13 +2859,13 @@ app.patch('/api/investor/assignments/:id', requireAuth, requireRole('investor'),
     return res.status(400).json({ error: 'Invalid assignment status.' });
   }
 
-  db.prepare(`
-    UPDATE assignments SET status = COALESCE(?, status), review_comments = COALESCE(?, review_comments), updated_at = ?
-    WHERE id = ?
-  `).run(status || null, reviewComments?.trim() || null, new Date().toISOString(), asg.id);
+  const updates = { updated_at: now() };
+  if (status) updates.status = status;
+  if (reviewComments?.trim()) updates.review_comments = reviewComments.trim();
+  await updateOne('assignments', { id: asg.id }, { $set: updates });
 
   if (status === 'Revision Requested' || status === 'Completed') {
-    const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(asg.founder_user_id);
+    const founder = await findOne('users', { id: asg.founder_user_id });
     if (founder) {
       await createNotificationAndEmail({
         userId: founder.id,
@@ -2821,12 +2898,10 @@ app.post('/api/investor/meetings', requireAuth, requireRole('investor'), async (
   const participants = stringArray(body.participants ?? [], 'participants', { maxItems: 20, maxLength: 200 });
   const meetingLink = body.meetingLink ? validateUrl(body.meetingLink, 'meetingLink') : '';
   const syncCalendar = body.syncCalendar === true || body.syncCalendar === 1;
-  const appRow = db
-    .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
-    .get(applicationId, req.user.id);
+  const appRow = await findOne('startup_applications', { id: applicationId, investor_user_id: req.user.id });
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
 
-  const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
+  const founder = await findOne('users', { id: appRow.founder_user_id });
 
   let calendarResult = null;
   let effectiveLink = meetingLink.trim();
@@ -2843,38 +2918,33 @@ app.post('/api/investor/meetings', requireAuth, requireRole('investor'), async (
     }
   }
 
-  const id = `mtg-${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO meetings (
-      id, application_id, startup_id, investor_user_id, founder_user_id,
-      title, agenda, description, scheduled_at, timezone, duration_minutes,
-      participants_json, meeting_link, calendar_provider, calendar_event_id,
-      status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Scheduled', ?)
-  `).run(
+  const id = newId('mtg');
+  const createdAt = now();
+  await insertOne('meetings', {
     id,
-    appRow.id,
-    appRow.startup_id,
-    req.user.id,
-    appRow.founder_user_id,
-    title.trim(),
-    agenda.trim(),
-    description.trim(),
-    scheduledAt,
+    application_id: appRow.id,
+    startup_id: appRow.startup_id,
+    investor_user_id: req.user.id,
+    founder_user_id: appRow.founder_user_id,
+    title: title.trim(),
+    agenda: agenda.trim(),
+    description: description.trim(),
+    scheduled_at: scheduledAt,
     timezone,
-    Number(durationMinutes) || 30,
-    JSON.stringify(Array.isArray(participants) ? participants : [req.user.email, founder?.email].filter(Boolean)),
-    effectiveLink,
-    calendarResult?.calendarProvider || '',
-    calendarResult?.calendarEventId || '',
-    now
-  );
+    duration_minutes: Number(durationMinutes) || 30,
+    participants_json: JSON.stringify(Array.isArray(participants) ? participants : [req.user.email, founder?.email].filter(Boolean)),
+    meeting_link: effectiveLink,
+    calendar_provider: calendarResult?.calendarProvider || '',
+    calendar_event_id: calendarResult?.calendarEventId || '',
+    status: 'Scheduled',
+    created_at: createdAt,
+  });
 
-  db.prepare("UPDATE startup_applications SET status = 'Meeting Scheduled', updated_at = ? WHERE id = ? AND status IN ('Received', 'Under Review', 'Shortlisted')").run(
-    now,
-    appRow.id
-  );
+  if (['Received', 'Under Review', 'Shortlisted'].includes(appRow.status)) {
+    await updateOne('startup_applications', { id: appRow.id }, {
+      $set: { status: 'Meeting Scheduled', updated_at: createdAt },
+    });
+  }
 
   if (founder) {
     await createNotificationAndEmail({
@@ -2891,24 +2961,22 @@ app.post('/api/investor/meetings', requireAuth, requireRole('investor'), async (
 });
 
 app.patch('/api/investor/meetings/:id', requireAuth, requireRole('investor'), async (req, res) => {
-  const mtg = db
-    .prepare('SELECT * FROM meetings WHERE id = ? AND investor_user_id = ?')
-    .get(req.params.id, req.user.id);
+  const mtg = await findOne('meetings', { id: req.params.id, investor_user_id: req.user.id });
   if (!mtg) return res.status(404).json({ error: 'Meeting not found.' });
 
   const { status, scheduledAt, notes, attendanceStatus, meetingLink } = req.body || {};
-  db.prepare(`
-    UPDATE meetings
-    SET status = COALESCE(?, status),
-        scheduled_at = COALESCE(?, scheduled_at),
-        notes = COALESCE(?, notes),
-        attendance_status = COALESCE(?, attendance_status),
-        meeting_link = COALESCE(?, meeting_link)
-    WHERE id = ?
-  `).run(status || null, scheduledAt || null, notes?.trim() || null, attendanceStatus || null, meetingLink?.trim() || null, mtg.id);
+  const meetingUpdates = {};
+  if (status) meetingUpdates.status = status;
+  if (scheduledAt) meetingUpdates.scheduled_at = scheduledAt;
+  if (notes?.trim()) meetingUpdates.notes = notes.trim();
+  if (attendanceStatus) meetingUpdates.attendance_status = attendanceStatus;
+  if (meetingLink?.trim()) meetingUpdates.meeting_link = meetingLink.trim();
+  if (Object.keys(meetingUpdates).length) {
+    await updateOne('meetings', { id: mtg.id }, { $set: meetingUpdates });
+  }
 
   if (status || scheduledAt) {
-    const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(mtg.founder_user_id);
+    const founder = await findOne('users', { id: mtg.founder_user_id });
     if (founder) {
       await createNotificationAndEmail({
         userId: founder.id,
@@ -2925,34 +2993,34 @@ app.patch('/api/investor/meetings/:id', requireAuth, requireRole('investor'), as
 // ------------------------------------------------------------------
 // TAGS & STUDYLF AI (STRICT REAL LLM INTEGRATION)
 // ------------------------------------------------------------------
-function isPrivilegedTagManager(user) {
-  return Boolean(
-    user && isAdminRole(user.role) && permissionsForUser(user).has('tags.manage')
-  );
+async function isPrivilegedTagManager(user) {
+  if (!user || !isAdminRole(user.role)) return false;
+  const perms = await permissionsForUser(user);
+  return perms.has('tags.manage');
 }
 
-function ownsStartup(user, startupId) {
+async function ownsStartup(user, startupId) {
   if (!startupId) return false;
-  const row = db.prepare('SELECT owner_user_id FROM startup_profiles WHERE id = ?').get(startupId);
+  const row = await findOne('startup_profiles', { id: startupId }, { projection: { owner_user_id: 1 } });
   return Boolean(row && row.owner_user_id === user.id);
 }
 
-function isApplicationParty(user, applicationId) {
+async function isApplicationParty(user, applicationId) {
   if (!applicationId) return false;
-  const row = db
-    .prepare('SELECT founder_user_id, investor_user_id FROM startup_applications WHERE id = ?')
-    .get(applicationId);
+  const row = await findOne('startup_applications', { id: applicationId }, {
+    projection: { founder_user_id: 1, investor_user_id: 1 },
+  });
   return Boolean(row && (row.founder_user_id === user.id || row.investor_user_id === user.id));
 }
 
-function canManageTag(user, tagRow) {
-  if (isPrivilegedTagManager(user)) return true;
-  if (ownsStartup(user, tagRow.startup_id)) return true;
-  if (isApplicationParty(user, tagRow.application_id)) return true;
+async function canManageTag(user, tagRow) {
+  if (await isPrivilegedTagManager(user)) return true;
+  if (await ownsStartup(user, tagRow.startup_id)) return true;
+  if (await isApplicationParty(user, tagRow.application_id)) return true;
   return false;
 }
 
-app.post('/api/tags', requireAuth, (req, res) => {
+app.post('/api/tags', requireAuth, async (req, res) => {
   const body = requireBody(req.body);
   const startupId = text(body.startupId, 'startupId', { max: 200 }) || null;
   const applicationId = text(body.applicationId, 'applicationId', { max: 200 }) || null;
@@ -2967,35 +3035,32 @@ app.post('/api/tags', requireAuth, (req, res) => {
     return res.status(400).json({ error: 'Tag and target startup/application are required.' });
   }
   // Ownership is checked against server-side records, never client-supplied roles/IDs.
-  if (!isPrivilegedTagManager(req.user)) {
-    const allowed = (startupId && ownsStartup(req.user, startupId)) ||
-      (applicationId && isApplicationParty(req.user, applicationId));
+  if (!(await isPrivilegedTagManager(req.user))) {
+    const allowed = (startupId && await ownsStartup(req.user, startupId)) ||
+      (applicationId && await isApplicationParty(req.user, applicationId));
     if (!allowed) {
       return res.status(403).json({ error: 'You are not authorized to tag this resource.' });
     }
   }
 
-  const id = `tag-${crypto.randomUUID()}`;
-  db.prepare(`
-    INSERT INTO tags (id, startup_id, application_id, tag, source, approved, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  const id = newId('tag');
+  await insertOne('tags', {
     id,
-    startupId,
-    applicationId,
-    tagValue,
+    startup_id: startupId,
+    application_id: applicationId,
+    tag: tagValue,
     source,
-    body.approved === false || body.approved === 0 ? 0 : 1,
-    new Date().toISOString()
-  );
+    approved: body.approved === false || body.approved === 0 ? 0 : 1,
+    created_at: now(),
+  });
 
   res.status(201).json({ id, tag: tagValue, source, approved: body.approved !== false && body.approved !== 0 });
 });
 
-app.patch('/api/tags/:id', requireAuth, (req, res) => {
-  const existing = db.prepare('SELECT * FROM tags WHERE id = ?').get(req.params.id);
+app.patch('/api/tags/:id', requireAuth, async (req, res) => {
+  const existing = await findOne('tags', { id: req.params.id });
   if (!existing) return res.status(404).json({ error: 'Tag not found.' });
-  if (!canManageTag(req.user, existing)) {
+  if (!(await canManageTag(req.user, existing))) {
     return res.status(403).json({ error: 'You are not authorized to modify this tag.' });
   }
   const body = requireBody(req.body);
@@ -3003,21 +3068,20 @@ app.patch('/api/tags/:id', requireAuth, (req, res) => {
   const approved = body.approved === undefined
     ? null
     : body.approved === true || body.approved === 1 ? 1 : 0;
-  db.prepare('UPDATE tags SET tag = COALESCE(?, tag), approved = COALESCE(?, approved) WHERE id = ?').run(
-    tagValue,
-    approved,
-    existing.id
-  );
+  const updates = {};
+  if (tagValue !== null) updates.tag = tagValue;
+  if (approved !== null) updates.approved = approved;
+  if (Object.keys(updates).length) await updateOne('tags', { id: existing.id }, { $set: updates });
   res.json({ ok: true });
 });
 
-app.delete('/api/tags/:id', requireAuth, (req, res) => {
-  const existing = db.prepare('SELECT * FROM tags WHERE id = ?').get(req.params.id);
+app.delete('/api/tags/:id', requireAuth, async (req, res) => {
+  const existing = await findOne('tags', { id: req.params.id });
   if (!existing) return res.status(404).json({ error: 'Tag not found.' });
-  if (!canManageTag(req.user, existing)) {
+  if (!(await canManageTag(req.user, existing))) {
     return res.status(403).json({ error: 'You are not authorized to delete this tag.' });
   }
-  db.prepare('DELETE FROM tags WHERE id = ?').run(existing.id);
+  await deleteOne('tags', { id: existing.id });
   res.json({ ok: true });
 });
 
@@ -3040,21 +3104,18 @@ app.post('/api/ai/assist', requireAuth, async (req, res) => {
       shortlistId,
     });
 
-    const reportId = `air-${crypto.randomUUID()}`;
-    db.prepare(`
-      INSERT INTO ai_analysis_reports (id, user_id, startup_id, application_id, report_type, ai_mode, summary, structured_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      reportId,
-      req.user.id,
-      startupId,
-      applicationId,
-      taskType,
-      result.aiMode,
-      result.summary || '',
-      JSON.stringify(result),
-      new Date().toISOString()
-    );
+    const reportId = newId('air');
+    await insertOne('ai_analysis_reports', {
+      id: reportId,
+      user_id: req.user.id,
+      startup_id: startupId,
+      application_id: applicationId,
+      report_type: taskType,
+      ai_mode: result.aiMode,
+      summary: result.summary || '',
+      structured_json: JSON.stringify(result),
+      created_at: now(),
+    });
 
     res.json({ reportId, ...result });
   } catch (err) {
@@ -3063,19 +3124,16 @@ app.post('/api/ai/assist', requireAuth, async (req, res) => {
         error: err.message,
         code: 'AI_NOT_CONFIGURED',
         configured: false,
-        requiredEnv: ['GEMINI_API_KEY', 'OPENAI_API_KEY'],
+        requiredEnv: ['GEMINI_API_KEY'],
       });
     }
     console.error('[AI_ASSIST_ERROR]', { message: err?.message });
-    res.status(500).json({ error: err?.message || 'AI request failed.' });
+    res.status(500).json({ error: 'AI request failed. Please try again.', code: 'AI_PROVIDER_ERROR' });
   }
 });
 
-app.patch('/api/notifications/:id/read', requireAuth, (req, res) => {
-  db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(
-    req.params.id,
-    req.user.id
-  );
+app.patch('/api/notifications/:id/read', requireAuth, async (req, res) => {
+  await updateOne('notifications', { id: req.params.id, user_id: req.user.id }, { $set: { is_read: 1 } });
   res.json({ ok: true });
 });
 
@@ -3087,32 +3145,24 @@ registerAdminRoutes(app);
 // ------------------------------------------------------------------
 // FIELD PROVENANCE (PROOF LADDER) & DPDPA PRIVACY CONTROLS
 // ------------------------------------------------------------------
-app.get('/api/provenance/:entityType/:entityId', optionalAuth, (req, res) => {
+app.get('/api/provenance/:entityType/:entityId', optionalAuth, async (req, res) => {
   const { entityType, entityId } = req.params;
   let isAdminOrOwner = false;
   if (req.user && isAdminRole(req.user.role)) {
     isAdminOrOwner = true;
   } else if (req.user && entityType === 'Startup') {
-    const owned = db
-      .prepare('SELECT id FROM startup_profiles WHERE id = ? AND owner_user_id = ?')
-      .get(entityId, req.user.id);
+    const owned = await findOne('startup_profiles', { id: entityId, owner_user_id: req.user.id }, { projection: { id: 1 } });
     if (owned) isAdminOrOwner = true;
   }
 
-  const rows = isAdminOrOwner
-    ? db
-        .prepare('SELECT * FROM field_provenance WHERE entity_type = ? AND entity_id = ?')
-        .all(entityType, entityId)
-    : db
-        .prepare(
-          "SELECT * FROM field_provenance WHERE entity_type = ? AND entity_id = ? AND visibility_scope = 'PUBLIC'"
-        )
-        .all(entityType, entityId);
+  const filter = { entity_type: entityType, entity_id: entityId };
+  if (!isAdminOrOwner) filter.visibility_scope = 'PUBLIC';
+  const rows = await find('field_provenance', filter);
 
   res.json({ provenance: rows });
 });
 
-app.post('/api/provenance', requireAuth, (req, res) => {
+app.post('/api/provenance', requireAuth, async (req, res) => {
   const {
     entityType,
     entityId,
@@ -3147,9 +3197,7 @@ app.post('/api/provenance', requireAuth, (req, res) => {
   // Uses the central admin-role system (admin, super_admin, content_manager, moderator).
   if (!isAdminRole(req.user.role)) {
     if (entityType === 'Startup') {
-      const owned = db
-        .prepare('SELECT id FROM startup_profiles WHERE id = ? AND owner_user_id = ?')
-        .get(entityId, req.user.id);
+      const owned = await findOne('startup_profiles', { id: entityId, owner_user_id: req.user.id }, { projection: { id: 1 } });
       if (!owned) {
         return res.status(403).json({ error: 'You are not authorized to modify provenance for this startup.' });
       }
@@ -3167,44 +3215,38 @@ app.post('/api/provenance', requireAuth, (req, res) => {
   const privilegedTiers = ['Source connected', 'Auditor certified'];
   if (
     privilegedTiers.includes(proofTier) &&
-    !(isAdminRole(req.user.role) && permissionsForUser(req.user).has('settings.update'))
+    !(isAdminRole(req.user.role) && (await permissionsForUser(req.user)).has('settings.update'))
   ) {
     return res.status(403).json({ error: 'Only platform admins can assign verified provenance tiers.' });
   }
 
-  const now = new Date().toISOString();
-  const id = `prov-${crypto.randomUUID()}`;
+  const timestamp = now();
+  const cleanEntityId = text(entityId, 'entityId', { required: true, max: 200 });
+  const safeSourceUrl = sourceUrl ? validateUrl(sourceUrl, 'sourceUrl') : '';
 
-  db.prepare(`
-    INSERT INTO field_provenance (
-      id, entity_type, entity_id, field_name, proof_tier, verification_status,
-      source_name, source_url, reporting_period, collected_at, last_checked_at,
-      founder_authorized, visibility_scope
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-    ON CONFLICT(entity_type, entity_id, field_name) DO UPDATE SET
-      proof_tier = excluded.proof_tier,
-      verification_status = excluded.verification_status,
-      source_name = excluded.source_name,
-      source_url = excluded.source_url,
-      reporting_period = excluded.reporting_period,
-      last_checked_at = excluded.last_checked_at,
-      visibility_scope = excluded.visibility_scope
-  `).run(
-    id,
-    entityType,
-    text(entityId, 'entityId', { required: true, max: 200 }),
-    safeFieldName,
-    proofTier,
-    safeVerificationStatus,
-    safeSourceName,
-    sourceUrl ? validateUrl(sourceUrl, 'sourceUrl') : '',
-    safeReportingPeriod,
-    now,
-    now,
-    visibilityScope
-  );
+  await updateOne('field_provenance', {
+    entity_type: entityType, entity_id: cleanEntityId, field_name: safeFieldName,
+  }, {
+    $set: {
+      proof_tier: proofTier,
+      verification_status: safeVerificationStatus,
+      source_name: safeSourceName,
+      source_url: safeSourceUrl,
+      reporting_period: safeReportingPeriod,
+      last_checked_at: timestamp,
+      visibility_scope: visibilityScope,
+    },
+    $setOnInsert: {
+      id: newId('prov'),
+      entity_type: entityType,
+      entity_id: cleanEntityId,
+      field_name: safeFieldName,
+      founder_authorized: 1,
+      collected_at: timestamp,
+    },
+  }, { upsert: true });
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: 'PROVENANCE_UPSERTED',
@@ -3216,24 +3258,27 @@ app.post('/api/provenance', requireAuth, (req, res) => {
   res.status(201).json({ ok: true, entityType, entityId, fieldName: safeFieldName, proofTier });
 });
 
-app.get('/api/privacy/consents', requireAuth, (req, res) => {
-  const consents = db
-    .prepare('SELECT * FROM consent_records WHERE user_id = ? ORDER BY granted_at DESC')
-    .all(req.user.id);
+app.get('/api/privacy/consents', requireAuth, async (req, res) => {
+  const consents = await find('consent_records', { user_id: req.user.id }, { sort: { granted_at: -1 } });
   res.json({ consents });
 });
 
-app.post('/api/privacy/consents', requireAuth, (req, res) => {
+app.post('/api/privacy/consents', requireAuth, async (req, res) => {
   const { purpose, granted = true } = req.body || {};
   if (!purpose) return res.status(400).json({ error: 'Consent purpose is required.' });
-  const now = new Date().toISOString();
-  const id = `cons-${crypto.randomUUID()}`;
-  db.prepare(`
-    INSERT INTO consent_records (id, user_id, purpose, granted, policy_version, granted_at, withdrawn_at)
-    VALUES (?, ?, ?, ?, '2026.1', ?, ?)
-  `).run(id, req.user.id, purpose, granted ? 1 : 0, now, granted ? null : now);
+  const timestamp = now();
+  const id = newId('cons');
+  await insertOne('consent_records', {
+    id,
+    user_id: req.user.id,
+    purpose,
+    granted: granted ? 1 : 0,
+    policy_version: '2026.1',
+    granted_at: timestamp,
+    withdrawn_at: granted ? null : timestamp,
+  });
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: granted ? 'CONSENT_GRANTED' : 'CONSENT_WITHDRAWN',
@@ -3242,16 +3287,16 @@ app.post('/api/privacy/consents', requireAuth, (req, res) => {
     metadata: { purpose },
   });
 
-  res.status(201).json({ id, purpose, granted: Boolean(granted), timestamp: now });
+  res.status(201).json({ id, purpose, granted: Boolean(granted), timestamp });
 });
 
-app.get('/api/privacy/export', requireAuth, (req, res) => {
-  const user = db
-    .prepare('SELECT id, full_name, email, phone, role, created_at FROM users WHERE id = ?')
-    .get(req.user.id);
-  const consents = db.prepare('SELECT * FROM consent_records WHERE user_id = ?').all(req.user.id);
-  const startups = db.prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ?').all(req.user.id);
-  res.json({ exportedAt: new Date().toISOString(), user, consents, startups });
+app.get('/api/privacy/export', requireAuth, async (req, res) => {
+  const [user, consents, startups] = await Promise.all([
+    findOne('users', { id: req.user.id }, { projection: { id: 1, full_name: 1, email: 1, phone: 1, role: 1, created_at: 1 } }),
+    find('consent_records', { user_id: req.user.id }),
+    find('startup_profiles', { owner_user_id: req.user.id }),
+  ]);
+  res.json({ exportedAt: now(), user, consents, startups });
 });
 
 // Onboarding, role selection and profile APIs
@@ -3288,36 +3333,55 @@ const isTest = process.env.NODE_ENV === 'test';
 let httpServer = null;
 let shuttingDown = false;
 
-if (!isTest) {
-  // Railway/container hosting routes traffic to 0.0.0.0 on the injected PORT.
-  httpServer = app.listen(PORT, '0.0.0.0', () => {
-    console.log(
-      JSON.stringify({
-        event: 'server_started',
-        port: PORT,
-        environment: process.env.NODE_ENV || 'development',
-        googleSignIn: Boolean(
-          (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim()
-        ),
-      })
-    );
-  });
-  httpServer.on('error', (err) => {
-    console.error(JSON.stringify({ event: 'server_error', message: err?.message }));
+async function bootstrap() {
+  try {
+    if (process.env.MONGODB_TEST_MODE === '1' || !isTest) {
+      // Production fails clearly if MongoDB is not configured. No SQLite fallback.
+      await connectMongo();
+      if (process.env.NODE_ENV === 'production') requireMongoConfig();
+    }
+    initStorage(UPLOAD_DIR);
+    if (!isTest) {
+
+      // Railway/container hosting routes traffic to 0.0.0.0 on the injected PORT.
+      httpServer = app.listen(PORT, '0.0.0.0', () => {
+        console.log(
+          JSON.stringify({
+            event: 'server_started',
+            port: PORT,
+            environment: process.env.NODE_ENV || 'development',
+            database: 'mongodb',
+            storage: getStorageProvider(),
+            googleSignIn: Boolean(
+              (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim()
+            ),
+          })
+        );
+      });
+      httpServer.on('error', (err) => {
+        console.error(JSON.stringify({ event: 'server_error', message: err?.message }));
+        process.exit(1);
+      });
+    }
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'startup_failed', message: err?.message }));
     process.exit(1);
-  });
+  }
 }
+
+await bootstrap();
 
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(JSON.stringify({ event: 'shutdown_started', signal }));
 
-  const finish = (code) => {
+  const finish = async (code) => {
     try {
-      db.close();
-    } catch {
-      /* already closed */
+      await closeMongo();
+      await closeStorage();
+    } catch (err) {
+      console.error(JSON.stringify({ event: 'resource_close_error', message: err?.message }));
     }
     console.log(JSON.stringify({ event: 'shutdown_complete', code }));
     process.exit(code);

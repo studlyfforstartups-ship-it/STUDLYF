@@ -1,5 +1,15 @@
-import crypto from 'node:crypto';
-import { db } from './db.js';
+import {
+  findOne,
+  find,
+  insertOne,
+  updateOne,
+  updateMany,
+  deleteOne,
+  deleteMany,
+  count,
+  newId,
+  like,
+} from './store.js';
 import {
   requireAuth,
   requireAdmin,
@@ -43,6 +53,13 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+/** MongoDB adds its own `_id`; admin responses keep the original SQL shape. */
+function withoutMongoId(row) {
+  if (!row) return null;
+  const { _id, ...rest } = row;
+  return rest;
+}
+
 function parseJson(value, fallback) {
   try {
     const parsed = JSON.parse(value || '');
@@ -69,35 +86,35 @@ function slugify(value) {
     .slice(0, 120) || `post-${Date.now()}`;
 }
 
-function audit(actor, action, targetType, targetId, metadata = {}) {
-  db.prepare(`
-    INSERT INTO audit_logs (id, actor_user_id, actor_role, action, target_type, target_id, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    `aud-${crypto.randomUUID()}`,
-    actor?.id || null,
-    actor?.role || '',
+async function audit(actor, action, targetType, targetId, metadata = {}) {
+  await insertOne('audit_logs', {
+    id: newId('aud'),
+    actor_user_id: actor?.id || null,
+    actor_role: actor?.role || '',
     action,
-    targetType,
-    String(targetId ?? ''),
-    JSON.stringify(metadata),
-    nowIso()
-  );
+    target_type: targetType,
+    target_id: String(targetId ?? ''),
+    metadata_json: JSON.stringify(metadata),
+    created_at: nowIso(),
+  });
 }
 
 function mapOpportunity(row) {
   if (!row) return null;
-  return { ...row, tags: parseJson(row.tags_json, []), featured: Boolean(row.featured) };
+  const clean = withoutMongoId(row);
+  return { ...clean, tags: parseJson(clean.tags_json, []), featured: Boolean(clean.featured) };
 }
 
 function mapBlog(row) {
   if (!row) return null;
-  return { ...row, tags: parseJson(row.tags_json, []), featured: Boolean(row.featured) };
+  const clean = withoutMongoId(row);
+  return { ...clean, tags: parseJson(clean.tags_json, []), featured: Boolean(clean.featured) };
 }
 
 function mapContent(row) {
   if (!row) return null;
-  return { ...row, featured: Boolean(row.featured) };
+  const clean = withoutMongoId(row);
+  return { ...clean, featured: Boolean(clean.featured) };
 }
 
 const OPPORTUNITY_TEXT_FIELDS = {
@@ -229,78 +246,74 @@ function paged({ page = 1, limit = 20 } = {}) {
   return { limit: safeLimit, offset: (safePage - 1) * safeLimit, page: safePage };
 }
 
+/** Emulates the old `SELECT key, COUNT(*) ... GROUP BY key` output shape. */
+function groupCountRows(rows, key) {
+  const byValue = new Map();
+  for (const row of rows) {
+    const value = row[key] ?? null;
+    if (!byValue.has(value)) byValue.set(value, { [key]: value, count: 0 });
+    byValue.get(value).count += 1;
+  }
+  return [...byValue.values()].sort((a, b) =>
+    String(a[key] ?? '').localeCompare(String(b[key] ?? '')));
+}
+
 /**
  * All curated ecosystem content — grants, investors, accelerators, incubators,
  * programs and other opportunity types — lives in the SAME `opportunities`
- * table. These scoped endpoints are simply filtered views over that table, so
- * admin edits immediately change the public product with no duplicate data.
+ * collection. These scoped endpoints are simply filtered views over that
+ * collection, so admin edits immediately change the public product with no
+ * duplicate data.
  */
 function registerOpportunityResource(app, { basePath, type: fixedType, perm, actionPrefix }) {
-  const list = (req, res) => {
+  const list = async (req, res) => {
     const { status, q, featured, dateFrom, dateTo } = req.query;
     const { limit, offset, page } = paged(req.query);
-    const where = [];
-    const params = [];
+    const filter = {};
     if (fixedType) {
-      where.push('type = ?');
-      params.push(fixedType);
+      filter.type = fixedType;
     } else if (req.query.type) {
-      where.push('type = ?');
-      params.push(String(req.query.type).toLowerCase());
+      filter.type = String(req.query.type).toLowerCase();
     }
-    if (status) {
-      where.push('status = ?');
-      params.push(String(status).toUpperCase());
-    }
-    if (featured !== undefined) {
-      where.push('featured = ?');
-      params.push(asBool(featured) ? 1 : 0);
-    }
+    if (status) filter.status = String(status).toUpperCase();
+    if (featured !== undefined) filter.featured = asBool(featured) ? 1 : 0;
     if (q) {
-      where.push('(title LIKE ? OR organization LIKE ? OR description LIKE ? OR industry LIKE ? OR location LIKE ?)');
-      const like = `%${String(q).trim()}%`;
-      params.push(like, like, like, like, like);
+      const matcher = like(String(q).trim());
+      filter.$or = [
+        { title: matcher },
+        { organization: matcher },
+        { description: matcher },
+        { industry: matcher },
+        { location: matcher },
+      ];
     }
-    if (dateFrom) {
-      where.push('created_at >= ?');
-      params.push(String(dateFrom));
+    if (dateFrom || dateTo) {
+      const dateRange = {};
+      if (dateFrom) dateRange.$gte = String(dateFrom);
+      if (dateTo) dateRange.$lte = String(dateTo);
+      filter.created_at = dateRange;
     }
-    if (dateTo) {
-      where.push('created_at <= ?');
-      params.push(String(dateTo));
-    }
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const sort = String(req.query.sort || 'updated');
-    const orderBy = sort === 'title'
-      ? 'title ASC'
+    const sortSpec = sort === 'title'
+      ? { title: 1 }
       : sort === 'created'
-        ? 'created_at DESC'
+        ? { created_at: -1 }
         : sort === 'deadline'
-          ? 'deadline ASC'
-          : 'featured DESC, updated_at DESC';
-    const total = db.prepare(`SELECT COUNT(*) as count FROM opportunities ${whereSql}`).get(...params).count;
-    const items = db.prepare(`
-      SELECT * FROM opportunities ${whereSql}
-      ORDER BY ${orderBy} LIMIT ? OFFSET ?
-    `).all(...params, limit, offset).map(mapOpportunity);
+          ? { deadline: 1 }
+          : { featured: -1, updated_at: -1 };
+    const total = await count('opportunities', filter);
+    const items = (await find('opportunities', filter, { sort: sortSpec, skip: offset, limit }))
+      .map(mapOpportunity);
     res.json({ items, total, page, limit });
   };
 
-  const create = (req, res) => {
+  const create = async (req, res) => {
     const { data, error } = normalizeOpportunity(req.body || {}, { fixedType });
     if (error) return res.status(400).json({ error });
     const now = nowIso();
-    const id = `opp-${crypto.randomUUID()}`;
+    const id = newId('opp');
     const status = data.status || 'DRAFT';
-    db.prepare(`
-      INSERT INTO opportunities (
-        id, type, title, organization, description, category, logo_url, website, application_url,
-        deadline, location, eligibility, startup_stage, industry, funding_info, tags_json,
-        contact_info, source_reference, status, featured, created_by, updated_by, created_at, updated_at, published_at
-      ) VALUES (@id,@type,@title,@organization,@description,@category,@logo_url,@website,@application_url,
-        @deadline,@location,@eligibility,@startup_stage,@industry,@funding_info,@tags_json,
-        @contact_info,@source_reference,@status,@featured,@created_by,@updated_by,@created_at,@updated_at,@published_at)
-    `).run({
+    await insertOne('opportunities', {
       id,
       type: data.type || fixedType || 'other',
       title: data.title,
@@ -327,20 +340,21 @@ function registerOpportunityResource(app, { basePath, type: fixedType, perm, act
       updated_at: now,
       published_at: status === 'PUBLISHED' ? now : null,
     });
-    audit(req.user, `${actionPrefix}_CREATED`, 'opportunity', id, { type: data.type, status });
-    res.status(201).json({ item: mapOpportunity(db.prepare('SELECT * FROM opportunities WHERE id = ?').get(id)) });
+    await audit(req.user, `${actionPrefix}_CREATED`, 'opportunity', id, { type: data.type, status });
+    const item = await findOne('opportunities', { id });
+    res.status(201).json({ item: mapOpportunity(item) });
   };
 
-  const read = (req, res) => {
-    const item = db.prepare('SELECT * FROM opportunities WHERE id = ?').get(req.params.id);
+  const read = async (req, res) => {
+    const item = await findOne('opportunities', { id: req.params.id });
     if (!item || (fixedType && item.type !== fixedType)) {
       return res.status(404).json({ error: 'Record not found.' });
     }
     res.json({ item: mapOpportunity(item) });
   };
 
-  const update = (req, res) => {
-    const existing = db.prepare('SELECT * FROM opportunities WHERE id = ?').get(req.params.id);
+  const update = async (req, res) => {
+    const existing = await findOne('opportunities', { id: req.params.id });
     if (!existing || (fixedType && existing.type !== fixedType)) {
       return res.status(404).json({ error: 'Record not found.' });
     }
@@ -349,69 +363,63 @@ function registerOpportunityResource(app, { basePath, type: fixedType, perm, act
     const next = { ...existing, ...data, updated_at: nowIso(), updated_by: req.user.id };
     if (data.status === 'PUBLISHED' && !existing.published_at) next.published_at = nowIso();
     if (data.status && data.status !== 'PUBLISHED') next.published_at = existing.published_at;
-    db.prepare(`
-      UPDATE opportunities SET
-        type=@type, title=@title, organization=@organization, description=@description, category=@category,
-        logo_url=@logo_url, website=@website, application_url=@application_url, deadline=@deadline, location=@location,
-        eligibility=@eligibility, startup_stage=@startup_stage, industry=@industry, funding_info=@funding_info,
-        tags_json=@tags_json, contact_info=@contact_info, source_reference=@source_reference, status=@status,
-        featured=@featured, updated_by=@updated_by, updated_at=@updated_at, published_at=@published_at
-      WHERE id=@id
-    `).run({
-      id: existing.id,
-      type: next.type,
-      title: next.title,
-      organization: next.organization,
-      description: next.description,
-      category: next.category,
-      logo_url: next.logo_url,
-      website: next.website,
-      application_url: next.application_url,
-      deadline: next.deadline,
-      location: next.location,
-      eligibility: next.eligibility,
-      startup_stage: next.startup_stage,
-      industry: next.industry,
-      funding_info: next.funding_info,
-      tags_json: next.tags_json,
-      contact_info: next.contact_info,
-      source_reference: next.source_reference,
-      status: next.status,
-      featured: next.featured,
-      updated_by: next.updated_by,
-      updated_at: next.updated_at,
-      published_at: next.published_at,
+    await updateOne('opportunities', { id: existing.id }, {
+      $set: {
+        type: next.type,
+        title: next.title,
+        organization: next.organization,
+        description: next.description,
+        category: next.category,
+        logo_url: next.logo_url,
+        website: next.website,
+        application_url: next.application_url,
+        deadline: next.deadline,
+        location: next.location,
+        eligibility: next.eligibility,
+        startup_stage: next.startup_stage,
+        industry: next.industry,
+        funding_info: next.funding_info,
+        tags_json: next.tags_json,
+        contact_info: next.contact_info,
+        source_reference: next.source_reference,
+        status: next.status,
+        featured: next.featured,
+        updated_by: next.updated_by,
+        updated_at: next.updated_at,
+        published_at: next.published_at,
+      },
     });
-    audit(req.user, `${actionPrefix}_UPDATED`, 'opportunity', existing.id, { status: next.status });
-    res.json({ item: mapOpportunity(db.prepare('SELECT * FROM opportunities WHERE id = ?').get(existing.id)) });
+    await audit(req.user, `${actionPrefix}_UPDATED`, 'opportunity', existing.id, { status: next.status });
+    const item = await findOne('opportunities', { id: existing.id });
+    res.json({ item: mapOpportunity(item) });
   };
 
-  const setStatus = (status, action) => (req, res) => {
-    const existing = db.prepare('SELECT * FROM opportunities WHERE id = ?').get(req.params.id);
+  const setStatus = (status, action) => async (req, res) => {
+    const existing = await findOne('opportunities', { id: req.params.id });
     if (!existing || (fixedType && existing.type !== fixedType)) {
       return res.status(404).json({ error: 'Record not found.' });
     }
     const now = nowIso();
-    db.prepare(`
-      UPDATE opportunities SET status = ?, updated_at = ?, updated_by = ?, published_at = ? WHERE id = ?
-    `).run(
-      status,
-      now,
-      req.user.id,
-      status === 'PUBLISHED' ? (existing.published_at || now) : existing.published_at,
-      existing.id
-    );
-    audit(req.user, action, 'opportunity', existing.id, { from: existing.status, to: status });
-    res.json({ item: mapOpportunity(db.prepare('SELECT * FROM opportunities WHERE id = ?').get(existing.id)) });
+    await updateOne('opportunities', { id: existing.id }, {
+      $set: {
+        status,
+        updated_at: now,
+        updated_by: req.user.id,
+        published_at: status === 'PUBLISHED' ? (existing.published_at || now) : existing.published_at,
+      },
+    });
+    await audit(req.user, action, 'opportunity', existing.id, { from: existing.status, to: status });
+    const item = await findOne('opportunities', { id: existing.id });
+    res.json({ item: mapOpportunity(item) });
   };
 
-  const remove = (req, res) => {
-    const existing = db.prepare('SELECT * FROM opportunities WHERE id = ?').get(req.params.id);
+  const remove = async (req, res) => {
+    const existing = await findOne('opportunities', { id: req.params.id });
     if (!existing || (fixedType && existing.type !== fixedType)) {
       return res.status(404).json({ error: 'Record not found.' });
     }
-    db.prepare('DELETE FROM opportunities WHERE id = ?').run(existing.id);
-    audit(req.user, `${actionPrefix}_DELETED`, 'opportunity', existing.id, { title: existing.title });
+    await deleteOne('opportunities', { id: existing.id });
+    await audit(req.user, `${actionPrefix}_DELETED`, 'opportunity', existing.id, { title: existing.title });
     res.json({ ok: true });
   };
 
@@ -425,9 +433,9 @@ function registerOpportunityResource(app, { basePath, type: fixedType, perm, act
   app.delete(`${basePath}/:id`, requirePermission(`${perm}.delete`), remove);
 }
 
-function safeUserRow(row) {
+async function safeUserRow(row) {
   if (!row) return null;
-  const completion = completionReport(row);
+  const completion = await completionReport(row);
   return {
     id: row.id,
     full_name: row.full_name,
@@ -448,9 +456,13 @@ function safeUserRow(row) {
 export function registerAdminRoutes(app) {
   // Central guard: authenticate, verify an admin role from the DB, attach
   // server-derived permissions. Every route below is protected by default.
-  app.use('/api/admin', requireAuth, requireAdmin, (req, _res, next) => {
-    req.adminPermissions = permissionsForUser(req.user);
-    next();
+  app.use('/api/admin', requireAuth, requireAdmin, async (req, _res, next) => {
+    try {
+      req.adminPermissions = await permissionsForUser(req.user);
+      next();
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.get('/api/admin/me', (req, res) => {
@@ -461,35 +473,61 @@ export function registerAdminRoutes(app) {
     });
   });
 
-  app.get('/api/admin/overview', requirePermission('opportunities.read'), (_req, res) => {
-    const count = (sql, params = []) => db.prepare(sql).get(...params)?.count || 0;
-    const opportunitiesByStatus = db.prepare(
-      'SELECT status, COUNT(*) as count FROM opportunities GROUP BY status'
-    ).all();
-    const opportunitiesByType = db.prepare(
-      'SELECT type, COUNT(*) as count FROM opportunities GROUP BY type'
-    ).all();
-    const recentAudit = db.prepare(
-      'SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 20'
-    ).all().map((r) => ({ ...r, metadata: parseJson(r.metadata_json, {}) }));
+  app.get('/api/admin/overview', requirePermission('opportunities.read'), async (_req, res) => {
+    const [
+      usersCount,
+      foundersCount,
+      investorsCount,
+      mentorsCount,
+      startupsCount,
+      opportunitiesPublished,
+      opportunitiesDraft,
+      opportunitiesArchived,
+      grantsCount,
+      blogPublished,
+      blogDraft,
+      contentPublished,
+      opportunityRows,
+      auditRows,
+    ] = await Promise.all([
+      count('users', {}),
+      count('users', { role: 'founder' }),
+      count('users', { role: 'investor' }),
+      count('users', { role: { $in: ['mentor', 'expert'] } }),
+      count('startup_profiles', {}),
+      count('opportunities', { status: 'PUBLISHED' }),
+      count('opportunities', { status: 'DRAFT' }),
+      count('opportunities', { status: 'ARCHIVED' }),
+      count('opportunities', { type: 'grant' }),
+      count('blog_posts', { status: 'PUBLISHED' }),
+      count('blog_posts', { status: 'DRAFT' }),
+      count('content_items', { status: 'PUBLISHED' }),
+      find('opportunities', {}, { projection: { status: 1, type: 1 } }),
+      find('audit_logs', {}, { sort: { created_at: -1 }, limit: 20 }),
+    ]);
+
+    const recentAudit = auditRows.map((r) => ({
+      ...withoutMongoId(r),
+      metadata: parseJson(r.metadata_json, {}),
+    }));
 
     res.json({
       counts: {
-        users: count('SELECT COUNT(*) as count FROM users'),
-        founders: count("SELECT COUNT(*) as count FROM users WHERE role = 'founder'"),
-        investors: count("SELECT COUNT(*) as count FROM users WHERE role = 'investor'"),
-        mentors: count("SELECT COUNT(*) as count FROM users WHERE role IN ('mentor','expert')"),
-        startups: count('SELECT COUNT(*) as count FROM startup_profiles'),
-        opportunitiesPublished: count("SELECT COUNT(*) as count FROM opportunities WHERE status = 'PUBLISHED'"),
-        opportunitiesDraft: count("SELECT COUNT(*) as count FROM opportunities WHERE status = 'DRAFT'"),
-        opportunitiesArchived: count("SELECT COUNT(*) as count FROM opportunities WHERE status = 'ARCHIVED'"),
-        grants: count("SELECT COUNT(*) as count FROM opportunities WHERE type = 'grant'"),
-        blogPublished: count("SELECT COUNT(*) as count FROM blog_posts WHERE status = 'PUBLISHED'"),
-        blogDraft: count("SELECT COUNT(*) as count FROM blog_posts WHERE status = 'DRAFT'"),
-        contentPublished: count("SELECT COUNT(*) as count FROM content_items WHERE status = 'PUBLISHED'"),
+        users: usersCount,
+        founders: foundersCount,
+        investors: investorsCount,
+        mentors: mentorsCount,
+        startups: startupsCount,
+        opportunitiesPublished,
+        opportunitiesDraft,
+        opportunitiesArchived,
+        grants: grantsCount,
+        blogPublished,
+        blogDraft,
+        contentPublished,
       },
-      opportunitiesByStatus,
-      opportunitiesByType,
+      opportunitiesByStatus: groupCountRows(opportunityRows, 'status'),
+      opportunitiesByType: groupCountRows(opportunityRows, 'type'),
       recentAudit,
       integrations: {
         ai: { configured: getAiProviderStatus().configured },
@@ -499,7 +537,7 @@ export function registerAdminRoutes(app) {
     });
   });
 
-  // ---- Curated opportunity content (one table, many admin views) ----
+  // ---- Curated opportunity content (one collection, many admin views) ----
   registerOpportunityResource(app, {
     basePath: '/api/admin/opportunities', type: null, perm: 'opportunities', actionPrefix: 'OPPORTUNITY',
   });
@@ -532,36 +570,30 @@ export function registerAdminRoutes(app) {
   });
 
   // ---- Blog posts ----
-  app.get('/api/admin/blog-posts', requirePermission('blogs.read'), (req, res) => {
+  app.get('/api/admin/blog-posts', requirePermission('blogs.read'), async (req, res) => {
     const { status, q } = req.query;
     const { limit, offset, page } = paged(req.query);
-    const where = [];
-    const params = [];
-    if (status) { where.push('status = ?'); params.push(String(status).toUpperCase()); }
+    const filter = {};
+    if (status) filter.status = String(status).toUpperCase();
     if (q) {
-      where.push('(title LIKE ? OR excerpt LIKE ? OR category LIKE ?)');
-      const like = `%${String(q).trim()}%`;
-      params.push(like, like, like);
+      const matcher = like(String(q).trim());
+      filter.$or = [{ title: matcher }, { excerpt: matcher }, { category: matcher }];
     }
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const total = db.prepare(`SELECT COUNT(*) as count FROM blog_posts ${whereSql}`).get(...params).count;
-    const items = db.prepare(`SELECT * FROM blog_posts ${whereSql} ORDER BY updated_at DESC LIMIT ? OFFSET ?`)
-      .all(...params, limit, offset).map(mapBlog);
+    const total = await count('blog_posts', filter);
+    const items = (await find('blog_posts', filter, { sort: { updated_at: -1 }, skip: offset, limit }))
+      .map(mapBlog);
     res.json({ items, total, page, limit });
   });
 
-  app.post('/api/admin/blog-posts', requirePermission('blogs.create'), (req, res) => {
+  app.post('/api/admin/blog-posts', requirePermission('blogs.create'), async (req, res) => {
     const { data, error } = normalizeBlog(req.body || {});
     if (error) return res.status(400).json({ error });
-    const existingSlug = db.prepare('SELECT id FROM blog_posts WHERE slug = ?').get(data.slug);
+    const existingSlug = await findOne('blog_posts', { slug: data.slug });
     if (existingSlug) return res.status(409).json({ error: 'Slug already exists.' });
     const now = nowIso();
-    const id = `post-${crypto.randomUUID()}`;
+    const id = newId('post');
     const status = data.status || 'DRAFT';
-    db.prepare(`
-      INSERT INTO blog_posts (id,title,slug,excerpt,body,cover_image_url,author_name,category,tags_json,seo_title,seo_description,status,featured,created_by,updated_by,created_at,updated_at,published_at)
-      VALUES (@id,@title,@slug,@excerpt,@body,@cover_image_url,@author_name,@category,@tags_json,@seo_title,@seo_description,@status,@featured,@created_by,@updated_by,@created_at,@updated_at,@published_at)
-    `).run({
+    await insertOne('blog_posts', {
       id,
       title: data.title,
       slug: data.slug,
@@ -581,105 +613,105 @@ export function registerAdminRoutes(app) {
       updated_at: now,
       published_at: status === 'PUBLISHED' ? now : null,
     });
-    audit(req.user, 'BLOG_CREATED', 'blog_post', id, { status, slug: data.slug });
-    res.status(201).json({ item: mapBlog(db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(id)) });
+    await audit(req.user, 'BLOG_CREATED', 'blog_post', id, { status, slug: data.slug });
+    const item = await findOne('blog_posts', { id });
+    res.status(201).json({ item: mapBlog(item) });
   });
 
-  app.get('/api/admin/blog-posts/:id', requirePermission('blogs.read'), (req, res) => {
-    const item = mapBlog(db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(req.params.id));
+  app.get('/api/admin/blog-posts/:id', requirePermission('blogs.read'), async (req, res) => {
+    const item = mapBlog(await findOne('blog_posts', { id: req.params.id }));
     if (!item) return res.status(404).json({ error: 'Blog post not found.' });
     res.json({ item });
   });
 
-  app.patch('/api/admin/blog-posts/:id', requirePermission('blogs.update'), (req, res) => {
-    const existing = db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(req.params.id);
+  app.patch('/api/admin/blog-posts/:id', requirePermission('blogs.update'), async (req, res) => {
+    const existing = await findOne('blog_posts', { id: req.params.id });
     if (!existing) return res.status(404).json({ error: 'Blog post not found.' });
     const { data, error } = normalizeBlog(req.body || {}, { partial: true });
     if (error) return res.status(400).json({ error });
     if (data.slug) {
-      const slugOwner = db.prepare('SELECT id FROM blog_posts WHERE slug = ? AND id != ?').get(data.slug, existing.id);
+      const slugOwner = await findOne('blog_posts', { slug: data.slug, id: { $ne: existing.id } });
       if (slugOwner) return res.status(409).json({ error: 'Slug already exists.' });
     }
     const next = { ...existing, ...data, updated_at: nowIso(), updated_by: req.user.id };
     if (data.status === 'PUBLISHED' && !existing.published_at) next.published_at = nowIso();
-    db.prepare(`
-      UPDATE blog_posts SET title=@title,slug=@slug,excerpt=@excerpt,body=@body,cover_image_url=@cover_image_url,
-        author_name=@author_name,category=@category,tags_json=@tags_json,seo_title=@seo_title,seo_description=@seo_description,
-        status=@status,featured=@featured,updated_by=@updated_by,updated_at=@updated_at,published_at=@published_at
-      WHERE id=@id
-    `).run({
-      id: existing.id,
-      title: next.title,
-      slug: next.slug,
-      excerpt: next.excerpt,
-      body: next.body,
-      cover_image_url: next.cover_image_url,
-      author_name: next.author_name,
-      category: next.category,
-      tags_json: next.tags_json,
-      seo_title: next.seo_title,
-      seo_description: next.seo_description,
-      status: next.status,
-      featured: next.featured,
-      updated_by: next.updated_by,
-      updated_at: next.updated_at,
-      published_at: next.published_at,
+    await updateOne('blog_posts', { id: existing.id }, {
+      $set: {
+        title: next.title,
+        slug: next.slug,
+        excerpt: next.excerpt,
+        body: next.body,
+        cover_image_url: next.cover_image_url,
+        author_name: next.author_name,
+        category: next.category,
+        tags_json: next.tags_json,
+        seo_title: next.seo_title,
+        seo_description: next.seo_description,
+        status: next.status,
+        featured: next.featured,
+        updated_by: next.updated_by,
+        updated_at: next.updated_at,
+        published_at: next.published_at,
+      },
     });
-    audit(req.user, 'BLOG_UPDATED', 'blog_post', existing.id, { status: next.status });
-    res.json({ item: mapBlog(db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(existing.id)) });
+    await audit(req.user, 'BLOG_UPDATED', 'blog_post', existing.id, { status: next.status });
+    const item = await findOne('blog_posts', { id: existing.id });
+    res.json({ item: mapBlog(item) });
   });
 
-  function setBlogStatus(req, res, status, action) {
-    const existing = db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(req.params.id);
+  async function setBlogStatus(req, res, status, action) {
+    const existing = await findOne('blog_posts', { id: req.params.id });
     if (!existing) return res.status(404).json({ error: 'Blog post not found.' });
     const now = nowIso();
-    db.prepare('UPDATE blog_posts SET status=?, updated_at=?, updated_by=?, published_at=? WHERE id=?')
-      .run(status, now, req.user.id, status === 'PUBLISHED' ? (existing.published_at || now) : existing.published_at, existing.id);
-    audit(req.user, action, 'blog_post', existing.id, { from: existing.status, to: status });
-    res.json({ item: mapBlog(db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(existing.id)) });
+    await updateOne('blog_posts', { id: existing.id }, {
+      $set: {
+        status,
+        updated_at: now,
+        updated_by: req.user.id,
+        published_at: status === 'PUBLISHED' ? (existing.published_at || now) : existing.published_at,
+      },
+    });
+    await audit(req.user, action, 'blog_post', existing.id, { from: existing.status, to: status });
+    const item = await findOne('blog_posts', { id: existing.id });
+    res.json({ item: mapBlog(item) });
   }
 
-  app.post('/api/admin/blog-posts/:id/publish', requirePermission('blogs.publish'), (req, res) => setBlogStatus(req, res, 'PUBLISHED', 'BLOG_PUBLISHED'));
-  app.post('/api/admin/blog-posts/:id/unpublish', requirePermission('blogs.publish'), (req, res) => setBlogStatus(req, res, 'DRAFT', 'BLOG_UNPUBLISHED'));
-  app.post('/api/admin/blog-posts/:id/archive', requirePermission('blogs.publish'), (req, res) => setBlogStatus(req, res, 'ARCHIVED', 'BLOG_ARCHIVED'));
-  app.delete('/api/admin/blog-posts/:id', requirePermission('blogs.delete'), (req, res) => {
-    const existing = db.prepare('SELECT * FROM blog_posts WHERE id = ?').get(req.params.id);
+  app.post('/api/admin/blog-posts/:id/publish', requirePermission('blogs.publish'), async (req, res) => setBlogStatus(req, res, 'PUBLISHED', 'BLOG_PUBLISHED'));
+  app.post('/api/admin/blog-posts/:id/unpublish', requirePermission('blogs.publish'), async (req, res) => setBlogStatus(req, res, 'DRAFT', 'BLOG_UNPUBLISHED'));
+  app.post('/api/admin/blog-posts/:id/archive', requirePermission('blogs.publish'), async (req, res) => setBlogStatus(req, res, 'ARCHIVED', 'BLOG_ARCHIVED'));
+  app.delete('/api/admin/blog-posts/:id', requirePermission('blogs.delete'), async (req, res) => {
+    const existing = await findOne('blog_posts', { id: req.params.id });
     if (!existing) return res.status(404).json({ error: 'Blog post not found.' });
-    db.prepare('DELETE FROM blog_posts WHERE id = ?').run(existing.id);
-    audit(req.user, 'BLOG_DELETED', 'blog_post', existing.id, { title: existing.title });
+    await deleteOne('blog_posts', { id: existing.id });
+    await audit(req.user, 'BLOG_DELETED', 'blog_post', existing.id, { title: existing.title });
     res.json({ ok: true });
   });
 
   // ---- Site content ----
-  app.get('/api/admin/content', requirePermission('content.read'), (req, res) => {
+  app.get('/api/admin/content', requirePermission('content.read'), async (req, res) => {
     const { kind, status, q } = req.query;
     const { limit, offset, page } = paged(req.query);
-    const where = [];
-    const params = [];
-    if (kind) { where.push('kind = ?'); params.push(String(kind).toLowerCase()); }
-    if (status) { where.push('status = ?'); params.push(String(status).toUpperCase()); }
+    const filter = {};
+    if (kind) filter.kind = String(kind).toLowerCase();
+    if (status) filter.status = String(status).toUpperCase();
     if (q) {
-      where.push('(title LIKE ? OR body LIKE ?)');
-      const like = `%${String(q).trim()}%`;
-      params.push(like, like);
+      const matcher = like(String(q).trim());
+      filter.$or = [{ title: matcher }, { body: matcher }];
     }
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const total = db.prepare(`SELECT COUNT(*) as count FROM content_items ${whereSql}`).get(...params).count;
-    const items = db.prepare(`SELECT * FROM content_items ${whereSql} ORDER BY featured DESC, sort_order ASC, updated_at DESC LIMIT ? OFFSET ?`)
-      .all(...params, limit, offset).map(mapContent);
+    const total = await count('content_items', filter);
+    const items = (await find('content_items', filter, {
+      sort: { featured: -1, sort_order: 1, updated_at: -1 }, skip: offset, limit,
+    })).map(mapContent);
     res.json({ items, total, page, limit });
   });
 
-  app.post('/api/admin/content', requirePermission('content.update'), (req, res) => {
+  app.post('/api/admin/content', requirePermission('content.update'), async (req, res) => {
     const { data, error } = normalizeContent(req.body || {});
     if (error) return res.status(400).json({ error });
     const now = nowIso();
-    const id = `cnt-${crypto.randomUUID()}`;
+    const id = newId('cnt');
     const status = data.status || 'DRAFT';
-    db.prepare(`
-      INSERT INTO content_items (id,kind,title,body,url,image_url,reference_type,reference_id,status,featured,sort_order,created_by,updated_by,created_at,updated_at,published_at)
-      VALUES (@id,@kind,@title,@body,@url,@image_url,@reference_type,@reference_id,@status,@featured,@sort_order,@created_by,@updated_by,@created_at,@updated_at,@published_at)
-    `).run({
+    await insertOne('content_items', {
       id,
       kind: data.kind || 'announcement',
       title: data.title,
@@ -697,97 +729,99 @@ export function registerAdminRoutes(app) {
       updated_at: now,
       published_at: status === 'PUBLISHED' ? now : null,
     });
-    audit(req.user, 'CONTENT_CREATED', 'content_item', id, { kind: data.kind, status });
-    res.status(201).json({ item: mapContent(db.prepare('SELECT * FROM content_items WHERE id = ?').get(id)) });
+    await audit(req.user, 'CONTENT_CREATED', 'content_item', id, { kind: data.kind, status });
+    const item = await findOne('content_items', { id });
+    res.status(201).json({ item: mapContent(item) });
   });
 
-  app.get('/api/admin/content/:id', requirePermission('content.read'), (req, res) => {
-    const item = mapContent(db.prepare('SELECT * FROM content_items WHERE id = ?').get(req.params.id));
+  app.get('/api/admin/content/:id', requirePermission('content.read'), async (req, res) => {
+    const item = mapContent(await findOne('content_items', { id: req.params.id }));
     if (!item) return res.status(404).json({ error: 'Content item not found.' });
     res.json({ item });
   });
 
-  app.patch('/api/admin/content/:id', requirePermission('content.update'), (req, res) => {
-    const existing = db.prepare('SELECT * FROM content_items WHERE id = ?').get(req.params.id);
+  app.patch('/api/admin/content/:id', requirePermission('content.update'), async (req, res) => {
+    const existing = await findOne('content_items', { id: req.params.id });
     if (!existing) return res.status(404).json({ error: 'Content item not found.' });
     const { data, error } = normalizeContent(req.body || {}, { partial: true });
     if (error) return res.status(400).json({ error });
     const next = { ...existing, ...data, updated_at: nowIso(), updated_by: req.user.id };
     if (data.status === 'PUBLISHED' && !existing.published_at) next.published_at = nowIso();
     if (data.status && data.status !== 'PUBLISHED') next.published_at = existing.published_at;
-    db.prepare(`
-      UPDATE content_items SET kind=@kind,title=@title,body=@body,url=@url,image_url=@image_url,
-        reference_type=@reference_type,reference_id=@reference_id,status=@status,featured=@featured,
-        sort_order=@sort_order,updated_by=@updated_by,updated_at=@updated_at,published_at=@published_at WHERE id=@id
-    `).run({
-      id: existing.id,
-      kind: next.kind,
-      title: next.title,
-      body: next.body,
-      url: next.url,
-      image_url: next.image_url,
-      reference_type: next.reference_type,
-      reference_id: next.reference_id,
-      status: next.status,
-      featured: next.featured,
-      sort_order: next.sort_order,
-      updated_by: next.updated_by,
-      updated_at: next.updated_at,
-      published_at: next.published_at,
+    await updateOne('content_items', { id: existing.id }, {
+      $set: {
+        kind: next.kind,
+        title: next.title,
+        body: next.body,
+        url: next.url,
+        image_url: next.image_url,
+        reference_type: next.reference_type,
+        reference_id: next.reference_id,
+        status: next.status,
+        featured: next.featured,
+        sort_order: next.sort_order,
+        updated_by: next.updated_by,
+        updated_at: next.updated_at,
+        published_at: next.published_at,
+      },
     });
-    audit(req.user, 'CONTENT_UPDATED', 'content_item', existing.id, { status: next.status });
-    res.json({ item: mapContent(db.prepare('SELECT * FROM content_items WHERE id = ?').get(existing.id)) });
+    await audit(req.user, 'CONTENT_UPDATED', 'content_item', existing.id, { status: next.status });
+    const item = await findOne('content_items', { id: existing.id });
+    res.json({ item: mapContent(item) });
   });
 
-  function setContentStatus(req, res, status, action) {
-    const existing = db.prepare('SELECT * FROM content_items WHERE id = ?').get(req.params.id);
+  async function setContentStatus(req, res, status, action) {
+    const existing = await findOne('content_items', { id: req.params.id });
     if (!existing) return res.status(404).json({ error: 'Content item not found.' });
     const now = nowIso();
-    db.prepare('UPDATE content_items SET status=?, updated_at=?, updated_by=?, published_at=? WHERE id=?')
-      .run(status, now, req.user.id, status === 'PUBLISHED' ? (existing.published_at || now) : existing.published_at, existing.id);
-    audit(req.user, action, 'content_item', existing.id, { from: existing.status, to: status });
-    res.json({ item: mapContent(db.prepare('SELECT * FROM content_items WHERE id = ?').get(existing.id)) });
+    await updateOne('content_items', { id: existing.id }, {
+      $set: {
+        status,
+        updated_at: now,
+        updated_by: req.user.id,
+        published_at: status === 'PUBLISHED' ? (existing.published_at || now) : existing.published_at,
+      },
+    });
+    await audit(req.user, action, 'content_item', existing.id, { from: existing.status, to: status });
+    const item = await findOne('content_items', { id: existing.id });
+    res.json({ item: mapContent(item) });
   }
 
-  app.post('/api/admin/content/:id/publish', requirePermission('content.update'), (req, res) => setContentStatus(req, res, 'PUBLISHED', 'CONTENT_PUBLISHED'));
-  app.post('/api/admin/content/:id/unpublish', requirePermission('content.update'), (req, res) => setContentStatus(req, res, 'DRAFT', 'CONTENT_UNPUBLISHED'));
-  app.post('/api/admin/content/:id/archive', requirePermission('content.update'), (req, res) => setContentStatus(req, res, 'ARCHIVED', 'CONTENT_ARCHIVED'));
-  app.delete('/api/admin/content/:id', requirePermission('content.update'), (req, res) => {
-    const existing = db.prepare('SELECT * FROM content_items WHERE id = ?').get(req.params.id);
+  app.post('/api/admin/content/:id/publish', requirePermission('content.update'), async (req, res) => setContentStatus(req, res, 'PUBLISHED', 'CONTENT_PUBLISHED'));
+  app.post('/api/admin/content/:id/unpublish', requirePermission('content.update'), async (req, res) => setContentStatus(req, res, 'DRAFT', 'CONTENT_UNPUBLISHED'));
+  app.post('/api/admin/content/:id/archive', requirePermission('content.update'), async (req, res) => setContentStatus(req, res, 'ARCHIVED', 'CONTENT_ARCHIVED'));
+  app.delete('/api/admin/content/:id', requirePermission('content.update'), async (req, res) => {
+    const existing = await findOne('content_items', { id: req.params.id });
     if (!existing) return res.status(404).json({ error: 'Content item not found.' });
-    db.prepare('DELETE FROM content_items WHERE id = ?').run(existing.id);
-    audit(req.user, 'CONTENT_DELETED', 'content_item', existing.id, { title: existing.title });
+    await deleteOne('content_items', { id: existing.id });
+    await audit(req.user, 'CONTENT_DELETED', 'content_item', existing.id, { title: existing.title });
     res.json({ ok: true });
   });
 
   // ---- Users (safe fields only — never password hashes, tokens, or secrets) ----
-  app.get('/api/admin/users', requirePermission('users.read'), (req, res) => {
+  app.get('/api/admin/users', requirePermission('users.read'), async (req, res) => {
     const { role, q, status } = req.query;
     const { limit, offset, page } = paged(req.query);
-    const where = [];
-    const params = [];
-    if (role) { where.push('role = ?'); params.push(String(role).toLowerCase()); }
-    if (status) { where.push('account_status = ?'); params.push(String(status).toLowerCase()); }
+    const filter = {};
+    if (role) filter.role = String(role).toLowerCase();
+    if (status) filter.account_status = String(status).toLowerCase();
     if (q) {
-      where.push('(full_name LIKE ? OR email LIKE ?)');
-      const like = `%${String(q).trim()}%`;
-      params.push(like, like);
+      const matcher = like(String(q).trim());
+      filter.$or = [{ full_name: matcher }, { email: matcher }];
     }
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const total = db.prepare(`SELECT COUNT(*) as count FROM users ${whereSql}`).get(...params).count;
-    const rows = db.prepare(`SELECT * FROM users ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
-      .all(...params, limit, offset);
-    res.json({ items: rows.map(safeUserRow), total, page, limit });
+    const total = await count('users', filter);
+    const rows = await find('users', filter, { sort: { created_at: -1 }, skip: offset, limit });
+    res.json({ items: await Promise.all(rows.map(safeUserRow)), total, page, limit });
   });
 
-  app.get('/api/admin/users/:id', requirePermission('users.read'), (req, res) => {
-    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  app.get('/api/admin/users/:id', requirePermission('users.read'), async (req, res) => {
+    const row = await findOne('users', { id: req.params.id });
     if (!row) return res.status(404).json({ error: 'User not found.' });
-    res.json({ item: safeUserRow(row) });
+    res.json({ item: await safeUserRow(row) });
   });
 
-  app.patch('/api/admin/users/:id', requirePermission('users.update'), (req, res) => {
-    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  app.patch('/api/admin/users/:id', requirePermission('users.update'), async (req, res) => {
+    const target = await findOne('users', { id: req.params.id });
     if (!target) return res.status(404).json({ error: 'User not found.' });
     const updates = {};
     if (req.body.account_status !== undefined) {
@@ -805,57 +839,71 @@ export function registerAdminRoutes(app) {
       updates.role = nextRole;
     }
     if (Object.keys(updates).length === 0) return res.status(400).json({ error: 'No valid updates.' });
-    const sets = Object.keys(updates).map((k) => `${k} = @${k}`).join(', ');
-    db.prepare(`UPDATE users SET ${sets}, updated_at = @updated_at WHERE id = @id`)
-      .run({ ...updates, updated_at: nowIso(), id: target.id });
-    audit(req.user, 'USER_UPDATED', 'user', target.id, updates);
-    res.json({ item: safeUserRow(db.prepare('SELECT * FROM users WHERE id = ?').get(target.id)) });
+    await updateOne('users', { id: target.id }, {
+      $set: { ...updates, updated_at: nowIso() },
+    });
+    await audit(req.user, 'USER_UPDATED', 'user', target.id, updates);
+    const row = await findOne('users', { id: target.id });
+    res.json({ item: await safeUserRow(row) });
   });
 
   // ---- Founders / startups ----
-  app.get('/api/admin/founders', requirePermission('founders.read'), (req, res) => {
+  app.get('/api/admin/founders', requirePermission('founders.read'), async (req, res) => {
     const { q, status } = req.query;
     const { limit, offset, page } = paged(req.query);
-    const where = ["u.role = 'founder'"];
-    const params = [];
-    if (status) { where.push('u.account_status = ?'); params.push(String(status).toLowerCase()); }
+    const filter = { role: 'founder' };
+    if (status) filter.account_status = String(status).toLowerCase();
     if (q) {
-      where.push('(u.full_name LIKE ? OR u.email LIKE ?)');
-      const like = `%${String(q).trim()}%`;
-      params.push(like, like);
+      const matcher = like(String(q).trim());
+      filter.$or = [{ full_name: matcher }, { email: matcher }];
     }
-    const whereSql = `WHERE ${where.join(' AND ')}`;
-    const total = db.prepare(`SELECT COUNT(*) as count FROM users u ${whereSql}`).get(...params).count;
-    const rows = db.prepare(`
-      SELECT u.id, u.full_name, u.email, u.phone, u.account_status, u.onboarding_completed,
-             u.created_at, u.updated_at, fp.bio, fp.city, fp.state, fp.looking_for_json,
-             sp.id AS startup_id, sp.name AS startup_name, sp.industry AS startup_industry,
-             sp.funding_stage AS startup_stage, sp.is_verified AS startup_verified,
-             sp.verification_status, sp.featured AS startup_featured
-      FROM users u
-      LEFT JOIN founder_profiles fp ON fp.user_id = u.id
-      LEFT JOIN startup_profiles sp ON sp.owner_user_id = u.id
-      ${whereSql}
-      ORDER BY u.created_at DESC LIMIT ? OFFSET ?
-    `).all(...params, limit, offset).map((r) => ({
-      ...r,
-      lookingFor: parseJson(r.looking_for_json, []),
-      startupVerified: Boolean(r.startup_verified),
-      startupFeatured: Boolean(r.startup_featured),
+    const total = await count('users', filter);
+    const users = await find('users', filter, { sort: { created_at: -1 }, skip: offset, limit });
+    const rows = await Promise.all(users.map(async (u) => {
+      const fp = await findOne('founder_profiles', { user_id: u.id });
+      const sp = await findOne('startup_profiles', { owner_user_id: u.id });
+      return {
+        id: u.id,
+        full_name: u.full_name,
+        email: u.email,
+        phone: u.phone,
+        account_status: u.account_status,
+        onboarding_completed: u.onboarding_completed,
+        created_at: u.created_at,
+        updated_at: u.updated_at,
+        bio: fp?.bio ?? null,
+        city: fp?.city ?? null,
+        state: fp?.state ?? null,
+        looking_for_json: fp?.looking_for_json ?? null,
+        startup_id: sp?.id ?? null,
+        startup_name: sp?.name ?? null,
+        startup_industry: sp?.industry ?? null,
+        startup_stage: sp?.funding_stage ?? null,
+        startup_verified: sp?.is_verified ?? null,
+        verification_status: sp?.verification_status ?? null,
+        startup_featured: sp?.featured ?? null,
+        lookingFor: parseJson(fp?.looking_for_json, []),
+        startupVerified: Boolean(sp?.is_verified),
+        startupFeatured: Boolean(sp?.featured),
+      };
     }));
     res.json({ items: rows, total, page, limit });
   });
 
-  app.get('/api/admin/founders/:id', requirePermission('founders.read'), (req, res) => {
-    const user = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'founder'").get(req.params.id);
+  app.get('/api/admin/founders/:id', requirePermission('founders.read'), async (req, res) => {
+    const user = await findOne('users', { id: req.params.id, role: 'founder' });
     if (!user) return res.status(404).json({ error: 'Founder not found.' });
-    const startup = db.prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 1').get(user.id);
+    const startups = await find('startup_profiles', { owner_user_id: user.id }, {
+      sort: { updated_at: -1 }, limit: 1,
+    });
+    const startup = startups[0] || null;
+    const founderProfile = await findOne('founder_profiles', { user_id: user.id });
     res.json({
       item: {
-        ...safeUserRow(user),
-        founderProfile: db.prepare('SELECT * FROM founder_profiles WHERE user_id = ?').get(user.id) || null,
+        ...(await safeUserRow(user)),
+        founderProfile: withoutMongoId(founderProfile),
         startup: startup ? {
-          ...startup,
+          ...withoutMongoId(startup),
           teamMembers: parseJson(startup.team_members_json, []),
           techCategories: parseJson(startup.tech_categories_json, []),
         } : null,
@@ -863,8 +911,8 @@ export function registerAdminRoutes(app) {
     });
   });
 
-  app.patch('/api/admin/founders/:id', requirePermission('founders.update'), (req, res) => {
-    const user = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'founder'").get(req.params.id);
+  app.patch('/api/admin/founders/:id', requirePermission('founders.update'), async (req, res) => {
+    const user = await findOne('users', { id: req.params.id, role: 'founder' });
     if (!user) return res.status(404).json({ error: 'Founder not found.' });
     const { accountStatus, featured, verificationStatus } = req.body || {};
     const updates = {};
@@ -886,108 +934,140 @@ export function registerAdminRoutes(app) {
     const startupKeys = keys.filter((k) => k !== 'account_status');
     const userKeys = keys.filter((k) => k === 'account_status');
     if (userKeys.length) {
-      db.prepare(`UPDATE users SET account_status = @account_status, updated_at = @updated_at WHERE id = @id`)
-        .run({ account_status: updates.account_status, updated_at: nowIso(), id: user.id });
+      await updateOne('users', { id: user.id }, {
+        $set: { account_status: updates.account_status, updated_at: nowIso() },
+      });
     }
     if (startupKeys.length) {
-      const sets = startupKeys.map((k) => `${k} = @${k}`).join(', ');
-      db.prepare(`UPDATE startup_profiles SET ${sets}, updated_at = @updated_at WHERE owner_user_id = @id`)
-        .run({ ...Object.fromEntries(startupKeys.map((k) => [k, updates[k]])), updated_at: nowIso(), id: user.id });
+      const startupUpdates = Object.fromEntries(startupKeys.map((k) => [k, updates[k]]));
+      await updateMany('startup_profiles', { owner_user_id: user.id }, {
+        $set: { ...startupUpdates, updated_at: nowIso() },
+      });
     }
-    audit(req.user, 'FOUNDER_UPDATED', 'user', user.id, updates);
+    await audit(req.user, 'FOUNDER_UPDATED', 'user', user.id, updates);
     res.json({ ok: true, updates });
   });
 
-  app.patch('/api/admin/startups/:id/verify', requirePermission('founders.update'), (req, res) => {
+  app.patch('/api/admin/startups/:id/verify', requirePermission('founders.update'), async (req, res) => {
     const { status, note = '' } = req.body || {};
     if (!['Verified', 'Rejected'].includes(status)) {
       return res.status(400).json({ error: 'Status must be Verified or Rejected.' });
     }
     const now = nowIso();
-    db.prepare(`
-      UPDATE startup_profiles SET is_verified = ?, verification_status = ?, verification_note = ?,
-        last_verified_at = ?, is_reported = 0, updated_at = ? WHERE id = ?
-    `).run(status === 'Verified' ? 1 : 0, status === 'Verified' ? 'Admin Verified' : 'Rejected', asText(note, 1000), now.slice(0, 10), now, req.params.id);
-    audit(req.user, `STARTUP_${status.toUpperCase()}`, 'startup', req.params.id, { note: asText(note, 1000) });
+    await updateOne('startup_profiles', { id: req.params.id }, {
+      $set: {
+        is_verified: status === 'Verified' ? 1 : 0,
+        verification_status: status === 'Verified' ? 'Admin Verified' : 'Rejected',
+        verification_note: asText(note, 1000),
+        last_verified_at: now.slice(0, 10),
+        is_reported: 0,
+        updated_at: now,
+      },
+    });
+    await audit(req.user, `STARTUP_${status.toUpperCase()}`, 'startup', req.params.id, { note: asText(note, 1000) });
     res.json({ ok: true });
   });
 
-  app.patch('/api/admin/investors/:userId/verify', requirePermission('investors.update'), (req, res) => {
+  app.patch('/api/admin/investors/:userId/verify', requirePermission('investors.update'), async (req, res) => {
     const verified = asBool(req.body?.verified) ? 1 : 0;
-    db.prepare('UPDATE investor_profiles SET is_verified = ? WHERE user_id = ?').run(verified, req.params.userId);
-    audit(req.user, verified ? 'INVESTOR_VERIFIED' : 'INVESTOR_UNVERIFIED', 'investor', req.params.userId);
+    await updateMany('investor_profiles', { user_id: req.params.userId }, {
+      $set: { is_verified: verified },
+    });
+    await audit(req.user, verified ? 'INVESTOR_VERIFIED' : 'INVESTOR_UNVERIFIED', 'investor', req.params.userId);
     res.json({ ok: true });
   });
 
   // ---- Audit log ----
-  app.get('/api/admin/audit-log', requirePermission('audit.read'), (req, res) => {
+  app.get('/api/admin/audit-log', requirePermission('audit.read'), async (req, res) => {
     const { action, targetType, q } = req.query;
     const { limit, offset, page } = paged(req.query);
-    const where = [];
-    const params = [];
-    if (action) { where.push('action LIKE ?'); params.push(`%${String(action)}%`); }
-    if (targetType) { where.push('target_type = ?'); params.push(String(targetType).toLowerCase()); }
+    const filter = {};
+    if (action) filter.action = like(String(action));
+    if (targetType) filter.target_type = String(targetType).toLowerCase();
     if (q) {
-      where.push('(action LIKE ? OR target_id LIKE ? OR actor_role LIKE ?)');
-      const like = `%${String(q).trim()}%`;
-      params.push(like, like, like);
+      const matcher = like(String(q).trim());
+      filter.$or = [{ action: matcher }, { target_id: matcher }, { actor_role: matcher }];
     }
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const total = db.prepare(`SELECT COUNT(*) as count FROM audit_logs ${whereSql}`).get(...params).count;
-    const items = db.prepare(`SELECT * FROM audit_logs ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
-      .all(...params, limit, offset).map((r) => ({ ...r, metadata: parseJson(r.metadata_json, {}) }));
+    const total = await count('audit_logs', filter);
+    const items = (await find('audit_logs', filter, { sort: { created_at: -1 }, skip: offset, limit }))
+      .map((r) => ({ ...withoutMongoId(r), metadata: parseJson(r.metadata_json, {}) }));
     res.json({ items, total, page, limit });
   });
 
   // ---- Permission grants (super admin only) ----
-  app.get('/api/admin/permissions', requirePermission('settings.read'), (req, res) => {
-    const rows = db.prepare('SELECT user_id, permission, granted_by, created_at FROM admin_permissions ORDER BY user_id, permission').all();
-    const byUser = db.prepare('SELECT id, full_name, email, role FROM users ORDER BY full_name').all();
+  app.get('/api/admin/permissions', requirePermission('settings.read'), async (_req, res) => {
+    const grantRows = await find('admin_permissions', {}, { sort: { user_id: 1, permission: 1 } });
+    const rows = grantRows.map((r) => ({
+      user_id: r.user_id,
+      permission: r.permission,
+      granted_by: r.granted_by,
+      created_at: r.created_at,
+    }));
+    const userRows = await find('users', {}, { sort: { full_name: 1 } });
+    const byUser = userRows.map((r) => ({
+      id: r.id,
+      full_name: r.full_name,
+      email: r.email,
+      role: r.role,
+    }));
     res.json({ available: ADMIN_PERMISSIONS, grants: rows, users: byUser });
   });
 
-  app.post('/api/admin/permissions/:userId/:permission', requirePermission('settings.update'), (req, res) => {
+  app.post('/api/admin/permissions/:userId/:permission', requirePermission('settings.update'), async (req, res) => {
     if (req.user.role !== 'super_admin') {
       return res.status(403).json({ error: 'Only a super admin can grant permissions.' });
     }
     const { userId, permission } = req.params;
     if (!ADMIN_PERMISSIONS.includes(permission)) return res.status(400).json({ error: 'Invalid permission.' });
-    const user = db.prepare('SELECT id, role FROM users WHERE id = ?').get(userId);
+    const user = await findOne('users', { id: userId });
     if (!user) return res.status(404).json({ error: 'User not found.' });
-    db.prepare('INSERT OR IGNORE INTO admin_permissions (user_id, permission, granted_by, created_at) VALUES (?, ?, ?, ?)')
-      .run(userId, permission, req.user.id, nowIso());
-    audit(req.user, 'PERMISSION_GRANTED', 'user', userId, { permission });
+    const existing = await findOne('admin_permissions', { user_id: userId, permission });
+    if (!existing) {
+      await insertOne('admin_permissions', {
+        id: newId('perm'),
+        user_id: userId,
+        permission,
+        granted_by: req.user.id,
+        created_at: nowIso(),
+      });
+    }
+    await audit(req.user, 'PERMISSION_GRANTED', 'user', userId, { permission });
     res.status(201).json({ ok: true });
   });
 
-  app.delete('/api/admin/permissions/:userId/:permission', requirePermission('settings.update'), (req, res) => {
+  app.delete('/api/admin/permissions/:userId/:permission', requirePermission('settings.update'), async (req, res) => {
     if (req.user.role !== 'super_admin') {
       return res.status(403).json({ error: 'Only a super admin can revoke permissions.' });
     }
     const { userId, permission } = req.params;
-    db.prepare('DELETE FROM admin_permissions WHERE user_id = ? AND permission = ?').run(userId, permission);
-    audit(req.user, 'PERMISSION_REVOKED', 'user', userId, { permission });
+    await deleteMany('admin_permissions', { user_id: userId, permission });
+    await audit(req.user, 'PERMISSION_REVOKED', 'user', userId, { permission });
     res.json({ ok: true });
   });
 
   // ---- Data sources & email retry (legacy admin tools) ----
-  app.post('/api/admin/data-sources', requirePermission('content.update'), (req, res) => {
+  app.post('/api/admin/data-sources', requirePermission('content.update'), async (req, res) => {
     const { sourceName, sourceUrl, provenanceType, limitations = '' } = req.body || {};
     if (!asText(sourceName) || !asText(sourceUrl) || !asText(provenanceType)) {
       return res.status(400).json({ error: 'Source name, URL, and provenance type are required.' });
     }
     const now = nowIso();
-    const id = `src-${crypto.randomUUID()}`;
-    db.prepare(`
-      INSERT INTO data_sources (id, source_name, source_url, provenance_type, limitations, retrieved_at, last_verified_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(id, asText(sourceName), asText(sourceUrl), asText(provenanceType), asText(limitations), now, now.slice(0, 10));
-    audit(req.user, 'DATA_SOURCE_CREATED', 'data_source', id);
+    const id = newId('src');
+    await insertOne('data_sources', {
+      id,
+      source_name: asText(sourceName),
+      source_url: asText(sourceUrl),
+      provenance_type: asText(provenanceType),
+      limitations: asText(limitations),
+      retrieved_at: now,
+      last_verified_at: now.slice(0, 10),
+    });
+    await audit(req.user, 'DATA_SOURCE_CREATED', 'data_source', id);
     res.status(201).json({ id });
   });
 
   app.post('/api/admin/email-logs/:id/retry', requirePermission('settings.update'), async (req, res) => {
-    const log = db.prepare('SELECT * FROM email_logs WHERE id = ?').get(req.params.id);
+    const log = await findOne('email_logs', { id: req.params.id });
     if (!log) return res.status(404).json({ error: 'Email log not found.' });
     const retryRes = await sendTransactionalEmail({
       userId: log.user_id,
@@ -996,9 +1076,11 @@ export function registerAdminRoutes(app) {
       subject: log.subject,
       text: `Retry delivery for ${log.subject}. Please check your STUDYLF workspace notifications for details.`,
     });
-    db.prepare('UPDATE email_logs SET attempt_count = attempt_count + 1, updated_at = ? WHERE id = ?')
-      .run(nowIso(), log.id);
-    audit(req.user, 'EMAIL_RETRIED', 'email_log', log.id);
+    await updateOne('email_logs', { id: log.id }, {
+      $inc: { attempt_count: 1 },
+      $set: { updated_at: nowIso() },
+    });
+    await audit(req.user, 'EMAIL_RETRIED', 'email_log', log.id);
     res.json({ retryResult: retryRes });
   });
 }

@@ -2,23 +2,17 @@
  * End-to-end security + publishing workflow tests for the admin portal APIs.
  * Run with: npm run test:admin
  *
- * Uses an isolated SQLite database under the OS temp directory. Production
- * data is never read or modified.
+ * Exercises MongoDB (in-memory MongoDB-compatible driver mode); no SQLite.
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-admin-test-'));
 process.env.NODE_ENV = 'test';
-process.env.STUDLY_DB_PATH = path.join(tmpDir, 'admin-test.db');
+process.env.MONGODB_TEST_MODE = '1';
+process.env.MONGODB_DB_NAME = 'studylf-admin-test';
 process.env.JWT_SECRET = 'test-only-secret-not-used-in-production-1234567890';
 
-const { db, initSchema } = await import('./db.js');
-initSchema();
-
+const { insertOne, now } = await import('./store.js');
 const { signToken } = await import('./auth.js');
 const { app } = await import('./index.js');
 
@@ -26,21 +20,31 @@ const server = http.createServer(app);
 await new Promise((resolve) => server.listen(0, resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-function makeUser(id, role, email) {
-  db.prepare(`
-    INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified,
-      auth_provider, onboarding_completed, token_version, account_status, created_at, updated_at)
-    VALUES (?, ?, ?, '', 'x', ?, 1, 'email', 1, 0, 'active', ?, ?)
-  `).run(id, id, email, role, new Date().toISOString(), new Date().toISOString());
+async function makeUser(id, role, email) {
+  await insertOne('users', {
+    id,
+    full_name: id,
+    email,
+    phone: '',
+    password_hash: 'x',
+    role,
+    email_verified: 1,
+    auth_provider: 'email',
+    onboarding_completed: 1,
+    token_version: 0,
+    account_status: 'active',
+    created_at: now(),
+    updated_at: now(),
+  });
   return { id, role, email, full_name: id, token_version: 0 };
 }
 
-const admin = makeUser('test-admin', 'admin', 'admin@test.local');
-const superAdmin = makeUser('test-super', 'super_admin', 'super@test.local');
-const contentManager = makeUser('test-content', 'content_manager', 'content@test.local');
-const founder = makeUser('test-founder', 'founder', 'founder@test.local');
-const investor = makeUser('test-investor', 'investor', 'investor@test.local');
-const mentor = makeUser('test-mentor', 'mentor', 'mentor@test.local');
+const admin = await makeUser('test-admin', 'admin', 'admin@test.local');
+const superAdmin = await makeUser('test-super', 'super_admin', 'super@test.local');
+const contentManager = await makeUser('test-content', 'content_manager', 'content@test.local');
+const founder = await makeUser('test-founder', 'founder', 'founder@test.local');
+const investor = await makeUser('test-investor', 'investor', 'investor@test.local');
+const mentor = await makeUser('test-mentor', 'mentor', 'mentor@test.local');
 
 function tokenFor(user) {
   return signToken(user);
@@ -274,8 +278,6 @@ try {
   console.log(results.join('\n'));
   const failed = results.filter((r) => r.startsWith('FAIL'));
   await new Promise((resolve) => server.close(resolve));
-  try { db.close(); } catch { /* ignore */ }
-  fs.rmSync(tmpDir, { recursive: true, force: true });
   if (failed.length) process.exitCode = 1;
   else console.log(`\nAll ${results.length} admin security/workflow tests passed.`);
 }

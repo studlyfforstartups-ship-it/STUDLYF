@@ -3,7 +3,8 @@
  *
  * Verifies that public statistics and dashboards are derived from the database,
  * that an empty database stays empty, and that publishing controls public data.
- * Uses an isolated temp database; production/development data is never touched.
+ * Exercises MongoDB (in-memory MongoDB-compatible driver mode); no SQLite.
+ * Production/development data is never touched.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,12 +14,12 @@ import assert from 'node:assert/strict';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-data-test-'));
 process.env.NODE_ENV = 'test';
-process.env.STUDLY_DB_PATH = path.join(tmpDir, 'data-test.db');
+process.env.MONGODB_TEST_MODE = '1';
+process.env.MONGODB_DB_NAME = 'studylf-data-test';
 process.env.STUDLY_UPLOAD_DIR = path.join(tmpDir, 'uploads');
 process.env.JWT_SECRET = 'test-only-secret-for-data-suite-1234567890';
 
-const { db, initSchema } = await import('./db.js');
-initSchema();
+const { insertOne, count: countDocs, now } = await import('./store.js');
 const { signToken } = await import('./auth.js');
 const { app } = await import('./index.js');
 
@@ -46,21 +47,21 @@ async function check(name, fn) {
   }
 }
 
-function count(table) {
-  return db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c;
+async function count(table) {
+  return countDocs(table);
 }
 
 try {
-  await check('startup does not insert demo users, startups, grants or opportunities', () => {
-    assert.equal(count('users'), 0);
-    assert.equal(count('startup_profiles'), 0);
-    assert.equal(count('grants'), 0);
-    assert.equal(count('opportunities'), 0);
-    assert.equal(count('mentors'), 0);
-    assert.equal(count('experts'), 0);
-    assert.equal(count('blog_posts'), 0);
-    assert.equal(count('content_items'), 0);
-    assert.equal(count('data_sources'), 0);
+  await check('startup does not insert demo users, startups, grants or opportunities', async () => {
+    assert.equal(await count('users'), 0);
+    assert.equal(await count('startup_profiles'), 0);
+    assert.equal(await count('grants'), 0);
+    assert.equal(await count('opportunities'), 0);
+    assert.equal(await count('mentors'), 0);
+    assert.equal(await count('experts'), 0);
+    assert.equal(await count('blog_posts'), 0);
+    assert.equal(await count('content_items'), 0);
+    assert.equal(await count('data_sources'), 0);
   });
 
   await check('public stats are zero on an empty database', async () => {
@@ -84,11 +85,21 @@ try {
   });
 
   const admin = { id: 'data-admin', role: 'admin', email: 'data-admin@test.local', full_name: 'Data Admin', token_version: 0 };
-  db.prepare(`
-    INSERT INTO users (id, full_name, email, password_hash, role, email_verified,
-      auth_provider, onboarding_completed, token_version, account_status, created_at, updated_at)
-    VALUES (?, ?, ?, 'x', ?, 1, 'email', 1, 0, 'active', ?, ?)
-  `).run(admin.id, admin.full_name, admin.email, admin.role, new Date().toISOString(), new Date().toISOString());
+  await insertOne('users', {
+    id: admin.id,
+    full_name: admin.full_name,
+    email: admin.email,
+    phone: '',
+    password_hash: 'x',
+    role: admin.role,
+    email_verified: 1,
+    auth_provider: 'email',
+    onboarding_completed: 1,
+    token_version: 0,
+    account_status: 'active',
+    created_at: now(),
+    updated_at: now(),
+  });
   const adminToken = signToken(admin);
   let opportunityId;
 
@@ -143,17 +154,34 @@ try {
   });
 
   await check('public stats reflect real user and startup records', async () => {
-    const now = new Date().toISOString();
-    db.prepare(`
-      INSERT INTO users (id, full_name, email, password_hash, role, email_verified,
-        auth_provider, onboarding_completed, token_version, account_status, created_at, updated_at)
-      VALUES ('data-investor', 'Investor', 'investor@data.test', 'x', 'investor', 1, 'email', 1, 0, 'active', ?, ?)
-    `).run(now, now);
-    db.prepare(`
-      INSERT INTO startup_profiles (id, name, description, industry, state_id, state_name,
-        headquarters, is_verified, created_at, updated_at)
-      VALUES ('data-startup', 'Real Startup', 'A real record', 'FinTech', 'ka', 'Karnataka', 'Bengaluru', 0, ?, ?)
-    `).run(now, now);
+    const ts = now();
+    await insertOne('users', {
+      id: 'data-investor',
+      full_name: 'Investor',
+      email: 'investor@data.test',
+      phone: '',
+      password_hash: 'x',
+      role: 'investor',
+      email_verified: 1,
+      auth_provider: 'email',
+      onboarding_completed: 1,
+      token_version: 0,
+      account_status: 'active',
+      created_at: ts,
+      updated_at: ts,
+    });
+    await insertOne('startup_profiles', {
+      id: 'data-startup',
+      name: 'Real Startup',
+      description: 'A real record',
+      industry: 'FinTech',
+      state_id: 'ka',
+      state_name: 'Karnataka',
+      headquarters: 'Bengaluru',
+      is_verified: 0,
+      created_at: ts,
+      updated_at: ts,
+    });
     const r = await request('GET', '/api/public/stats');
     assert.equal(r.data.stats.investors, 1);
     assert.equal(r.data.stats.startups, 1);
@@ -165,17 +193,28 @@ try {
     assert.equal(before.status, 200);
     assert.deepEqual(before.data.items, []);
 
-    const now = new Date().toISOString();
-    const insert = (id, status, link) => db.prepare(`
-      INSERT INTO map_markers (id, type, name, city, state, state_id, latitude, longitude,
-        description, category, link, status, created_at, updated_at, published_at)
-      VALUES (?, 'startup', ?, 'Bengaluru', 'Karnataka', 'ka', 12.9716, 77.5946,
-        'A real published location', 'AI', ?, ?, ?, ?, ?)
-    `).run(id, `Marker ${id}`, link, status, now, now, status === 'PUBLISHED' ? now : null);
+    const ts = now();
+    const insert = (id, status, link) => insertOne('map_markers', {
+      id,
+      type: 'startup',
+      name: `Marker ${id}`,
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      state_id: 'ka',
+      latitude: 12.9716,
+      longitude: 77.5946,
+      description: 'A real published location',
+      category: 'AI',
+      link,
+      status,
+      created_at: ts,
+      updated_at: ts,
+      published_at: status === 'PUBLISHED' ? ts : null,
+    });
 
-    insert('map-draft', 'DRAFT', 'https://example.com');
-    insert('map-archived', 'ARCHIVED', 'https://example.com');
-    insert('map-live', 'PUBLISHED', 'javascript:alert(1)');
+    await insert('map-draft', 'DRAFT', 'https://example.com');
+    await insert('map-archived', 'ARCHIVED', 'https://example.com');
+    await insert('map-live', 'PUBLISHED', 'javascript:alert(1)');
 
     const after = await request('GET', '/api/public/map-markers');
     assert.equal(after.data.items.length, 1);
@@ -192,7 +231,6 @@ try {
   console.log(results.join('\n'));
   const failed = results.filter((r) => r.startsWith('FAIL'));
   await new Promise((resolve) => server.close(resolve));
-  try { db.close(); } catch { /* ignore */ }
   fs.rmSync(tmpDir, { recursive: true, force: true });
   if (failed.length) process.exitCode = 1;
   else console.log(`\nAll ${results.length} Phase 2 data-integrity tests passed.`);

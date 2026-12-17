@@ -1,6 +1,7 @@
 /**
  * Phase 1 security regression tests.
  *
+ * Exercises MongoDB (in-memory MongoDB-compatible driver mode); no SQLite.
  * Isolated temp DB + upload dir. Verifies:
  *  - optionalAuth / revocation / suspension on public-with-private endpoints
  *  - query-string JWTs are rejected everywhere
@@ -15,18 +16,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-security-test-'));
 process.env.NODE_ENV = 'test';
-process.env.STUDLY_DB_PATH = path.join(tmpDir, 'security-test.db');
+process.env.MONGODB_TEST_MODE = '1';
+process.env.MONGODB_DB_NAME = `studylf-security-test-${crypto.randomUUID().slice(0, 8)}`;
 process.env.STUDLY_UPLOAD_DIR = path.join(tmpDir, 'uploads');
 process.env.JWT_SECRET = 'test-only-secret-for-security-suite-1234567890';
 process.env.FRONTEND_ORIGIN = 'http://localhost:5173';
 
-const { db, initSchema } = await import('./db.js');
-initSchema();
+const { insertOne, updateOne, find } = await import('./store.js');
 const { signToken, revokeToken } = await import('./auth.js');
 const { app } = await import('./index.js');
 
@@ -34,13 +36,24 @@ const server = http.createServer(app);
 await new Promise((resolve) => server.listen(0, resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-function makeUser(id, role, email) {
+async function makeUser(id, role, email) {
   const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified,
-      auth_provider, onboarding_completed, token_version, account_status, created_at, updated_at)
-    VALUES (?, ?, ?, '', 'x', ?, 1, 'email', 1, 0, 'active', ?, ?)
-  `).run(id, id, email, role, now, now);
+  await insertOne('users', {
+    id,
+    full_name: id,
+    email,
+    phone: '',
+    password_hash: 'x',
+    role,
+    email_verified: 1,
+    auth_provider: 'email',
+    provider_account_id: null,
+    onboarding_completed: 1,
+    token_version: 0,
+    account_status: 'active',
+    created_at: now,
+    updated_at: now,
+  });
   return { id, role, email, full_name: id, token_version: 0 };
 }
 
@@ -73,28 +86,43 @@ async function check(name, fn) {
   }
 }
 
-const founderA = makeUser('sec-a-founder', 'founder', 'founder-a@security.test');
-const founderB = makeUser('sec-b-founder', 'founder', 'founder-b@security.test');
-const investor = makeUser('sec-investor', 'investor', 'investor@security.test');
-const moderator = makeUser('sec-moderator', 'moderator', 'moderator@security.test');
-const contentManager = makeUser('sec-content', 'content_manager', 'content@security.test');
-const admin = makeUser('sec-admin', 'admin', 'admin@security.test');
+const founderA = await makeUser('sec-a-founder', 'founder', 'founder-a@security.test');
+const founderB = await makeUser('sec-b-founder', 'founder', 'founder-b@security.test');
+const investor = await makeUser('sec-investor', 'investor', 'investor@security.test');
+const moderator = await makeUser('sec-moderator', 'moderator', 'moderator@security.test');
+const contentManager = await makeUser('sec-content', 'content_manager', 'content@security.test');
+const admin = await makeUser('sec-admin', 'admin', 'admin@security.test');
 
 const startupA = 'sec-stp-a';
 const startupB = 'sec-stp-b';
 const now = new Date().toISOString();
 for (const [id, owner, name] of [[startupA, founderA.id, 'Startup A'], [startupB, founderB.id, 'Startup B']]) {
-  db.prepare(`
-    INSERT INTO startup_profiles (id, owner_user_id, name, description, industry, state_id, state_name,
-      headquarters, pitch_deck_doc_id, is_verified, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 'AI', 'ka', 'Karnataka', 'Bengaluru', 'sec-doc-private', 0, ?, ?)
-  `).run(id, owner, name, 'Test startup', now, now);
+  await insertOne('startup_profiles', {
+    id,
+    owner_user_id: owner,
+    name,
+    description: 'Test startup',
+    short_description: 'Test startup',
+    industry: 'AI',
+    state_id: 'ka',
+    state_name: 'Karnataka',
+    headquarters: 'Bengaluru',
+    pitch_deck_doc_id: 'sec-doc-private',
+    is_verified: 0,
+    created_at: now,
+    updated_at: now,
+  });
 }
 const applicationId = 'sec-app-1';
-db.prepare(`
-  INSERT INTO startup_applications (id, startup_id, founder_user_id, investor_user_id, status, created_at, updated_at)
-  VALUES (?, ?, ?, ?, 'Received', ?, ?)
-`).run(applicationId, startupA, founderA.id, investor.id, now, now);
+await insertOne('startup_applications', {
+  id: applicationId,
+  startup_id: startupA,
+  founder_user_id: founderA.id,
+  investor_user_id: investor.id,
+  status: 'Received',
+  created_at: now,
+  updated_at: now,
+});
 
 let tagId;
 let createdUserId;
@@ -119,27 +147,27 @@ try {
 
   await check('revoked session is rejected on startup detail', async () => {
     const token = tokenFor(founderA);
-    assert.equal(revokeToken(token), true);
+    assert.equal(await revokeToken(token), true);
     const r = await request('GET', `/api/startups/${startupA}`, { token });
     assert.equal(r.status, 401);
     assert.equal(r.data.code, 'SESSION_REVOKED');
   });
 
   await check('suspended account is rejected on startup detail', async () => {
-    db.prepare("UPDATE users SET account_status = 'suspended' WHERE id = ?").run(founderA.id);
+    await updateOne('users', { id: founderA.id }, { $set: { account_status: 'suspended' } });
     const r = await request('GET', `/api/startups/${startupA}`, { token: tokenFor(founderA) });
     assert.equal(r.status, 403);
     assert.equal(r.data.code, 'ACCOUNT_SUSPENDED');
-    db.prepare("UPDATE users SET account_status = 'active' WHERE id = ?").run(founderA.id);
+    await updateOne('users', { id: founderA.id }, { $set: { account_status: 'active' } });
   });
 
   await check('token-version invalidation is respected on startup detail', async () => {
-    db.prepare('UPDATE users SET token_version = 1 WHERE id = ?').run(founderA.id);
+    await updateOne('users', { id: founderA.id }, { $set: { token_version: 1 } });
     const stale = { ...founderA, token_version: 0 };
     const r = await request('GET', `/api/startups/${startupA}`, { token: tokenFor(stale) });
     assert.equal(r.status, 401);
     assert.equal(r.data.code, 'SESSION_INVALIDATED');
-    db.prepare('UPDATE users SET token_version = 0 WHERE id = ?').run(founderA.id);
+    await updateOne('users', { id: founderA.id }, { $set: { token_version: 0 } });
   });
 
   // ---------------------------------------------------------------- QUERY TOKENS
@@ -261,11 +289,16 @@ try {
   });
 
   // ---------------------------------------------------------------- ADMIN ROLES (PROVENANCE)
-  db.prepare(`
-    INSERT INTO field_provenance (id, entity_type, entity_id, field_name, proof_tier,
-      visibility_scope, collected_at, last_checked_at)
-    VALUES ('sec-prov-private', 'Startup', ?, 'revenue', 'Self-declared', 'PRIVATE', ?, ?)
-  `).run(startupA, now, now);
+  await insertOne('field_provenance', {
+    id: 'sec-prov-private',
+    entity_type: 'Startup',
+    entity_id: startupA,
+    field_name: 'revenue',
+    proof_tier: 'Self-declared',
+    visibility_scope: 'PRIVATE',
+    collected_at: now,
+    last_checked_at: now,
+  });
 
   await check('admin role sees non-public provenance', async () => {
     const r = await request('GET', `/api/provenance/Startup/${startupA}`, { token: tokenFor(moderator) });
@@ -281,7 +314,7 @@ try {
 
   await check('revoked token cannot read provenance', async () => {
     const token = tokenFor(moderator);
-    revokeToken(token);
+    await revokeToken(token);
     const r = await request('GET', `/api/provenance/Startup/${startupA}`, { token });
     assert.equal(r.status, 401);
     assert.equal(r.data.code, 'SESSION_REVOKED');
@@ -389,7 +422,7 @@ try {
     assert.equal(r.status, 201);
     assert.equal(r.data.offer.founder_email, founderA.email);
     assert.ok(!JSON.stringify(r.data).includes('attacker@evil.test'));
-    const log = db.prepare('SELECT recipient_email FROM email_logs ORDER BY created_at DESC LIMIT 1').get();
+    const [log] = await find('email_logs', {}, { sort: { created_at: -1 }, limit: 1 });
     assert.equal(log.recipient_email, founderA.email);
   });
 
@@ -429,7 +462,7 @@ try {
   });
 
   await check('mentor workspace still loads for valid mentor session', async () => {
-    const mentor = makeUser('sec-mentor', 'mentor', 'mentor@security.test');
+    const mentor = await makeUser('sec-mentor', 'mentor', 'mentor@security.test');
     const r = await request('GET', '/api/network/workspace', { token: tokenFor(mentor) });
     assert.equal(r.status, 200);
   });
@@ -462,7 +495,6 @@ try {
   console.log(results.join('\n'));
   const failed = results.filter((r) => r.startsWith('FAIL'));
   await new Promise((resolve) => server.close(resolve));
-  try { db.close(); } catch { /* ignore */ }
   fs.rmSync(tmpDir, { recursive: true, force: true });
   if (failed.length) process.exitCode = 1;
   else console.log(`\nAll ${results.length} Phase 1 security tests passed.`);

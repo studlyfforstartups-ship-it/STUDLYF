@@ -2,633 +2,1270 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import indiaMap from '@svg-maps/india';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  ArrowUpRight,
+  ArrowLeft,
+  ArrowRight,
   ExternalLink,
   MapPin,
-  Minus,
-  Plus,
-  RotateCcw,
+  Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { projectIndiaCoords } from '../data/ecosystemData';
-import { api } from '../services/api';
+import {
+  computePopularityScore,
+  FUNDING_STAGES,
+  HUB_CORRIDORS,
+  projectIndiaCoords,
+  STARTUP_CATEGORIES,
+  STATE_HUB_METADATA,
+} from '../data/ecosystemData';
+import { useStartupDiscoverySequence } from '../hooks/useStartupDiscoverySequence';
 import { StartupLogo } from './StartupLogo';
+import { StartupCard } from './StartupCard';
 
-/**
- * STUDLYF India map.
- *
- * Geography comes from @svg-maps/india (static geometry, no API key).
- * Every marker comes from GET /api/public/map-markers, which returns only
- * PUBLISHED, admin-managed records. No records are fabricated here.
- */
+const VIEWBOX_X = -18;
+const VIEWBOX_Y = -14;
+const VIEWBOX_W = 648;
+const VIEWBOX_H = 724;
 
-const MAP_W = 612;
-const MAP_H = 696;
-const MIN_SCALE = 1;
-const MAX_SCALE = 4;
-
-const TYPE_STYLES = {
-  startup: { color: '#3B49DF', soft: '#EEF0FC', label: 'Startup' },
-  opportunity: { color: '#2F3CC8', soft: '#EEF0FC', label: 'Opportunity' },
-  investor: { color: '#2530A8', soft: '#EEF0FC', label: 'Investor' },
-  mentor: { color: '#3F4A5A', soft: '#F1F2F4', label: 'Mentor' },
-  other: { color: '#4E5258', soft: '#F4F4F0', label: 'Location' },
-};
-
-function typeStyle(type) {
-  return TYPE_STYLES[type] || TYPE_STYLES.other;
-}
-
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value));
-}
-
-function clampView(view) {
-  return {
-    scale: view.scale,
-    tx: clamp(view.tx, MAP_W * (1 - view.scale), 0),
-    ty: clamp(view.ty, MAP_H * (1 - view.scale), 0),
+function getPathBBox(d) {
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+/g) || [];
+  let cx = 0,
+    cy = 0,
+    cmd = 'M',
+    i = 0;
+  const upd = (x, y) => {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
   };
-}
-
-function zoomAround(view, factor, localX, localY) {
-  const scale = clamp(view.scale * factor, MIN_SCALE, MAX_SCALE);
-  const ratio = scale / view.scale;
-  return clampView({
-    scale,
-    tx: localX - (localX - view.tx) * ratio,
-    ty: localY - (localY - view.ty) * ratio,
-  });
-}
-
-/** Precomputed state geometry — reused by the base layer and focus zoom. */
-const STATE_SHAPES = indiaMap.locations.map((loc) => ({ ...loc }));
-const STATE_BY_ID = Object.fromEntries(STATE_SHAPES.map((loc) => [loc.id, loc]));
-
-function stateBBox(path) {
-  const numbers = path.match(/-?\d+(?:\.\d+)?/g) || [];
-  const xs = [];
-  const ys = [];
-  for (let i = 0; i + 1 < numbers.length; i += 2) {
-    xs.push(Number(numbers[i]));
-    ys.push(Number(numbers[i + 1]));
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+      continue;
+    }
+    if (cmd === 'M' || cmd === 'L') {
+      cx = +tokens[i++];
+      cy = +tokens[i++];
+      upd(cx, cy);
+      if (cmd === 'M') cmd = 'L';
+    } else if (cmd === 'm' || cmd === 'l') {
+      cx += +tokens[i++];
+      cy += +tokens[i++];
+      upd(cx, cy);
+      if (cmd === 'm') cmd = 'l';
+    } else if (cmd === 'H') {
+      cx = +tokens[i++];
+      upd(cx, cy);
+    } else if (cmd === 'h') {
+      cx += +tokens[i++];
+      upd(cx, cy);
+    } else if (cmd === 'V') {
+      cy = +tokens[i++];
+      upd(cx, cy);
+    } else if (cmd === 'v') {
+      cy += +tokens[i++];
+      upd(cx, cy);
+    } else if (cmd === 'C') {
+      upd(+tokens[i++], +tokens[i++]);
+      upd(+tokens[i++], +tokens[i++]);
+      cx = +tokens[i++];
+      cy = +tokens[i++];
+      upd(cx, cy);
+    } else if (cmd === 'c') {
+      upd(cx + +tokens[i++], cy + +tokens[i++]);
+      upd(cx + +tokens[i++], cy + +tokens[i++]);
+      cx += +tokens[i++];
+      cy += +tokens[i++];
+      upd(cx, cy);
+    } else if (cmd === 'S' || cmd === 'Q') {
+      upd(+tokens[i++], +tokens[i++]);
+      cx = +tokens[i++];
+      cy = +tokens[i++];
+      upd(cx, cy);
+    } else if (cmd === 's' || cmd === 'q') {
+      upd(cx + +tokens[i++], cy + +tokens[i++]);
+      cx += +tokens[i++];
+      cy += +tokens[i++];
+      upd(cx, cy);
+    } else {
+      i++;
+    }
   }
-  if (!xs.length) return { cx: MAP_W / 2, cy: MAP_H / 2, w: 40, h: 40 };
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  return {
-    cx: (minX + maxX) / 2,
-    cy: (minY + maxY) / 2,
-    w: Math.max(8, maxX - minX),
-    h: Math.max(8, maxY - minY),
-  };
+  return { minX, maxX, minY, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
 }
 
-const STATE_BBOXES = Object.fromEntries(
-  STATE_SHAPES.map((loc) => [loc.id, stateBBox(loc.path)])
+function buildCorridorPath(a, b, idx) {
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const bend = (idx % 2 === 0 ? 1 : -1) * 0.14;
+  return `M ${a.x} ${a.y} Q ${(mx - dy * bend).toFixed(1)} ${(my + dx * bend).toFixed(1)} ${b.x} ${b.y}`;
+}
+
+const STATIC_STATE_LOCATIONS = indiaMap.locations.map((loc) => ({
+  ...loc,
+  bbox: getPathBBox(loc.path),
+}));
+
+const STATE_BY_ID = Object.fromEntries(STATIC_STATE_LOCATIONS.map((loc) => [loc.id, loc]));
+
+const HUB_COORDS = Object.fromEntries(
+  Object.entries(STATE_HUB_METADATA).map(([id, meta]) => [
+    id,
+    projectIndiaCoords(meta.lat, meta.lon),
+  ])
 );
 
-/**
- * Static geography only. Memoised so hover/marker state changes never
- * re-render 36 SVG paths.
- */
-const IndiaBaseLayer = memo(function IndiaBaseLayer({
+function resolveStartupMapPoint(startup) {
+  const stateId = startup?.stateId;
+  if (!stateId) return null;
+  const hubMeta = STATE_HUB_METADATA[stateId];
+  const hubPt = HUB_COORDS[stateId];
+  if (hubMeta && hubPt) {
+    return { x: hubPt.x, y: hubPt.y, accent: hubMeta.accent || '#3B49DF' };
+  }
+  const stateLoc = STATE_BY_ID[stateId];
+  if (stateLoc?.bbox) {
+    return { x: stateLoc.bbox.cx, y: stateLoc.bbox.cy, accent: '#3B49DF' };
+  }
+  return null;
+}
+
+const CHAKRA_CENTER = { x: 222, y: 405, r: 44 };
+const CHAKRA_SPOKES = Array.from({ length: 24 }, (_, i) => {
+  const angle = (i * Math.PI * 2) / 24;
+  return {
+    x1: CHAKRA_CENTER.x + Math.cos(angle) * 7,
+    y1: CHAKRA_CENTER.y + Math.sin(angle) * 7,
+    x2: CHAKRA_CENTER.x + Math.cos(angle) * (CHAKRA_CENTER.r - 3),
+    y2: CHAKRA_CENTER.y + Math.sin(angle) * (CHAKRA_CENTER.r - 3),
+  };
+});
+
+const StaticIndiaBaseLayer = memo(function StaticIndiaBaseLayer({
   countsByState,
-  hoveredState,
-  focusedState,
   onStateEnter,
   onStateLeave,
   onStateClick,
 }) {
   return (
-    <g>
-      {STATE_SHAPES.map((loc) => {
-        const count = countsByState[loc.id] || 0;
-        const isActive = hoveredState === loc.id || focusedState === loc.id;
-        return (
-          <path
-            key={loc.id}
-            id={`map-state-${loc.id}`}
-            d={loc.path}
-            role="button"
-            tabIndex={0}
-            aria-label={`${loc.name}${count ? ` — ${count} mapped location${count === 1 ? '' : 's'}` : ''}`}
-            onMouseEnter={() => onStateEnter(loc.id)}
-            onMouseLeave={() => onStateLeave(loc.id)}
-            onFocus={() => onStateEnter(loc.id)}
-            onBlur={() => onStateLeave(loc.id)}
-            onClick={(event) => onStateClick(loc.id, event)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onStateClick(loc.id, event);
-              }
-            }}
-            fill={isActive ? '#EEF0FC' : '#F7F7F3'}
-            stroke={isActive ? '#3B49DF' : '#DCDCD4'}
-            strokeWidth={isActive ? 1.4 : 0.85}
-            strokeLinejoin="round"
-            className="cursor-pointer outline-none focus-visible:stroke-[#3B49DF]"
+    <>
+      <g transform="translate(3.5, 5.5)" opacity="0.48" pointerEvents="none" aria-hidden="true">
+        {STATIC_STATE_LOCATIONS.map((loc) => (
+          <path key={`depth-${loc.id}`} d={loc.path} fill="#DCDCD4" />
+        ))}
+      </g>
+
+      <g opacity="0.035" pointerEvents="none" aria-hidden="true">
+        <circle
+          cx={CHAKRA_CENTER.x}
+          cy={CHAKRA_CENTER.y}
+          r={CHAKRA_CENTER.r}
+          fill="none"
+          stroke="#0E1012"
+          strokeWidth="1.2"
+        />
+        <circle cx={CHAKRA_CENTER.x} cy={CHAKRA_CENTER.y} r="5.5" fill="#0E1012" />
+        {CHAKRA_SPOKES.map((s, i) => (
+          <line
+            key={`spoke-${i}`}
+            x1={s.x1}
+            y1={s.y1}
+            x2={s.x2}
+            y2={s.y2}
+            stroke="#0E1012"
+            strokeWidth="0.9"
           />
-        );
-      })}
-    </g>
+        ))}
+      </g>
+
+      <g>
+        {STATIC_STATE_LOCATIONS.map((loc) => {
+          const count = countsByState[loc.id] || 0;
+          const hasData = count > 0;
+          return (
+            <path
+              key={loc.id}
+              id={`hero-state-${loc.id}`}
+              data-state-id={loc.id}
+              data-state-name={loc.name}
+              d={loc.path}
+              role="button"
+              tabIndex={0}
+              aria-label={`${loc.name}${hasData ? ` — ${count} startups` : ''}`}
+              onMouseEnter={() => onStateEnter(loc.id)}
+              onMouseLeave={() => onStateLeave(loc.id)}
+              onClick={() => onStateClick(loc.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onStateClick(loc.id);
+                }
+              }}
+              fill={hasData ? '#FFFFFF' : '#EAEAE4'}
+              stroke={hasData ? 'rgba(14, 16, 18, 0.34)' : 'rgba(14, 16, 18, 0.18)'}
+              strokeWidth={hasData ? 1.1 : 0.85}
+              strokeLinejoin="round"
+              className="cursor-pointer focus:outline-none"
+            />
+          );
+        })}
+      </g>
+    </>
   );
 });
 
-function toMapPoint(marker) {
-  const lat = Number(marker.latitude);
-  const lon = Number(marker.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  // India bounds. Out-of-range coordinates are ignored rather than plotted falsely.
-  if (lat < 7 || lat > 36 || lon < 69 || lon > 97) return null;
-  return projectIndiaCoords(lat, lon);
-}
+const StaticHubsAndCorridors = memo(function StaticHubsAndCorridors({
+  countsByState,
+  shouldReduceMotion,
+  hoveredState,
+  onStateEnter,
+  onStateLeave,
+  onStateClick,
+}) {
+  const hubCoords = HUB_COORDS;
 
-export function InteractiveIndiaMap({ onOpenFounderJoin }) {
+  const corridorPaths = useMemo(
+    () =>
+      HUB_CORRIDORS.map(([fromId, toId], idx) => {
+        const a = hubCoords[fromId];
+        const b = hubCoords[toId];
+        if (!a || !b) return null;
+        return {
+          id: `${fromId}-${toId}`,
+          fromId,
+          toId,
+          d: buildCorridorPath(a, b, idx),
+          accent: idx % 2 === 0 ? '#3B49DF' : '#141518',
+          delay: (idx * 0.4) % 3,
+          duration: 3.6 + (idx % 3) * 0.7,
+        };
+      }).filter(Boolean),
+    [hubCoords]
+  );
+
+  return (
+    <>
+      <g fill="none" pointerEvents="none" aria-hidden="true">
+        {corridorPaths.map((arc, idx) =>
+          shouldReduceMotion ? (
+            <path
+              key={`base-arc-${arc.id}`}
+              d={arc.d}
+              stroke="#2F3CC8"
+              strokeOpacity="0.16"
+              strokeWidth="1.05"
+              strokeDasharray="3 3"
+            />
+          ) : (
+            <motion.path
+              key={`base-arc-${arc.id}`}
+              d={arc.d}
+              stroke="#2F3CC8"
+              strokeWidth="1.05"
+              strokeDasharray="3 3"
+              initial={{ pathLength: 0, opacity: 0 }}
+              animate={{ pathLength: 1, opacity: 0.18 }}
+              transition={{
+                duration: 0.65,
+                delay: 0.45 + idx * 0.05,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+            />
+          )
+        )}
+
+        {!shouldReduceMotion &&
+          corridorPaths.map((arc) => (
+            <motion.path
+              key={`pulse-${arc.id}`}
+              d={arc.d}
+              stroke={arc.accent}
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeDasharray="24 180"
+              initial={{ strokeDashoffset: 204, opacity: 0 }}
+              animate={{
+                strokeDashoffset: [204, 0],
+                opacity: [0, 0.8, 0.8, 0],
+              }}
+              transition={{
+                duration: arc.duration,
+                delay: 1.0 + arc.delay,
+                repeat: Infinity,
+                ease: 'linear',
+              }}
+            />
+          ))}
+      </g>
+
+      <g>
+        {Object.values(STATE_HUB_METADATA)
+          .filter((meta) => (countsByState[meta.id] || 0) > 0)
+          .map((meta, pinIdx) => {
+            const pt = hubCoords[meta.id];
+            const isHovered = hoveredState === meta.id;
+            const hasLeader = Math.hypot(meta.labelOffset.dx, meta.labelOffset.dy) > 16;
+            const lx = pt.x + meta.labelOffset.dx * 0.72;
+            const ly = pt.y + meta.labelOffset.dy * 0.72;
+            return (
+              <motion.g
+                key={`hub-${meta.id}`}
+                initial={shouldReduceMotion ? false : { opacity: 0, scale: 0 }}
+                animate={shouldReduceMotion ? undefined : { opacity: 1, scale: 1 }}
+                transition={{
+                  duration: 0.38,
+                  delay: shouldReduceMotion ? 0 : 0.25 + pinIdx * 0.06,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                style={{ transformOrigin: `${pt.x}px ${pt.y}px` }}
+                onMouseEnter={() => onStateEnter(meta.id)}
+                onMouseLeave={() => onStateLeave(meta.id)}
+                onClick={() => onStateClick(meta.id)}
+                className="cursor-pointer"
+              >
+                {!shouldReduceMotion && (
+                  <circle
+                    cx={pt.x}
+                    cy={pt.y}
+                    r="10"
+                    fill="#3B49DF"
+                    opacity="0.16"
+                    className="animate-ping pointer-events-none"
+                    style={{ transformOrigin: `${pt.x}px ${pt.y}px`, animationDuration: '3.2s' }}
+                  />
+                )}
+                {hasLeader && (
+                  <line
+                    x1={pt.x}
+                    y1={pt.y}
+                    x2={lx}
+                    y2={ly}
+                    stroke="#3B49DF"
+                    strokeOpacity="0.45"
+                    strokeWidth="1.1"
+                    className="pointer-events-none"
+                  />
+                )}
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={isHovered ? 7.5 : 5.5}
+                  fill="#FFFFFF"
+                  stroke="#3B49DF"
+                  strokeWidth={isHovered ? 2.2 : 1.9}
+                  className="transition-all duration-200"
+                />
+                <circle cx={pt.x} cy={pt.y} r={isHovered ? 3 : 2.3} fill="#3B49DF" />
+                <text
+                  x={pt.x + meta.labelOffset.dx}
+                  y={pt.y + meta.labelOffset.dy}
+                  textAnchor={meta.labelOffset.anchor}
+                  className="pointer-events-none fill-[#0E1012]/90 font-sans text-[13.5px] font-semibold"
+                  style={{
+                    paintOrder: 'stroke',
+                    stroke: '#FFFFFF',
+                    strokeWidth: '3.8px',
+                    strokeLinejoin: 'round',
+                  }}
+                >
+                  {meta.name}
+                </text>
+              </motion.g>
+            );
+          })}
+      </g>
+    </>
+  );
+});
+
+export function InteractiveIndiaMap({
+  startups,
+  savedIds,
+  viewCounts,
+  onToggleSave,
+  onViewDetails,
+  onOpenFounderJoin,
+  autoPlay = true,
+  isDetailOpen = false,
+}) {
   const shouldReduceMotion = useReducedMotion();
   const containerRef = useRef(null);
   const svgRef = useRef(null);
-  const mapGroupRef = useRef(null);
-  const dragRef = useRef(null);
-  const suppressClickRef = useRef(false);
+  const cachedSvgRectRef = useRef(null);
+  const floatingCardRef = useRef(null);
+  const hoverCloseTimer = useRef(null);
+  const rafRef = useRef(null);
+  const isPointerOverCard = useRef(false);
+  const isPointerOverStateId = useRef(null);
 
-  const [markers, setMarkers] = useState([]);
-  const [status, setStatus] = useState('loading');
-  const [errorMessage, setErrorMessage] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
-
-  const [view, setView] = useState({ scale: 1, tx: 0, ty: 0 });
-  const [animateView, setAnimateView] = useState(true);
   const [hoveredState, setHoveredState] = useState(null);
-  const [focusedState, setFocusedState] = useState(null);
-  const [hoveredMarker, setHoveredMarker] = useState(null);
-  const [popover, setPopover] = useState(null);
+  const [selectedState, setSelectedState] = useState(null);
+  const [isAutoCardHeld, setIsAutoCardHeld] = useState(false);
+  const [cardTransform, setCardTransform] = useState({ x: 0, y: 0, visible: false });
+  const [autoCardPos, setAutoCardPos] = useState({ x: 0, y: 0, ready: false });
+
+  const [panelSearch, setPanelSearch] = useState('');
+  const [panelCategory, setPanelCategory] = useState('All');
+  const [panelStage, setPanelStage] = useState('All Stages');
+  const [panelSort, setPanelSort] = useState('popular');
+
+  const { startupsByState, countsByState } = useMemo(() => {
+    const grouped = {};
+    const counts = {};
+    for (const s of startups) {
+      if (!s.stateId) continue;
+      if (!grouped[s.stateId]) grouped[s.stateId] = [];
+      grouped[s.stateId].push(s);
+    }
+    for (const stId of Object.keys(grouped)) {
+      grouped[stId].sort(
+        (a, b) =>
+          computePopularityScore(b, savedIds, viewCounts) -
+          computePopularityScore(a, savedIds, viewCounts)
+      );
+      counts[stId] = grouped[stId].length;
+    }
+    return { startupsByState: grouped, countsByState: counts };
+  }, [startups, savedIds, viewCounts]);
+
+  const refreshSvgRect = useCallback(() => {
+    if (svgRef.current) {
+      cachedSvgRectRef.current = svgRef.current.getBoundingClientRect();
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    setStatus('loading');
-    setErrorMessage('');
-    api
-      .getPublicMapMarkers()
-      .then((data) => {
-        if (!active) return;
-        setMarkers(Array.isArray(data?.items) ? data.items : []);
-        setStatus('ready');
-      })
-      .catch((err) => {
-        if (!active) return;
-        setErrorMessage(err?.message || 'Unable to load map locations.');
-        setStatus('error');
-      });
-    return () => {
-      active = false;
+    refreshSvgRect();
+    const onResizeOrScroll = () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(refreshSvgRect);
     };
-  }, [reloadKey]);
+    window.addEventListener('resize', onResizeOrScroll, { passive: true });
+    window.addEventListener('scroll', onResizeOrScroll, { passive: true });
+    return () => {
+      window.removeEventListener('resize', onResizeOrScroll);
+      window.removeEventListener('scroll', onResizeOrScroll);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [refreshSvgRect]);
 
-  const mappedMarkers = useMemo(
-    () =>
-      markers
-        .map((marker) => ({ ...marker, point: toMapPoint(marker) }))
-        .filter((marker) => marker.point),
-    [markers]
+  const cancelCloseTimer = useCallback(() => {
+    if (hoverCloseTimer.current) {
+      clearTimeout(hoverCloseTimer.current);
+      hoverCloseTimer.current = null;
+    }
+  }, []);
+
+  const scheduleCloseIfOutside = useCallback(() => {
+    cancelCloseTimer();
+    hoverCloseTimer.current = setTimeout(() => {
+      if (!isPointerOverCard.current && !isPointerOverStateId.current) {
+        setHoveredState(null);
+      }
+    }, 130);
+  }, [cancelCloseTimer]);
+
+  const positionCardForState = useCallback(
+    (stateId) => {
+      if (!stateId || selectedState) return;
+      const loc = STATE_BY_ID[stateId];
+      if (!loc) return;
+
+      if (!cachedSvgRectRef.current && svgRef.current) {
+        cachedSvgRectRef.current = svgRef.current.getBoundingClientRect();
+      }
+      const svgRect = cachedSvgRectRef.current;
+      if (!svgRect || svgRect.width === 0) return;
+
+      const scaleX = svgRect.width / VIEWBOX_W;
+      const scaleY = svgRect.height / VIEWBOX_H;
+
+      const { bbox } = loc;
+      const stateLeftPx = svgRect.left + (bbox.minX - VIEWBOX_X) * scaleX;
+      const stateRightPx = svgRect.left + (bbox.maxX - VIEWBOX_X) * scaleX;
+      const stateCenterYPx = svgRect.top + (bbox.cy - VIEWBOX_Y) * scaleY;
+
+      const count = Math.min(3, countsByState[stateId] || 0);
+      const hasStartups = count > 0;
+      const cardW = hasStartups ? Math.min(336, window.innerWidth - 24) : 248;
+      const cardH = hasStartups ? 148 + count * 78 : 88;
+      const gap = 14;
+
+      let x = stateRightPx + gap;
+      if (x + cardW > window.innerWidth - 16) {
+        x = stateLeftPx - cardW - gap;
+      }
+      x = Math.max(12, Math.min(x, window.innerWidth - cardW - 12));
+
+      let y = stateCenterYPx - cardH * 0.45;
+      y = Math.max(12, Math.min(y, window.innerHeight - cardH - 12));
+
+      setCardTransform({ x: Math.round(x), y: Math.round(y), visible: true });
+    },
+    [countsByState, selectedState]
   );
 
-  const countsByState = useMemo(() => {
-    const counts = {};
-    for (const marker of mappedMarkers) {
-      const key = marker.stateId || marker.state;
-      if (!key) continue;
-      counts[key] = (counts[key] || 0) + 1;
-    }
-    return counts;
-  }, [mappedMarkers]);
+  const handleStateEnter = useCallback(
+    (stateId) => {
+      if (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches) {
+        return;
+      }
+      isPointerOverStateId.current = stateId;
+      cancelCloseTimer();
+      setHoveredState(stateId);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(() => positionCardForState(stateId));
+    },
+    [cancelCloseTimer, positionCardForState]
+  );
 
-  const closePopover = useCallback(() => setPopover(null), []);
+  const handleStateLeave = useCallback(
+    (stateId) => {
+      if (isPointerOverStateId.current === stateId) {
+        isPointerOverStateId.current = null;
+      }
+      scheduleCloseIfOutside();
+    },
+    [scheduleCloseIfOutside]
+  );
+
+  const handleStateClick = useCallback(
+    (stateId) => {
+      cancelCloseTimer();
+      isPointerOverStateId.current = null;
+      isPointerOverCard.current = false;
+      setHoveredState(null);
+      setSelectedState(stateId);
+    },
+    [cancelCloseTimer]
+  );
 
   useEffect(() => {
-    if (!popover) return undefined;
-    const onKey = (event) => {
-      if (event.key === 'Escape') closePopover();
+    setPanelSearch('');
+    setPanelCategory('All');
+    setPanelStage('All Stages');
+    setPanelSort('popular');
+  }, [selectedState]);
+
+  useEffect(() => {
+    if (!selectedState) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setSelectedState(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [popover, closePopover]);
+  }, [selectedState]);
 
   useEffect(() => {
-    const onResize = () => {
-      closePopover();
-      setView(clampView);
-    };
-    window.addEventListener('resize', onResize, { passive: true });
-    return () => window.removeEventListener('resize', onResize);
-  }, [closePopover]);
-
-  // Native wheel listener: passive:false lets us prevent page scroll while zooming.
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return undefined;
-    const onWheel = (event) => {
-      const group = mapGroupRef.current;
-      const ctm = group?.getScreenCTM();
-      if (!ctm || !ctm.a) return;
-      event.preventDefault();
-      const localX = (event.clientX - ctm.e) / ctm.a;
-      const localY = (event.clientY - ctm.f) / ctm.d;
-      setAnimateView(false);
-      setView((current) => zoomAround(current, event.deltaY < 0 ? 1.16 : 1 / 1.16, localX, localY));
-    };
-    svg.addEventListener('wheel', onWheel, { passive: false });
-    return () => svg.removeEventListener('wheel', onWheel);
-  }, []);
-
-  const handlePointerDown = useCallback((event) => {
-    if (event.button !== undefined && event.button !== 0) return;
-    const ctm = mapGroupRef.current?.getScreenCTM();
-    dragRef.current = {
-      active: true,
-      moved: false,
-      startX: event.clientX,
-      startY: event.clientY,
-      originTx: view.tx,
-      originTy: view.ty,
-      unitsPerPx: ctm && ctm.a ? 1 / ctm.a : MAP_W / (svgRef.current?.getBoundingClientRect().width || MAP_W),
-    };
-  }, [view.tx, view.ty]);
-
-  const handlePointerMove = useCallback((event) => {
-    const drag = dragRef.current;
-    if (!drag?.active) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    drag.moved = true;
-    setAnimateView(false);
-    setView(clampView({
-      scale: view.scale,
-      tx: drag.originTx + dx * drag.unitsPerPx,
-      ty: drag.originTy + dy * drag.unitsPerPx,
-    }));
-  }, [view.scale]);
-
-  const handlePointerUp = useCallback(() => {
-    const drag = dragRef.current;
-    if (drag?.moved) {
-      suppressClickRef.current = true;
-      setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 0);
+    if (!hoveredState || !floatingCardRef.current || selectedState) return;
+    const h = floatingCardRef.current.offsetHeight;
+    if (h > 0 && cardTransform.y + h > window.innerHeight - 12) {
+      setCardTransform((prev) => ({
+        ...prev,
+        y: Math.max(12, window.innerHeight - h - 12),
+      }));
     }
-    dragRef.current = null;
-  }, []);
+  }, [hoveredState, cardTransform.y, selectedState]);
 
-  const zoomFromControls = useCallback((factor) => {
-    setAnimateView(true);
-    setView((current) => zoomAround(current, factor, MAP_W / 2, MAP_H / 2));
-  }, []);
+  const activeHoverLoc = hoveredState ? STATE_BY_ID[hoveredState] : null;
+  const activeHoverStartups = hoveredState ? startupsByState[hoveredState] || [] : [];
+  const topHoverStartups = activeHoverStartups.slice(0, 3);
 
-  const resetView = useCallback(() => {
-    setAnimateView(true);
-    setView({ scale: 1, tx: 0, ty: 0 });
-    setFocusedState(null);
-    setHoveredState(null);
-    closePopover();
-  }, [closePopover]);
+  const selectedLoc = selectedState ? STATE_BY_ID[selectedState] : null;
+  const selectedStartups = selectedState ? startupsByState[selectedState] || [] : [];
 
-  const handleStateEnter = useCallback((stateId) => {
-    if (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches) return;
-    setHoveredState(stateId);
-  }, []);
-
-  const handleStateLeave = useCallback((stateId) => {
-    setHoveredState((current) => (current === stateId ? null : current));
-  }, []);
-
-  const handleStateClick = useCallback((stateId) => {
-    if (suppressClickRef.current) return;
-    const bbox = STATE_BBOXES[stateId];
-    closePopover();
-    if (!bbox) return;
-    setAnimateView(true);
-    setFocusedState(stateId);
-    const scale = clamp(
-      Math.min((MAP_W * 0.72) / bbox.w, (MAP_H * 0.72) / bbox.h),
-      1.25,
-      2.6
-    );
-    setView(clampView({
-      scale,
-      tx: MAP_W / 2 - bbox.cx * scale,
-      ty: MAP_H / 2 - bbox.cy * scale,
-    }));
-  }, [closePopover]);
-
-  const openMarkerPopover = useCallback((marker, event) => {
-    if (suppressClickRef.current) return;
-    const markerRect = event.currentTarget.getBoundingClientRect();
-    const containerRect = containerRef.current?.getBoundingClientRect();
-    if (!containerRect) return;
-    const docked = window.innerWidth < 640;
-    setPopover({
-      marker,
-      docked,
-      x: markerRect.left - containerRect.left + markerRect.width / 2,
-      y: markerRect.top - containerRect.top,
-      containerW: containerRect.width,
-      containerH: containerRect.height,
+  const filteredPanelStartups = useMemo(() => {
+    const q = panelSearch.trim().toLowerCase();
+    const list = selectedStartups.filter((item) => {
+      const matchCat = panelCategory === 'All' || item.category === panelCategory;
+      const matchStage = panelStage === 'All Stages' || item.stage === panelStage;
+      const matchQ =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.industry.toLowerCase().includes(q) ||
+        item.headquarters.toLowerCase().includes(q) ||
+        item.shortDescription.toLowerCase().includes(q);
+      return matchCat && matchStage && matchQ;
     });
-  }, []);
 
-  const hoveredCount = hoveredState ? countsByState[hoveredState] || 0 : 0;
-  const activeType = popover ? typeStyle(popover.marker.type) : null;
+    const sorted = [...list];
+    if (panelSort === 'name') {
+      sorted.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (panelSort === 'stage') {
+      const order = { 'Pre-Seed': 1, Seed: 2, 'Series A': 3, 'Growth / Public': 4 };
+      sorted.sort((a, b) => (order[a.stage] || 9) - (order[b.stage] || 9));
+    } else {
+      sorted.sort(
+        (a, b) =>
+          computePopularityScore(b, savedIds, viewCounts) -
+          computePopularityScore(a, savedIds, viewCounts)
+      );
+    }
+    return sorted;
+  }, [selectedStartups, panelSearch, panelCategory, panelStage, panelSort, savedIds, viewCounts]);
+
+  const activeHighlightId = selectedState || hoveredState;
+  const activeHighlightLoc = activeHighlightId ? STATE_BY_ID[activeHighlightId] : null;
+  const activeHighlightAccent =
+    (activeHighlightId && STATE_HUB_METADATA[activeHighlightId]?.accent) || '#281058';
+
+  const isUserInteracting = Boolean(hoveredState || selectedState || isDetailOpen);
+
+  const {
+    activeStartup: autoStartup,
+    activePoint: autoPoint,
+    phase: autoPhase,
+  } = useStartupDiscoverySequence({
+    startups,
+    resolvePoint: resolveStartupMapPoint,
+    paused: isUserInteracting,
+    holdCurrent: isAutoCardHeld,
+    reducedMotion: Boolean(shouldReduceMotion),
+    enabled: autoPlay,
+  });
+
+  const autoStateLoc = autoStartup?.stateId ? STATE_BY_ID[autoStartup.stateId] : null;
+
+  const updateAutoCardPosition = useCallback(() => {
+    if (!autoPoint || !containerRef.current || !svgRef.current) {
+      setAutoCardPos((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+
+    const containerRect = containerRef.current.getBoundingClientRect();
+    const svgRect = svgRef.current.getBoundingClientRect();
+    if (!containerRect.width || !svgRect.width) return;
+
+    const svgOffsetX = svgRect.left - containerRect.left;
+    const svgOffsetY = svgRect.top - containerRect.top;
+
+    const markerX = svgOffsetX + ((autoPoint.x - VIEWBOX_X) / VIEWBOX_W) * svgRect.width;
+    const markerY = svgOffsetY + ((autoPoint.y - VIEWBOX_Y) / VIEWBOX_H) * svgRect.height;
+
+    const isLargeDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+    const cardW = isLargeDesktop ? 276 : 256;
+    const cardH = 128;
+    const gap = 16;
+
+    let x = markerX + gap;
+    if (x + cardW > containerRect.width - 8) {
+      x = markerX - cardW - gap;
+    }
+    x = Math.max(8, Math.min(x, Math.max(8, containerRect.width - cardW - 8)));
+
+    let y = markerY - cardH * 0.48;
+    y = Math.max(8, Math.min(y, Math.max(8, containerRect.height - cardH - 8)));
+
+    setAutoCardPos({ x: Math.round(x), y: Math.round(y), ready: true });
+  }, [autoPoint]);
+
+  useEffect(() => {
+    if (!autoStartup || !autoPoint || isUserInteracting) {
+      setIsAutoCardHeld(false);
+      return undefined;
+    }
+    const raf = requestAnimationFrame(updateAutoCardPosition);
+    window.addEventListener('resize', updateAutoCardPosition, { passive: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateAutoCardPosition);
+    };
+  }, [autoStartup, autoPoint, isUserInteracting, updateAutoCardPosition]);
+
+  const showAutoCard = Boolean(
+    autoStartup && autoPoint && !isUserInteracting && (autoPhase === 'card' || autoPhase === 'fade')
+  );
+  const autoFading = autoPhase === 'fade';
 
   return (
-    <div
+    <motion.div
       ref={containerRef}
+      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96 }}
+      animate={shouldReduceMotion ? undefined : { opacity: 1, scale: 1 }}
+      transition={{ duration: 0.65, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
       className="relative flex h-full w-full items-center justify-center"
-      aria-busy={status === 'loading'}
     >
       <svg
         ref={svgRef}
-        viewBox={`0 0 ${MAP_W} ${MAP_H}`}
+        viewBox={`${VIEWBOX_X} ${VIEWBOX_Y} ${VIEWBOX_W} ${VIEWBOX_H}`}
         role="img"
-        aria-label="Map of India showing published STUDYLF locations"
-        className="h-auto max-h-[62svh] w-full max-w-[620px] touch-none select-none lg:max-h-[84svh] lg:max-w-none lg:w-auto"
-        style={{ cursor: dragRef.current?.moved ? 'grabbing' : 'grab' }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onPointerLeave={handlePointerUp}
+        aria-label="Interactive geographical map of India startup ecosystem"
+        className="relative h-auto max-h-[62svh] w-full max-w-full overflow-visible drop-shadow-[0_14px_28px_rgba(32,8,13,0.08)] select-none lg:h-[85svh] lg:max-h-[88svh] lg:w-auto"
       >
-        <g
-          ref={mapGroupRef}
-          style={{
-            transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`,
-            transformOrigin: '0 0',
-            transition: animateView && !shouldReduceMotion
-              ? 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)'
-              : 'none',
-          }}
-        >
-          <IndiaBaseLayer
-            countsByState={countsByState}
-            hoveredState={hoveredState}
-            focusedState={focusedState}
-            onStateEnter={handleStateEnter}
-            onStateLeave={handleStateLeave}
-            onStateClick={handleStateClick}
-          />
+        <defs>
+          <linearGradient id="india-surfaceGrad" x1="20%" y1="0%" x2="80%" y2="100%">
+            <stop offset="0%" stopColor="#EEF0FC" />
+            <stop offset="50%" stopColor="#FFFFFF" />
+            <stop offset="100%" stopColor="#EEF0FC" />
+          </linearGradient>
+        </defs>
 
-          {mappedMarkers.map((marker) => {
-            const style = typeStyle(marker.type);
-            const isHovered = hoveredMarker === marker.id;
-            const isSelected = popover?.marker.id === marker.id;
-            return (
-              <g
-                key={marker.id}
-                data-map-marker={marker.id}
-                role="button"
-                tabIndex={0}
-                aria-label={`${marker.name}, ${[marker.city, marker.state].filter(Boolean).join(', ')}`}
-                className="cursor-pointer outline-none"
-                onMouseEnter={() => setHoveredMarker(marker.id)}
-                onMouseLeave={() => setHoveredMarker(null)}
-                onFocus={() => setHoveredMarker(marker.id)}
-                onBlur={() => setHoveredMarker(null)}
-                onClick={(event) => openMarkerPopover(marker, event)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    openMarkerPopover(marker, event);
-                  }
-                }}
-              >
+        <StaticIndiaBaseLayer
+          countsByState={countsByState}
+          onStateEnter={handleStateEnter}
+          onStateLeave={handleStateLeave}
+          onStateClick={handleStateClick}
+        />
+
+        {autoStartup && autoPoint && !activeHighlightLoc && !isUserInteracting && (
+          <g pointerEvents="none">
+            {autoStateLoc && (
+              <motion.path
+                key={`auto-state-${autoStartup.id}`}
+                d={autoStateLoc.path}
+                initial={shouldReduceMotion ? false : { opacity: 0 }}
+                animate={{ opacity: autoFading ? 0 : 1 }}
+                transition={{ duration: shouldReduceMotion ? 0 : 0.45, ease: 'easeOut' }}
+                fill="#FFF5F0"
+                fillOpacity="0.85"
+                stroke="#E87048"
+                strokeWidth="1.2"
+                strokeOpacity="0.7"
+                strokeLinejoin="round"
+              />
+            )}
+
+            {!shouldReduceMotion && !autoFading && (
+              <motion.circle
+                key={`auto-pulse-${autoStartup.id}`}
+                cx={autoPoint.x}
+                cy={autoPoint.y}
+                r={6}
+                fill="none"
+                stroke="#E87048"
+                strokeWidth="1.25"
+                initial={{ scale: 0.9, opacity: 0.45 }}
+                animate={{ scale: 2.9, opacity: 0 }}
+                transition={{ duration: 2.2, repeat: Infinity, ease: 'easeOut' }}
+                style={{ transformOrigin: `${autoPoint.x}px ${autoPoint.y}px` }}
+              />
+            )}
+
+            <motion.g
+              key={`auto-pin-${autoStartup.id}`}
+              initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.65 }}
+              animate={
+                shouldReduceMotion
+                  ? { opacity: autoFading ? 0 : 1 }
+                  : { opacity: autoFading ? 0 : 1, scale: autoFading ? 0.85 : 1 }
+              }
+              transition={{ duration: shouldReduceMotion ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
+              style={{ transformOrigin: `${autoPoint.x}px ${autoPoint.y}px` }}
+            >
+              <circle
+                cx={autoPoint.x}
+                cy={autoPoint.y}
+                r="6.2"
+                fill="#FFFFFF"
+                stroke="#E87048"
+                strokeWidth="1.9"
+              />
+              <circle cx={autoPoint.x} cy={autoPoint.y} r="2.6" fill="#E87048" />
+            </motion.g>
+          </g>
+        )}
+
+        {activeHighlightLoc && (
+          <g pointerEvents="none">
+            <path
+              d={activeHighlightLoc.path}
+              transform="translate(1.5, 2)"
+              fill={activeHighlightAccent}
+              fillOpacity="0.14"
+            />
+            <path
+              d={activeHighlightLoc.path}
+              transform="translate(0, -2.5)"
+              fill={activeHighlightAccent === '#D83290' || activeHighlightAccent === '#E87048' ? '#FCECF5' : '#F3ECFB'}
+              stroke={activeHighlightAccent}
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            {!STATE_HUB_METADATA[activeHighlightLoc.id] && (
+              <g transform="translate(0, -2.5)">
                 <circle
-                  cx={marker.point.x}
-                  cy={marker.point.y}
-                  r={isHovered || isSelected ? 12 : 9}
-                  fill={style.soft}
-                  opacity={isHovered || isSelected ? 0.95 : 0.7}
-                  className="pointer-events-none transition-all duration-200"
+                  cx={activeHighlightLoc.bbox.cx}
+                  cy={activeHighlightLoc.bbox.cy}
+                  r="7.5"
+                  fill={activeHighlightAccent}
+                  fillOpacity="0.2"
                 />
                 <circle
-                  cx={marker.point.x}
-                  cy={marker.point.y}
-                  r={isHovered || isSelected ? 6.5 : 5}
+                  cx={activeHighlightLoc.bbox.cx}
+                  cy={activeHighlightLoc.bbox.cy}
+                  r="3.5"
                   fill="#FFFFFF"
-                  stroke={style.color}
-                  strokeWidth={isHovered || isSelected ? 2.4 : 1.8}
-                  className="pointer-events-none transition-all duration-200"
-                />
-                <circle
-                  cx={marker.point.x}
-                  cy={marker.point.y}
-                  r={isHovered || isSelected ? 2.6 : 2}
-                  fill={style.color}
-                  className="pointer-events-none transition-all duration-200"
+                  stroke={activeHighlightAccent}
+                  strokeWidth="1.7"
                 />
               </g>
-            );
-          })}
-        </g>
+            )}
+          </g>
+        )}
+
+        <StaticHubsAndCorridors
+          countsByState={countsByState}
+          shouldReduceMotion={shouldReduceMotion}
+          hoveredState={hoveredState}
+          onStateEnter={handleStateEnter}
+          onStateLeave={handleStateLeave}
+          onStateClick={handleStateClick}
+        />
       </svg>
 
-      {/* Count / state legend */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-full border border-[var(--border)] bg-white/95 px-3 py-1.5 font-mono text-[10.5px] font-medium tracking-[0.1em] text-[var(--text-muted)] uppercase shadow-sm sm:bottom-4 sm:left-4">
-        {status === 'loading'
-          ? 'Loading locations…'
-          : status === 'error'
-            ? 'Locations unavailable'
-            : hoveredState
-              ? `${STATE_BY_ID[hoveredState]?.name || hoveredState} · ${hoveredCount}`
-              : `${mappedMarkers.length} mapped ${mappedMarkers.length === 1 ? 'location' : 'locations'}`}
-      </div>
-
-      {/* Zoom controls */}
-      <div className="absolute top-3 right-3 z-10 flex flex-col gap-1.5 sm:top-4 sm:right-4">
-        <button
-          type="button"
-          onClick={() => zoomFromControls(1.35)}
-          aria-label="Zoom in"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-white text-[var(--text)] shadow-sm transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => zoomFromControls(1 / 1.35)}
-          aria-label="Zoom out"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-white text-[var(--text)] shadow-sm transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-        >
-          <Minus className="h-4 w-4" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={resetView}
-          aria-label="Reset map view"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-white text-[var(--text)] shadow-sm transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-        >
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      </div>
-
-      {/* Loading / error / empty overlays */}
       <AnimatePresence>
-        {status === 'loading' && (
-          <motion.div
-            key="map-loading"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-x-4 top-4 z-20 mx-auto w-fit rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-xs text-[var(--text-muted)] shadow-sm"
-          >
-            Loading published locations…
-          </motion.div>
-        )}
-        {status === 'error' && (
-          <motion.div
-            key="map-error"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-x-4 top-4 z-20 mx-auto flex w-fit items-center gap-3 rounded-lg border border-[#E7C9C9] bg-[#FFF8F8] px-3 py-2 text-xs text-[#8C3A3A] shadow-sm"
-          >
-            <span>{errorMessage}</span>
-            <button
-              type="button"
-              onClick={() => setReloadKey((key) => key + 1)}
-              className="font-semibold underline"
-            >
-              Retry
-            </button>
-          </motion.div>
-        )}
-        {status === 'ready' && mappedMarkers.length === 0 && (
-          <motion.div
-            key="map-empty"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-x-4 bottom-14 z-20 mx-auto max-w-sm rounded-xl border border-[var(--border)] bg-white/95 px-5 py-4 text-center shadow-sm sm:bottom-16"
-          >
-            <MapPin className="mx-auto h-5 w-5 text-[var(--accent-text)]" aria-hidden="true" />
-            <p className="mt-2 font-serif text-lg text-[var(--text)]">No locations published yet</p>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-              Locations added in the admin portal will appear here automatically.
-            </p>
-            {onOpenFounderJoin && (
-              <button
-                type="button"
-                onClick={onOpenFounderJoin}
-                className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline"
-              >
-                List a startup <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-              </button>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Marker preview popover */}
-      <AnimatePresence>
-        {popover && (
-          <motion.div
-            key={popover.marker.id}
-            initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
-            role="dialog"
-            aria-label={`${popover.marker.name} preview`}
-            className={
-              popover.docked
-                ? 'absolute inset-x-3 bottom-3 z-30 rounded-xl border border-[var(--border)] bg-white p-4 shadow-lg'
-                : 'absolute z-30 w-[288px] rounded-xl border border-[var(--border)] bg-white p-4 shadow-lg'
+        {showAutoCard && autoCardPos.ready && (
+          <motion.button
+            key={`auto-card-desktop-${autoStartup.id}`}
+            type="button"
+            onClick={() => {
+              setIsAutoCardHeld(false);
+              onViewDetails?.(autoStartup);
+            }}
+            onMouseEnter={() => setIsAutoCardHeld(true)}
+            onMouseLeave={() => setIsAutoCardHeld(false)}
+            onFocus={() => setIsAutoCardHeld(true)}
+            onBlur={() => setIsAutoCardHeld(false)}
+            initial={
+              shouldReduceMotion
+                ? { opacity: 1 }
+                : { opacity: 0, y: 6, scale: 0.96, filter: 'blur(4px)' }
             }
-            style={
-              popover.docked
-                ? undefined
-                : {
-                    left: clamp(
-                      popover.x + 16,
-                      12,
-                      Math.max(12, popover.containerW - 300)
-                    ),
-                    top: clamp(
-                      popover.y - 36,
-                      12,
-                      Math.max(12, popover.containerH - 230)
-                    ),
-                  }
+            animate={
+              shouldReduceMotion
+                ? { opacity: autoFading ? 0 : 1 }
+                : autoFading
+                  ? { opacity: 0, y: -4, scale: 0.98, filter: 'blur(3px)' }
+                  : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
             }
+            exit={
+              shouldReduceMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: -4, scale: 0.98, filter: 'blur(3px)' }
+            }
+            transition={{
+              duration: shouldReduceMotion ? 0 : 0.42,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            style={{
+              left: `${autoCardPos.x}px`,
+              top: `${autoCardPos.y}px`,
+            }}
+            aria-label={`Inspect ${autoStartup.name} in ${autoStartup.headquarters}, ${autoStartup.stateName}`}
+            className="group absolute z-30 hidden w-[256px] cursor-pointer rounded-xl border border-[#EAEAEA] bg-white/95 p-3.5 text-left shadow-[0_14px_34px_-14px_rgba(22,20,15,0.2)] backdrop-blur-md transition-colors hover:border-[#E87048]/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E87048] sm:block lg:w-[276px] lg:p-4"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <StartupLogo
-                  startup={{ name: popover.marker.name, logo: '' }}
-                  size="sm"
-                />
-                <div className="min-w-0">
-                  <span
-                    className="font-mono text-[10px] font-semibold tracking-[0.14em] uppercase"
-                    style={{ color: activeType?.color }}
-                  >
-                    {activeType?.label}
-                  </span>
-                  <h3 className="truncate font-serif text-lg leading-tight text-[var(--text)]">
-                    {popover.marker.name}
-                  </h3>
+            <div className="flex items-start gap-2.5">
+              <StartupLogo startup={autoStartup} size="sm" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="truncate font-sans text-[13.5px] font-bold text-[#16140F] transition-colors group-hover:text-[#E87048]">
+                    {autoStartup.name}
+                  </p>
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E87048]" aria-hidden="true" />
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#737373]">
+                  <span className="text-[#281058]">{autoStartup.industry}</span>
+                  {autoStartup.stage && autoStartup.stage !== 'Not Disclosed' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="rounded border border-[#EAEAEA] bg-[#FAFAF8] px-1.5 py-0.25 text-[10px] font-semibold text-[#16140F]">
+                        {autoStartup.stage}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={closePopover}
-                aria-label="Close location preview"
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--border)] text-[var(--text-muted)] transition-colors hover:text-[var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
             </div>
-
-            <div className="mt-2 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-              <MapPin className="h-3.5 w-3.5 shrink-0" style={{ color: activeType?.color }} aria-hidden="true" />
+            <div className="mt-2 flex items-center gap-1 text-[11px] font-medium text-[#737373]">
+              <MapPin className="h-3 w-3 shrink-0 text-[#E87048]" />
               <span className="truncate">
-                {[popover.marker.city, popover.marker.state].filter(Boolean).join(', ') || 'Location on map'}
+                {autoStartup.headquarters}, {autoStartup.stateName}
               </span>
             </div>
-
-            {popover.marker.category && (
-              <span
-                className="mt-3 inline-flex rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.08em] uppercase"
-                style={{ backgroundColor: activeType?.soft, color: activeType?.color }}
-              >
-                {popover.marker.category}
-              </span>
-            )}
-
-            {popover.marker.description && (
-              <p className="mt-2 line-clamp-3 text-[13px] leading-relaxed text-[var(--text-muted)]">
-                {popover.marker.description}
+            {autoStartup.shortDescription && (
+              <p className="mt-1.5 line-clamp-1 text-[11.5px] leading-snug text-[#737373]">
+                {autoStartup.shortDescription}
               </p>
             )}
-
-            {popover.marker.link && (
-              <a
-                href={popover.marker.link}
-                target={popover.marker.link.startsWith('/') ? undefined : '_blank'}
-                rel={popover.marker.link.startsWith('/') ? undefined : 'noopener noreferrer'}
-                className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-text)] hover:underline"
-              >
-                View details
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            )}
-          </motion.div>
+          </motion.button>
         )}
       </AnimatePresence>
-    </div>
+
+      <div className="mt-3 min-h-[96px] w-full max-w-[320px] px-1 sm:hidden">
+        <AnimatePresence mode="wait">
+          {showAutoCard && (
+            <motion.button
+              key={`auto-card-mobile-${autoStartup.id}`}
+              type="button"
+              onClick={() => onViewDetails?.(autoStartup)}
+              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
+              animate={
+                shouldReduceMotion
+                  ? { opacity: autoFading ? 0 : 1 }
+                  : { opacity: autoFading ? 0 : 1, y: autoFading ? -4 : 0 }
+              }
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+              aria-label={`Inspect ${autoStartup.name} in ${autoStartup.headquarters}, ${autoStartup.stateName}`}
+              className="w-full rounded-xl border border-[#EAEAEA] bg-white p-3.5 text-left shadow-[0_12px_28px_-14px_rgba(22,20,15,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E87048]"
+            >
+              <div className="flex items-start gap-2.5">
+                <StartupLogo startup={autoStartup} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate font-sans text-[13.5px] font-bold text-[#16140F]">
+                      {autoStartup.name}
+                    </p>
+                    {autoStartup.stage && autoStartup.stage !== 'Not Disclosed' && (
+                      <span className="shrink-0 rounded border border-[#EAEAEA] bg-[#FAFAF8] px-1.5 py-0.5 text-[10px] font-semibold text-[#16140F]">
+                        {autoStartup.stage}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] font-medium text-[#737373]">
+                    <span className="text-[#281058]">{autoStartup.industry}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>
+                      {autoStartup.headquarters}, {autoStartup.stateName}
+                    </span>
+                  </p>
+                </div>
+              </div>
+              {autoStartup.shortDescription && (
+                <p className="mt-1.5 line-clamp-1 text-[11.5px] text-[#4E5258]">
+                  {autoStartup.shortDescription}
+                </p>
+              )}
+            </motion.button>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {hoveredState && activeHoverLoc && cardTransform.visible && !selectedState && (
+        <div
+          ref={floatingCardRef}
+          onMouseEnter={() => {
+            isPointerOverCard.current = true;
+            cancelCloseTimer();
+          }}
+          onMouseLeave={() => {
+            isPointerOverCard.current = false;
+            scheduleCloseIfOutside();
+          }}
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            transform: `translate3d(${cardTransform.x}px, ${cardTransform.y}px, 0)`,
+            zIndex: 45,
+            willChange: 'transform',
+          }}
+          className="hidden transition-transform duration-150 ease-out sm:block"
+        >
+          {topHoverStartups.length > 0 ? (
+            <div className="w-[336px] rounded-[12px] border border-[#DCDCD4] bg-white p-4 shadow-[0_18px_40px_-12px_rgba(22,20,15,0.2)]">
+              <div className="flex items-start justify-between gap-2 border-b border-[#DCDCD4] pb-2.5">
+                <div>
+                  <span className="text-[10.5px] font-semibold tracking-[0.12em] text-[#3B49DF] uppercase">
+                    Headquarters State
+                  </span>
+                  <h3 className="font-serif text-[21px] leading-tight text-[#0E1012]">
+                    {activeHoverLoc.name}
+                  </h3>
+                </div>
+                <span className="rounded-full bg-[#F4F4F0] px-2.5 py-0.5 text-[11px] font-semibold text-[#0E1012] tabular-nums">
+                  {activeHoverStartups.length}{' '}
+                  {activeHoverStartups.length === 1 ? 'Startup' : 'Startups'}
+                </span>
+              </div>
+
+              <div className="mt-3 space-y-2.5">
+                {topHoverStartups.map((st) => (
+                  <div
+                    key={st.id}
+                    className="rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] p-2.5 transition-colors hover:border-[#0E1012]/25"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <StartupLogo startup={st} size="sm" />
+                        <div className="min-w-0">
+                          <p className="truncate text-[13.5px] font-bold text-[#0E1012]">
+                            {st.name}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#4E5258]">
+                            <span>{st.industry}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{st.headquarters}</span>
+                            {st.stage && (
+                              <span className="rounded border border-[#DCDCD4] bg-white px-1.5 py-0.25 text-[10px] font-semibold text-[#0E1012]">
+                                {st.stage}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      {st.website && (
+                        <a
+                          href={st.website}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={`Visit ${st.name} official website`}
+                          className="shrink-0 rounded p-1 text-[#4E5258] transition-colors hover:text-[#2F3CC8]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
+                    <p className="mt-1.5 line-clamp-1 text-[11.5px] text-[#4E5258]">
+                      {st.shortDescription}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleStateClick(hoveredState)}
+                className="studylf-btn-primary mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-semibold"
+              >
+                <span>View All Startups</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="w-[248px] rounded-[12px] border border-[#DCDCD4] bg-white p-3.5 shadow-[0_14px_34px_-12px_rgba(22,20,15,0.18)]">
+              <div className="flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-[#4E5258]" />
+                <h3 className="font-serif text-[18px] leading-tight text-[#0E1012]">
+                  {activeHoverLoc.name}
+                </h3>
+              </div>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-[#4E5258]">
+                No startup listings available yet.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      <AnimatePresence>
+        {selectedLoc && (
+          <div
+            className="fixed inset-0 z-50"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selectedLoc.name} startups`}
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setSelectedState(null)}
+              className="fixed inset-0 bg-[#0E1012]/40 backdrop-blur-[2px]"
+            />
+
+            <motion.aside
+              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 40, y: 20 }}
+              animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, x: 0, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 40, y: 20 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed inset-x-0 bottom-0 z-50 flex max-h-[86dvh] flex-col overflow-hidden rounded-t-2xl border border-[#DCDCD4] bg-[#F4F4F0] shadow-2xl lg:top-0 lg:right-0 lg:bottom-0 lg:left-auto lg:max-h-none lg:w-full lg:max-w-[560px] lg:rounded-t-none lg:rounded-l-2xl"
+            >
+              <div className="flex justify-center pt-2.5 lg:hidden" aria-hidden="true">
+                <span className="h-1 w-10 rounded-full bg-[#DCDCD4]" />
+              </div>
+
+              <div className="flex items-start justify-between gap-4 border-b border-[#DCDCD4] bg-white px-5 py-4 sm:px-6 sm:py-5">
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedState(null)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2F3CC8] hover:text-[#3B49DF] hover:underline"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Return to Complete India Map</span>
+                  </button>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                    <h3 className="font-serif text-[28px] leading-tight text-[#0E1012]">
+                      {selectedLoc.name}
+                    </h3>
+                    <span className="rounded-full border border-[#DCDCD4] bg-[#F4F4F0] px-2.5 py-0.5 text-xs font-semibold text-[#0E1012] tabular-nums">
+                      {selectedStartups.length}{' '}
+                      {selectedStartups.length === 1 ? 'Startup' : 'Startups'}
+                    </span>
+                  </div>
+                  {STATE_HUB_METADATA[selectedLoc.id]?.overview && (
+                    <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#4E5258]">
+                      {STATE_HUB_METADATA[selectedLoc.id].overview}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedState(null)}
+                  aria-label="Close state panel"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] text-[#4E5258] transition-colors hover:border-[#0E1012] hover:text-[#0E1012]"
+                >
+                  <X className="h-4.5 w-4.5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+                {selectedStartups.length === 0 ? (
+                  <div className="rounded-xl border border-[#DCDCD4] bg-white p-8 text-center">
+                    <MapPin className="mx-auto h-7 w-7 text-[#4E5258]" />
+                    <h4 className="mt-3 font-serif text-2xl text-[#0E1012]">
+                      No Startup Listings Available Yet
+                    </h4>
+                    <p className="mt-2 text-sm leading-relaxed text-[#4E5258]">
+                      No startup listings are currently available for{' '}
+                      <strong>{selectedLoc.name}</strong>.
+                    </p>
+                    <div className="mt-6 flex flex-col justify-center gap-2.5 sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedState(null);
+                          onOpenFounderJoin?.();
+                        }}
+                        className="studylf-btn-primary rounded-lg px-4.5 py-2.5 text-sm font-semibold"
+                      >
+                        Register a Startup
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedState(null)}
+                        className="rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-4.5 py-2.5 text-sm font-semibold text-[#0E1012] hover:border-[#0E1012]"
+                      >
+                        Return to India Map
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-3 rounded-xl border border-[#DCDCD4] bg-white p-4">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#4E5258]" />
+                        <input
+                          type="text"
+                          value={panelSearch}
+                          onChange={(e) => setPanelSearch(e.target.value)}
+                          placeholder={`Search startups in ${selectedLoc.name}...`}
+                          aria-label={`Search startups in ${selectedLoc.name}`}
+                          className="w-full rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] py-2 pr-8 pl-9 text-sm text-[#0E1012] placeholder:text-[#4E5258] focus:border-[#0E1012] focus:bg-white focus:outline-none"
+                        />
+                        {panelSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setPanelSearch('')}
+                            aria-label="Clear search"
+                            className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#4E5258] hover:text-[#0E1012]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <select
+                          value={panelStage}
+                          onChange={(e) => setPanelStage(e.target.value)}
+                          aria-label="Filter by funding stage"
+                          className="rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-2 text-[13px] font-medium text-[#0E1012] focus:border-[#0E1012] focus:outline-none"
+                        >
+                          {FUNDING_STAGES.map((stage) => (
+                            <option key={stage} value={stage}>
+                              {stage}
+                            </option>
+                          ))}
+                        </select>
+
+                        <div className="relative">
+                          <SlidersHorizontal className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#4E5258]" />
+                          <select
+                            value={panelSort}
+                            onChange={(e) => setPanelSort(e.target.value)}
+                            aria-label="Sort startups"
+                            className="w-full appearance-none rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] py-2 pr-8 pl-9 text-[13px] font-medium text-[#0E1012] focus:border-[#2F3CC8] focus:outline-none"
+                          >
+                            <option value="popular">Sort: Popularity</option>
+                            <option value="stage">Sort: Stage</option>
+                            <option value="name">Sort: Name A–Z</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 border-t border-[#DCDCD4] pt-3">
+                        <button
+                          type="button"
+                          onClick={() => setPanelCategory('All')}
+                          className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors ${panelCategory === 'All'
+                            ? 'bg-[#2F3CC8] text-white'
+                            : 'border border-[#DCDCD4] bg-[#F4F4F0] text-[#0E1012] hover:border-[#2F3CC8]/30'
+                            }`}
+                        >
+                          All
+                        </button>
+                        {STARTUP_CATEGORIES.map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setPanelCategory(cat)}
+                            className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors ${panelCategory === cat
+                              ? 'studylf-gradient-bg text-white'
+                              : 'border border-[#DCDCD4] bg-[#F4F4F0] text-[#0E1012]/80 hover:border-[#2F3CC8]/30'
+                              }`}
+                          >
+                            {cat}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between text-xs text-[#4E5258]">
+                      <span>
+                        Showing{' '}
+                        <strong className="text-[#0E1012]">{filteredPanelStartups.length}</strong> of{' '}
+                        {selectedStartups.length} startups
+                      </span>
+                      <span>Headquartered in {selectedLoc.name}</span>
+                    </div>
+
+                    {filteredPanelStartups.length === 0 ? (
+                      <div className="mt-4 rounded-xl border border-[#DCDCD4] bg-white p-6 text-center text-sm text-[#4E5258]">
+                        No startups match those filters in {selectedLoc.name}.
+                      </div>
+                    ) : (
+                      <div className="mt-4 space-y-3.5">
+                        {filteredPanelStartups.map((startup) => (
+                          <StartupCard
+                            key={startup.id}
+                            startup={startup}
+                            isSaved={savedIds.includes(startup.id)}
+                            onToggleSave={onToggleSave}
+                            onViewDetails={onViewDetails}
+                            compact
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }
