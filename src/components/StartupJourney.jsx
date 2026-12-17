@@ -329,7 +329,7 @@ export function StartupJourney({ onNavigateSection }) {
 
         {/* Large Stage Content Card */}
         <div className="mt-6 sm:mt-8">
-          <div className="sj-card-shell overflow-hidden rounded-3xl p-5 sm:p-8 lg:p-10">
+          <div className="sj-card-shell overflow-hidden rounded-xl p-5 sm:p-8 lg:p-10">
             <AnimatePresence mode="wait" custom={direction}>
               <motion.div
                 key={activeStage.id}

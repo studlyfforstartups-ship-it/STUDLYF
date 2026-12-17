@@ -120,6 +120,19 @@ export default function App() {
   const isTemplatesRoute = location.pathname === '/templates';
   const isAboutRoute = location.pathname === '/about';
   const isAdminRoute = location.pathname.startsWith('/adminportal');
+  // Focused contexts: authentication (login/Google/OTP), onboarding (role
+  // selection + profile setup) and the admin portal render without the
+  // marketing chrome and without the large interactive drawing footer.
+  const isAuthRoute =
+    location.pathname.startsWith('/auth') || location.pathname.startsWith('/onboarding');
+  // Authenticated workspace-level contexts: the footer renders BELOW the
+  // dashboard content, never over navigation, tables or modals.
+  const isWorkspaceRoute =
+    location.pathname.startsWith('/workspace') ||
+    location.pathname.startsWith('/dashboard') ||
+    location.pathname === '/profile';
+  const showPublicChrome = !isAdminRoute && !isAuthRoute && !isWorkspaceRoute;
+  const showFooter = !isAdminRoute && !isAuthRoute;
 
   const [startups, setStartups] = useState([]);
 
@@ -525,6 +538,16 @@ export default function App() {
     navigate('/auth', { replace: true });
   };
 
+  // Central footer element: rendered only where `showFooter` is true, and
+  // mirrored below authenticated dashboard content when a workspace is open.
+  const footerEl = (
+    <Footer
+      onOpenInfo={(type) => setLegalModalType(type)}
+      onNavigateSection={handleNavigateSection}
+      onActiveChange={setFooterActive}
+    />
+  );
+
   // Render dedicated SaaS Workspace when open
   if (workspaceOpen && userSession?.role === 'investor') {
     return (
@@ -542,6 +565,7 @@ export default function App() {
           onOpenProfile={openProfile}
           onViewStartup={handleViewDetails}
         />
+        {footerEl}
       </Suspense>
     );
   }
@@ -563,6 +587,7 @@ export default function App() {
           onOpenProfile={openProfile}
           onStartupUpdated={refreshPublicData}
         />
+        {footerEl}
       </Suspense>
     );
   }
@@ -582,6 +607,7 @@ export default function App() {
           onSignOut={handleSignOut}
           onOpenProfile={openProfile}
         />
+        {footerEl}
       </Suspense>
     );
   }
@@ -599,6 +625,7 @@ export default function App() {
           userSession={userSession}
           onClose={() => setWorkspaceOpen(false)}
         />
+        {footerEl}
       </Suspense>
     );
   }
@@ -650,7 +677,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
-      {!isHomeRoute && !isAdminRoute && (
+      {!isHomeRoute && showPublicChrome && (
         <RolePortalHeader
           hidden={footerActive}
           userSession={userSession}
@@ -658,7 +685,7 @@ export default function App() {
           onOpenWorkspace={() => setWorkspaceOpen(true)}
         />
       )}
-      {!isHomeRoute && !isAdminRoute && navbarEl}
+      {!isHomeRoute && showPublicChrome && navbarEl}
 
       <main>
         <ErrorBoundary>
@@ -1075,13 +1102,7 @@ export default function App() {
         </ErrorBoundary>
       </main>
 
-      {!isAdminRoute && (
-        <Footer
-          onOpenInfo={(type) => setLegalModalType(type)}
-          onNavigateSection={handleNavigateSection}
-          onActiveChange={setFooterActive}
-        />
-      )}
+      {showFooter && !workspaceOpen && footerEl}
 
       {/* Modals */}
       <StartupDetailModal

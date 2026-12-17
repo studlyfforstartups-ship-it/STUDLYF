@@ -237,7 +237,7 @@ export function EcosystemAudienceSection({
 
         {/* D. Dynamic Content Panel */}
         <div className="mt-8 sm:mt-10">
-          <div className="eas-panel-shell overflow-hidden rounded-3xl p-5 sm:p-8 lg:p-10">
+          <div className="eas-panel-shell overflow-hidden rounded-xl p-5 sm:p-8 lg:p-10">
             <AnimatePresence mode="wait" custom={direction}>
               <motion.div
                 key={activeTab}

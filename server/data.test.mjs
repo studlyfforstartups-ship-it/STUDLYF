@@ -6,17 +6,12 @@
  * Exercises MongoDB (in-memory MongoDB-compatible driver mode); no SQLite.
  * Production/development data is never touched.
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-data-test-'));
 process.env.NODE_ENV = 'test';
 process.env.MONGODB_TEST_MODE = '1';
 process.env.MONGODB_DB_NAME = 'studylf-data-test';
-process.env.STUDLY_UPLOAD_DIR = path.join(tmpDir, 'uploads');
 process.env.JWT_SECRET = 'test-only-secret-for-data-suite-1234567890';
 
 const { insertOne, count: countDocs, now } = await import('./store.js');
@@ -231,7 +226,6 @@ try {
   console.log(results.join('\n'));
   const failed = results.filter((r) => r.startsWith('FAIL'));
   await new Promise((resolve) => server.close(resolve));
-  fs.rmSync(tmpDir, { recursive: true, force: true });
   if (failed.length) process.exitCode = 1;
   else console.log(`\nAll ${results.length} Phase 2 data-integrity tests passed.`);
 }

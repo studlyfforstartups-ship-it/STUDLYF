@@ -40,6 +40,7 @@ import {
   objectExists,
   deleteObject,
 } from './storage.js';
+import { getFileInfo } from './services/gridfs.js';
 import {
   requireAuth,
   optionalAuth,
@@ -1290,6 +1291,98 @@ app.get('/api/public/logos/:id', async (req, res) => {
 });
 
 // ------------------------------------------------------------------
+// FOUNDER STORIES (admin-managed reels) + PUBLIC STORY MEDIA
+// ------------------------------------------------------------------
+
+// Only these uploaded-document categories are publicly streamable. Pitch
+// decks, financials and every other private category remain 404 here.
+const STORY_MEDIA_CATEGORIES = new Set(['story_video', 'story_thumbnail', 'story_profile']);
+
+function storyMediaUrl(docId) {
+  return docId ? `/api/public/story-media/${docId}` : null;
+}
+
+function publicStoryRow(row) {
+  return {
+    id: row.id,
+    founderName: row.founder_name || '',
+    founderHandle: row.founder_handle || '',
+    startupName: row.startup_name || '',
+    title: row.title,
+    description: row.description || '',
+    category: row.category || '',
+    tags: safeParseJson(row.tags_json, []),
+    videoUrl: storyMediaUrl(row.video_doc_id),
+    thumbnailUrl: storyMediaUrl(row.thumbnail_doc_id),
+    profileImageUrl: storyMediaUrl(row.profile_image_doc_id),
+    featured: Boolean(row.featured),
+    displayOrder: row.display_order ?? 0,
+    publishedAt: row.published_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+app.get('/api/founder-stories', async (_req, res) => {
+  // Only PUBLISHED stories are public. Drafts/archived never leave the server.
+  const rows = await find('founder_stories', { published: 1 }, {
+    sort: { featured: -1, display_order: 1, updated_at: -1 },
+    limit: 50,
+  });
+  res.json({ items: rows.map(publicStoryRow), total: rows.length });
+});
+
+app.get('/api/public/story-media/:id', async (req, res) => {
+  const doc = await findOne('uploaded_documents', { id: req.params.id });
+  if (!doc || !STORY_MEDIA_CATEGORIES.has(doc.category)) {
+    return res.status(404).end();
+  }
+
+  let length = Number(doc.size_bytes) || 0;
+  try {
+    const info = await getFileInfo(doc.gridfs_file_id);
+    if (info?.length) length = info.length;
+  } catch {
+    // Fall back to the stored metadata size.
+  }
+
+  res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  if (doc.mime_type === 'image/svg+xml') {
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  }
+
+  const rangeHeader = String(req.headers.range || '');
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+  if (match && length > 0) {
+    const start = match[1] === '' ? 0 : Math.min(Number(match[1]) || 0, length - 1);
+    const requestedEnd = match[2] === '' ? length - 1 : Number(match[2]);
+    const end = Math.max(start, Math.min(Number.isFinite(requestedEnd) ? requestedEnd : length - 1, length - 1));
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${length}`);
+    res.setHeader('Content-Length', String(end - start + 1));
+    try {
+      await sendStorageStream(res, await getObjectStream(doc.gridfs_file_id, { start, end }));
+    } catch (err) {
+      console.error('[STORY_MEDIA_RANGE_ERROR]', { message: err?.message });
+      if (!res.headersSent) res.status(502).end();
+      else res.end();
+    }
+    return;
+  }
+
+  if (length > 0) res.setHeader('Content-Length', String(length));
+  try {
+    if (!(await objectExists(doc.gridfs_file_id))) return res.status(404).end();
+    await sendStorageStream(res, await getObjectStream(doc.gridfs_file_id));
+  } catch (err) {
+    console.error('[STORY_MEDIA_ERROR]', { message: err?.message });
+    if (!res.headersSent) res.status(404).end();
+    else res.end();
+  }
+});
+
+// ------------------------------------------------------------------
 // SECURE DOCUMENT UPLOAD & RBAC DOWNLOAD
 // ------------------------------------------------------------------
 
@@ -1311,6 +1404,9 @@ const ALLOWED_DOCUMENT_CATEGORIES = new Set([
   'supporting_document',
   'offer_attachment',
   'assignment_attachment',
+  'story_video',
+  'story_thumbnail',
+  'story_profile',
 ]);
 
 /**
@@ -1492,6 +1588,10 @@ app.delete('/api/documents/:id', requireAuth, async (req, res) => {
   for (const field of referenceFields) {
     await updateMany('startup_profiles', { [field]: doc.id }, { $set: { [field]: null } });
   }
+  // Founder-story media references are cleared so public URLs never dangle.
+  await updateMany('founder_stories', { video_doc_id: doc.id }, { $set: { video_doc_id: null } });
+  await updateMany('founder_stories', { thumbnail_doc_id: doc.id }, { $set: { thumbnail_doc_id: null } });
+  await updateMany('founder_stories', { profile_image_doc_id: doc.id }, { $set: { profile_image_doc_id: null } });
   await updateMany('uploaded_documents', { id: doc.id }, { $set: { deleted_at: now() } });
   await deleteOne('uploaded_documents', { id: doc.id });
   await recordAudit({

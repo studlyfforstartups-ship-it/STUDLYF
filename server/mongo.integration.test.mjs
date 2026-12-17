@@ -6,9 +6,6 @@
  * data layer actually persists and serves real records.
  */
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import http from 'node:http';
 import { test, before, after } from 'node:test';
 import bcrypt from 'bcryptjs';
@@ -17,8 +14,6 @@ process.env.NODE_ENV = 'test';
 process.env.MONGODB_TEST_MODE = '1';
 process.env.MONGODB_DB_NAME = 'studylf-mongo-integration-test';
 process.env.JWT_SECRET = 'test-only-secret-not-used-in-production-1234567890';
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-mongo-integration-'));
-process.env.STUDLY_UPLOAD_DIR = path.join(tmpDir, 'uploads');
 
 const { findOne, find, insertOne, count } = await import('./store.js');
 const { fileExists, getFileInfo } = await import('./services/gridfs.js');
@@ -38,7 +33,6 @@ before(async () => {
 after(async () => {
   await new Promise((resolve) => server.close(resolve));
   await closeMongo();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 async function request(method, url, { token, body, formData } = {}) {

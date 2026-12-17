@@ -6,11 +6,18 @@ const NAV_LINKS = [
   { id: 'founders', label: 'For Founders', href: '/founders' },
   { id: 'mentors', label: 'For Mentors', href: '/mentors' },
   { id: 'opportunities', label: 'Opportunities', href: '/opportunities' },
-  { id: 'templates', label: 'Templates', href: '/templates' },
   { id: 'about', label: 'About Us', href: '/about' },
 ];
 
-export function Navbar({ visible = true, activeSection, onNavigateSection, onNavigateRoute }) {
+export function Navbar({
+  visible = true,
+  activeSection,
+  onNavigateSection,
+  onNavigateRoute,
+  userSession,
+  onOpenAuth,
+  onOpenWorkspace,
+}) {
   const shouldReduceMotion = useReducedMotion();
   const [hoveredId, setHoveredId] = useState(null);
 
@@ -42,7 +49,7 @@ export function Navbar({ visible = true, activeSection, onNavigateSection, onNav
               boxShadow: '0 10px 30px rgba(14, 16, 18, 0.10)',
               fontFamily: 'var(--font-body)',
             }}
-            className="pointer-events-auto flex h-[48px] w-[calc(100%-24px)] items-center justify-center px-3 md:w-fit md:px-5"
+            className="pointer-events-auto flex h-[48px] w-[calc(100%-24px)] items-center justify-between gap-3 px-3 md:w-fit md:px-5"
           >
             {/* Single-Row Minimal Navigation Links */}
             <nav
@@ -80,6 +87,25 @@ export function Navbar({ visible = true, activeSection, onNavigateSection, onNav
                 );
               })}
             </nav>
+
+            {/* Compact Login / Dashboard action (visible from sm upwards) */}
+            {userSession ? (
+              <button
+                type="button"
+                onClick={() => onOpenWorkspace?.()}
+                className="hidden shrink-0 rounded-[10px] bg-[var(--accent)] px-3 py-1.5 font-sans text-[12px] font-semibold tracking-[0.04em] text-white transition-colors hover:bg-[var(--accent-deep)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:inline-flex"
+              >
+                Dashboard
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenAuth?.('login')}
+                className="hidden shrink-0 rounded-[10px] bg-[var(--accent)] px-3 py-1.5 font-sans text-[12px] font-semibold tracking-[0.04em] text-white transition-colors hover:bg-[var(--accent-deep)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:inline-flex"
+              >
+                Login
+              </button>
+            )}
           </motion.header>
         </div>
       )}

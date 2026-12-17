@@ -8,10 +8,10 @@ const HEADLINE_WORDS = ['Building', 'a', 'Startup', 'is'];
 const EASE_OUT_EXPO = [0.22, 1, 0.36, 1];
 
 /**
- * Architectural Split-Screen Hero (Althor + Mind Wave + Aurelia synthesis):
- * - Stone alabaster canvas (#F4F4F0) with subtle dashed architectural framing
- * - Left (~55%): Interactive India Map centerpiece with single cobalt accent (#3B49DF)
- * - Right (~45%): Instrument Serif display headline + Inter Tight body + mono eyebrow
+ * Architectural Split-Screen Hero:
+ * - Clean white canvas with subtle dashed architectural framing
+ * - Left (~54%): Interactive India Map centerpiece with single cobalt accent (#3B49DF)
+ * - Right (~46%): bold Inter Tight display headline + concise supporting copy
  */
 export const Hero = React.forwardRef(function Hero(
   {
@@ -157,7 +157,7 @@ export const Hero = React.forwardRef(function Hero(
                   delay: shouldReduceMotion ? 0 : 0.54,
                   ease: EASE_OUT_EXPO,
                 }}
-                className="inline-block italic text-[var(--accent)]"
+                className="inline-block text-[var(--accent)]"
               >
                 hard.
               </motion.span>
@@ -178,7 +178,7 @@ export const Hero = React.forwardRef(function Hero(
               initial={shouldReduceMotion ? false : { opacity: 0, x: 14 }}
               animate={shouldReduceMotion ? undefined : { opacity: 1, x: 0 }}
               transition={{ duration: 0.45, delay: 0.86, ease: EASE_OUT_EXPO }}
-              className="font-serif text-[clamp(1.5rem,2.1vw,2rem)] leading-[1.25] text-[var(--text)]"
+              className="font-sans text-[clamp(1.375rem,1.9vw,1.75rem)] leading-[1.25] font-semibold tracking-[-0.02em] text-[var(--text)]"
             >
               Finding the right opportunities shouldn&apos;t be.
             </motion.p>
@@ -188,10 +188,10 @@ export const Hero = React.forwardRef(function Hero(
             initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
             animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0 }}
             transition={{ duration: 0.45, delay: 1.06, ease: EASE_OUT_EXPO }}
-            className="mt-4 max-w-lg font-sans text-[16px] leading-[1.68] text-[var(--text-muted)] sm:text-[17px]"
+            className="mt-4 max-w-lg font-sans text-[16px] leading-[1.6] text-[var(--text-muted)] sm:text-[17px]"
           >
-            STUDLYF connects Indian founders, angel and institutional investors, and official grant
-            programmes through evidence-backed profiles and permission-controlled fundraising workflows.
+            One network for founders, investors and mentors — with verified profiles, grant
+            programmes and permission-controlled fundraising workflows.
           </motion.p>
         </div>
       </div>

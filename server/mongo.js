@@ -23,6 +23,7 @@ export const MONGO_COLLECTIONS = Object.freeze([
   'uploaded_documents', 'data_sources', 'activity_history', 'audit_logs',
   'email_logs', 'institution_profiles', 'field_provenance', 'consent_records',
   'auth_revocations', 'schema_meta', 'opportunities', 'blog_posts',
+  'founder_stories',
   'admin_permissions', 'content_items', 'map_markers', 'email_otps',
   'studlyf_files.files', 'studlyf_files.chunks',
 ]);
@@ -73,14 +74,17 @@ const INDEXES = [
   ['meetings', { investor_user_id: 1 }, {}],
   ['meetings', { scheduled_at: 1 }, {}],
   ['notifications', { user_id: 1, is_read: 1 }, {}],
-  ['uploaded_documents', { owner_user_id: 1 }, {}],
+  ['uploaded_documents', { owner_user_id: 1, category: 1 }, {}],
   ['uploaded_documents', { category: 1 }, {}],
+  ['uploaded_documents', { gridfs_file_id: 1 }, {}],
   ['audit_logs', { created_at: -1 }, {}],
   ['audit_logs', { actor_user_id: 1 }, {}],
   ['audit_logs', { action: 1 }, {}],
   ['admin_permissions', { user_id: 1, permission: 1 }, { unique: true }],
   ['blog_posts', { slug: 1 }, { unique: true }],
   ['blog_posts', { status: 1, published_at: -1 }, {}],
+  ['founder_stories', { published: 1, display_order: 1 }, {}],
+  ['founder_stories', { featured: 1 }, {}],
   ['content_items', { status: 1, kind: 1 }, {}],
   ['map_markers', { status: 1 }, {}],
   ['tags', { startup_id: 1 }, {}],
@@ -164,8 +168,11 @@ export async function ensureMongoIndexes() {
   }
   // Every application document carries its own stable string `id` (migrated
   // from the former SQLite primary keys). Index it consistently so all
-  // lookups by id stay fast regardless of collection.
+  // lookups by id stay fast regardless of collection. GridFS's own bucket
+  // collections are excluded: their documents use Mongo `_id`/`files_id`,
+  // and GridFS manages its own indexes (declared in INDEXES above).
   for (const name of MONGO_COLLECTIONS) {
+    if (name.endsWith('.files') || name.endsWith('.chunks')) continue;
     await database.collection(name).createIndex({ id: 1 }, { background: true });
   }
 }

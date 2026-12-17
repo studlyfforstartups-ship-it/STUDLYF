@@ -46,7 +46,7 @@ export const STATE_HUB_METADATA = {
     lon: 77.5946,
     labelOffset: { dx: -26, dy: 2, anchor: 'end' },
     overview:
-      'Indiaâ€™s largest FinTech, SaaS, e-commerce, and deep-engineering hub anchored in Bengaluru.',
+      'India’s largest FinTech, SaaS, e-commerce, and deep-engineering hub anchored in Bengaluru.',
   },
   tg: {
     id: 'tg',
@@ -146,7 +146,7 @@ export const STATE_HUB_METADATA = {
     lon: 88.3639,
     labelOffset: { dx: 11, dy: 6, anchor: 'start' },
     overview:
-      'Eastern Indiaâ€™s flagship consumer brand and conversational AI hub in Kolkata.',
+      'Eastern India’s flagship consumer brand and conversational AI hub in Kolkata.',
   },
 };
 

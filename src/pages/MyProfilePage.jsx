@@ -51,7 +51,6 @@ function MyProfile() {
         setForm({
           fullName: res.user?.full_name || '',
           phone: res.user?.phone || '',
-          profileImage: res.user?.avatar_url || '',
           bio: res.profile?.bio || res.profile?.description || '',
           city: res.profile?.city || '',
           state: res.profile?.state || '',
@@ -98,7 +97,6 @@ function MyProfile() {
       const res = await api.updateProfile({
         fullName: form.fullName,
         phone: form.phone,
-        profileImage: form.profileImage,
         profile,
       });
       setData(res);

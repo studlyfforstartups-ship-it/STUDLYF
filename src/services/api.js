@@ -468,11 +468,20 @@ export const api = {
     apiFetch(`/api/admin/permissions/${encodeURIComponent(userId)}/${encodeURIComponent(permission)}`, { method: 'DELETE' }),
   createDataSourceAdmin: (payload) => apiFetch('/api/admin/data-sources', { method: 'POST', body: JSON.stringify(payload) }),
   retryEmailAdmin: (logId) => apiFetch(`/api/admin/email-logs/${logId}/retry`, { method: 'POST' }),
+  getFounderStoriesAdmin: (params = {}) => apiFetch(`/api/admin/founder-stories?${new URLSearchParams(params).toString()}`),
+  createFounderStoryAdmin: (payload) => apiFetch('/api/admin/founder-stories', { method: 'POST', body: JSON.stringify(payload) }),
+  updateFounderStoryAdmin: (id, payload) => apiFetch(`/api/admin/founder-stories/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  publishFounderStoryAdmin: (id) => apiFetch(`/api/admin/founder-stories/${encodeURIComponent(id)}/publish`, { method: 'POST' }),
+  unpublishFounderStoryAdmin: (id) => apiFetch(`/api/admin/founder-stories/${encodeURIComponent(id)}/unpublish`, { method: 'POST' }),
+  featureFounderStoryAdmin: (id, featured) => apiFetch(`/api/admin/founder-stories/${encodeURIComponent(id)}/feature`, { method: 'POST', body: JSON.stringify({ featured }) }),
+  reorderFounderStoriesAdmin: (orderedIds) => apiFetch('/api/admin/founder-stories/reorder', { method: 'POST', body: JSON.stringify({ orderedIds }) }),
+  deleteFounderStoryAdmin: (id) => apiFetch(`/api/admin/founder-stories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // Public
   getPublicOpportunities: (params = {}) => apiFetch(`/api/public/opportunities?${new URLSearchParams(params).toString()}`),
   getPublicOpportunity: (id) => apiFetch(`/api/public/opportunities/${encodeURIComponent(id)}`),
   getPublicContent: (params = {}) => apiFetch(`/api/public/content?${new URLSearchParams(params).toString()}`),
   getPublicBlog: () => apiFetch('/api/public/blog'),
+  getFounderStories: () => apiFetch('/api/founder-stories'),
   getPublicBlogPost: (slug) => apiFetch(`/api/public/blog/${encodeURIComponent(slug)}`),
 };

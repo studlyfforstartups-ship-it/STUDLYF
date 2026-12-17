@@ -7,8 +7,8 @@ process.env.MONGODB_DB_NAME = 'studylf-storage-test';
 process.env.JWT_SECRET = 'test-only-secret-not-used-in-production-1234567890';
 
 const { app } = await import('./index.js');
-const { findOne } = await import('./store.js');
-const { fileExists, deleteFile, getFileInfo } = await import('./services/gridfs.js');
+const { findOne, count } = await import('./store.js');
+const { fileExists, deleteFile, getFileInfo, countChunks } = await import('./services/gridfs.js');
 const storage = await import('./storage.js');
 
 const server = http.createServer(app);
@@ -94,6 +94,42 @@ try {
     assert.equal(info.metadata.owner_user_id, owner.user.id);
     assert.equal(info.metadata.category, 'pitch_deck');
     globalThis.__docId = res.data.id;
+  });
+
+  await check('multi-chunk GridFS files round-trip byte-exactly through the chunk store', async () => {
+    const bigText = `%PDF-1.4\n${'A'.repeat(40 * 1024)}`;
+    const res = await request('POST', '/api/documents/upload', {
+      token: owner.token,
+      form: pdfForm('large.pdf', bigText, 'general'),
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.data));
+    const meta = await findOne('uploaded_documents', { id: res.data.id });
+    const info = await getFileInfo(meta.gridfs_file_id);
+    assert.ok(info.length > 4 * 1024);
+    assert.equal(info.chunkSize % 1, 0);
+    // Small chunk size in test mode proves the file spans several GridFS chunks.
+    assert.ok((await countChunks(meta.gridfs_file_id)) >= 3);
+    assert.ok((await count('studlyf_files.chunks', { files_id: meta.gridfs_file_id })) >= 3);
+    assert.equal((await count('studlyf_files.files', { _id: meta.gridfs_file_id })), 1);
+    const download = await request('GET', `/api/documents/${res.data.id}`, { token: owner.token });
+    assert.equal(download.status, 200);
+    assert.equal(download.buffer.toString(), bigText);
+    assert.equal((await request('DELETE', `/api/documents/${res.data.id}`, { token: owner.token })).status, 200);
+    assert.equal(await count('studlyf_files.chunks', { files_id: meta.gridfs_file_id }), 0);
+    assert.equal(await count('studlyf_files.files', { _id: meta.gridfs_file_id }), 0);
+  });
+
+  await check('magic-byte signatures cover WebP, SVG, OOXML and CSV uploads', () => {
+    assert.equal(storage.hasMagicBytes(Buffer.from('RIFF____WEBPVP8 '), 'image/webp'), true);
+    assert.equal(storage.hasMagicBytes(Buffer.from('RIFF____XXXXVP8 '), 'image/webp'), false);
+    assert.equal(storage.hasMagicBytes(Buffer.from('<svg xmlns="x"/>'.padEnd(16, ' ')), 'image/svg+xml'), true);
+    assert.equal(storage.hasMagicBytes(Buffer.from('not really markup!'), 'image/svg+xml'), false);
+    const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+    const notZip = Buffer.from([0x50, 0x4b, 0x00, 0x00, 0x00, 0x00]);
+    assert.equal(storage.hasMagicBytes(zip, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), true);
+    assert.equal(storage.hasMagicBytes(notZip, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), false);
+    assert.equal(storage.hasMagicBytes(Buffer.from('a,b,c\n1,2,3\n'), 'text/csv'), true);
+    assert.equal(storage.hasMagicBytes(Buffer.from([0x00, 0x01, 0x02, 0x03]), 'text/csv'), false);
   });
 
   await check('GridFS download returns exact bytes, MIME type and filename', async () => {
@@ -240,5 +276,5 @@ try {
   await new Promise((resolve) => server.close(resolve));
   console.log(results.join('\n'));
   if (results.some((entry) => entry.startsWith('FAIL'))) process.exitCode = 1;
-  else console.log(`\nAll ${results.length} GridFS storage tests passed (mocked in-memory GridFS).`);
+  else console.log(`\nAll ${results.length} GridFS storage tests passed (chunked in-memory GridFS over studlyf_files.files/chunks).`);
 }

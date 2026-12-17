@@ -58,7 +58,7 @@ const JOURNEY_PHASES = [
     step: '02',
     title: 'Non-Dilutive Grants & Programs',
     description:
-      'Early teams unlock government schemes (NIDHI-PRAYAS, BIRAC, MeitY), incubator seats, and cloud credits.',
+      'Early teams can access government schemes (NIDHI-PRAYAS, BIRAC, MeitY), incubator seats, and cloud credits.',
   },
   {
     step: '03',
@@ -357,7 +357,7 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
       {/* 6. Strong Closing CTA */}
       <section className="bg-[var(--bg)] py-16">
         <div className="studylf-container">
-          <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-6 py-12 text-center shadow-xs sm:px-12 sm:py-14">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-6 py-12 text-center shadow-xs sm:px-12 sm:py-14">
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold tracking-[0.16em] text-[#2F3CC8] uppercase">
               <Sparkles className="h-3.5 w-3.5" /> Join the Ecosystem
             </span>

@@ -91,7 +91,7 @@ export function NewsArticlePage() {
           </div>
         </header>
 
-        <div className="mt-8 overflow-hidden rounded-3xl border border-[var(--border)] bg-white">
+        <div className="mt-8 overflow-hidden rounded-xl border border-[var(--border)] bg-white">
           {article.image && !imageFailed ? (
             <img src={article.image} alt={article.imageAlt} onError={() => setImageFailed(true)} className="aspect-[16/9] w-full object-cover" />
           ) : (
@@ -99,7 +99,7 @@ export function NewsArticlePage() {
           )}
         </div>
 
-        <div className="mt-10 space-y-6 rounded-3xl border border-[var(--border)] bg-white p-6 sm:p-10">
+        <div className="mt-10 space-y-6 rounded-xl border border-[var(--border)] bg-white p-6 sm:p-10">
           {bodyParagraphs.length > 0 ? bodyParagraphs.map((para, idx) => (
             <p key={idx} className="text-[16px] leading-[1.75] text-[#2F3338] whitespace-pre-line">{para}</p>
           )) : (

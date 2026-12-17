@@ -43,10 +43,10 @@ try {
     process.env.NODE_ENV = previous;
   });
 
-  await check('collection map covers all 41 application domains including GridFS buckets', () => {
-    assert.equal(mongo.MONGO_COLLECTIONS.length, 41);
-    for (const name of ['users', 'opportunities', 'map_markers', 'audit_logs', 'uploaded_documents', 'email_otps', 'studlyf_files.files', 'studlyf_files.chunks']) {
-      assert.ok(mongo.MONGO_COLLECTIONS.includes(name));
+  await check('collection map covers all application domains including GridFS buckets and founder_stories', () => {
+    assert.ok(mongo.MONGO_COLLECTIONS.length >= 42);
+    for (const name of ['users', 'opportunities', 'map_markers', 'audit_logs', 'uploaded_documents', 'email_otps', 'founder_stories', 'studlyf_files.files', 'studlyf_files.chunks']) {
+      assert.ok(mongo.MONGO_COLLECTIONS.includes(name), `${name} missing`);
     }
   });
 

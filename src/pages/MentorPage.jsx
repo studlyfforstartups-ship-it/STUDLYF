@@ -407,7 +407,7 @@ export function MentorPage({
       {/* 5. Strong Final Mentor CTA */}
       <section className="bg-[var(--surface)] py-16">
         <div className="studylf-container">
-          <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-white sm:px-12 sm:py-16">
+          <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-white sm:px-12 sm:py-16">
             <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-[#818CF8] uppercase">
               Guide India&apos;s Next Wave
             </span>

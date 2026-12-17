@@ -1715,7 +1715,7 @@ export function InvestorPage({
       {/* 9. Strong Final Investor CTA + Risk Disclaimer */}
       <section className="bg-[var(--surface)] py-14">
         <div className="studylf-container space-y-6">
-          <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-white sm:px-12">
+          <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-white sm:px-12">
             <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-[#818CF8] uppercase">
               Build Your Deal Pipeline
             </span>

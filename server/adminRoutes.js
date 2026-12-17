@@ -10,6 +10,9 @@ import {
   newId,
   like,
 } from './store.js';
+/* alias for media-cleanup helpers — same module, avoids shadowing the
+   top-level `findOne` already imported from store.js  */
+const findDocument = findOne;
 import {
   requireAuth,
   requireAdmin,
@@ -21,6 +24,7 @@ import { completionReport } from './onboarding.js';
 import { sendTransactionalEmail, getEmailProviderConfig } from './services/emailService.js';
 import { getAiProviderStatus } from './services/aiService.js';
 import { getCalendarConfigStatus } from './services/calendarService.js';
+import { deleteObject } from './storage.js';
 
 /**
  * Every route in this module is mounted behind `requireAuth` + `requireAdmin`,
@@ -44,6 +48,9 @@ export const OPPORTUNITY_TYPES = Object.freeze([
 const VALID_TYPES = new Set(OPPORTUNITY_TYPES);
 const STATUSES = new Set(['DRAFT', 'PUBLISHED', 'ARCHIVED']);
 const CONTENT_KINDS = new Set(['announcement', 'banner', 'faq', 'highlight', 'category', 'other']);
+const STORY_CATEGORIES = new Set([
+  'FOUNDERS', 'TRACTION', 'PRODUCT', 'FUNDING', 'COMMUNITY', 'JOURNEY',
+]);
 const USER_ROLES = new Set([
   'founder', 'investor', 'mentor', 'expert', 'institution',
   'admin', 'super_admin', 'content_manager', 'moderator',
@@ -115,6 +122,94 @@ function mapContent(row) {
   if (!row) return null;
   const clean = withoutMongoId(row);
   return { ...clean, featured: Boolean(clean.featured) };
+}
+
+function mapStory(row) {
+  if (!row) return null;
+  const clean = withoutMongoId(row);
+  return {
+    ...clean,
+    tags: parseJson(clean.tags_json, []),
+    featured: Boolean(clean.featured),
+    published: Boolean(clean.published),
+    videoUrl: clean.video_doc_id ? `/api/public/story-media/${clean.video_doc_id}` : null,
+    thumbnailUrl: clean.thumbnail_doc_id ? `/api/public/story-media/${clean.thumbnail_doc_id}` : null,
+    profileImageUrl: clean.profile_image_doc_id ? `/api/public/story-media/${clean.profile_image_doc_id}` : null,
+  };
+}
+
+/**
+ * Founder Stories are content-managed records (content.* permissions), not
+ * accounts. Media files are uploaded through the GridFS-backed document API
+ * with the story_video/story_thumbnail/story_profile categories and referenced
+ * here by document id, mirroring how startup logos reference documents.
+ */
+async function assertStoryMediaOwned(userId, docId, allowedCategories) {
+  if (!docId) return null;
+  const doc = await findDocument('uploaded_documents', { id: docId });
+  if (!doc || doc.owner_user_id !== userId || !allowedCategories.includes(doc.category)) {
+    const err = new Error('Story media must be uploaded through the founder-story upload controls.');
+    err.status = 400;
+    err.code = 'STORY_MEDIA_REQUIRED';
+    throw err;
+  }
+  return doc;
+}
+
+function normalizeStory(body, { partial = false } = {}) {
+  const data = {};
+  const set = (key, value) => {
+    if (value !== undefined) data[key] = value;
+  };
+  const title = asText(body.title, 200);
+  if (!partial || body.title !== undefined) {
+    if (!title && !partial) return { error: 'Story title is required.' };
+    if (title) set('title', title);
+  }
+  for (const [key, max] of Object.entries({
+    founder_name: 160,
+    founder_handle: 80,
+    startup_name: 200,
+    description: 3000,
+    cta_url: 1000,
+    social_url: 1000,
+    location: 200,
+  })) {
+    if (!partial || body[key] !== undefined) set(key, asText(body[key], max));
+  }
+  if (!partial || body.category !== undefined) {
+    const category = asText(body.category || 'FOUNDERS', 40).toUpperCase();
+    if (!STORY_CATEGORIES.has(category)) return { error: 'Invalid story category.' };
+    set('category', category);
+  }
+  if (!partial || body.tags !== undefined) {
+    const tags = Array.isArray(body.tags)
+      ? body.tags
+      : typeof body.tags === 'string'
+        ? body.tags.split(',')
+        : [];
+    set('tags_json', JSON.stringify(tags.map((t) => asText(t, 40)).filter(Boolean).slice(0, 12)));
+  }
+  for (const key of ['video_doc_id', 'thumbnail_doc_id', 'profile_image_doc_id']) {
+    if (!partial || body[key] !== undefined) set(key, asText(body[key], 200) || null);
+  }
+  if (!partial || body.displayOrder !== undefined) {
+    const order = Number(body.displayOrder);
+    set('display_order', Number.isFinite(order) ? Math.trunc(order) : 0);
+  }
+  if (!partial || body.featured !== undefined) set('featured', asBool(body.featured) ? 1 : 0);
+  if (!partial || body.published !== undefined) set('published', asBool(body.published) ? 1 : 0);
+  return { data };
+}
+
+async function deleteStoryMedia(row) {
+  for (const docId of [row.video_doc_id, row.thumbnail_doc_id, row.profile_image_doc_id]) {
+    if (!docId) continue;
+    const doc = await findDocument('uploaded_documents', { id: docId });
+    if (!doc) continue;
+    await deleteObject(doc.gridfs_file_id).catch(() => {});
+    await deleteOne('uploaded_documents', { id: docId });
+  }
 }
 
 const OPPORTUNITY_TEXT_FIELDS = {
@@ -487,6 +582,8 @@ export function registerAdminRoutes(app) {
       blogPublished,
       blogDraft,
       contentPublished,
+      storiesPublished,
+      storiesDraft,
       opportunityRows,
       auditRows,
     ] = await Promise.all([
@@ -502,6 +599,8 @@ export function registerAdminRoutes(app) {
       count('blog_posts', { status: 'PUBLISHED' }),
       count('blog_posts', { status: 'DRAFT' }),
       count('content_items', { status: 'PUBLISHED' }),
+      count('founder_stories', { published: 1 }),
+      count('founder_stories', { published: 0 }),
       find('opportunities', {}, { projection: { status: 1, type: 1 } }),
       find('audit_logs', {}, { sort: { created_at: -1 }, limit: 20 }),
     ]);
@@ -525,6 +624,8 @@ export function registerAdminRoutes(app) {
         blogPublished,
         blogDraft,
         contentPublished,
+        storiesPublished,
+        storiesDraft,
       },
       opportunitiesByStatus: groupCountRows(opportunityRows, 'status'),
       opportunitiesByType: groupCountRows(opportunityRows, 'type'),
@@ -684,6 +785,199 @@ export function registerAdminRoutes(app) {
     if (!existing) return res.status(404).json({ error: 'Blog post not found.' });
     await deleteOne('blog_posts', { id: existing.id });
     await audit(req.user, 'BLOG_DELETED', 'blog_post', existing.id, { title: existing.title });
+    res.json({ ok: true });
+  });
+
+  // ---- Founder Stories (public reel carousel; content permissions) ----
+  app.get('/api/admin/founder-stories', requirePermission('content.read'), async (req, res) => {
+    const { status, q, featured } = req.query;
+    const { limit, offset, page } = paged(req.query);
+    const filter = {};
+    if (status === 'PUBLISHED') filter.published = 1;
+    if (status === 'DRAFT') filter.published = 0;
+    if (featured !== undefined) filter.featured = asBool(featured) ? 1 : 0;
+    if (q) {
+      const matcher = like(String(q).trim());
+      filter.$or = [
+        { title: matcher },
+        { founder_name: matcher },
+        { startup_name: matcher },
+        { description: matcher },
+      ];
+    }
+    const total = await count('founder_stories', filter);
+    const items = (await find('founder_stories', filter, {
+      sort: { display_order: 1, updated_at: -1 }, skip: offset, limit,
+    })).map(mapStory);
+    res.json({ items, total, page, limit });
+  });
+
+  app.post('/api/admin/founder-stories', requirePermission('content.update'), async (req, res) => {
+    const { data, error } = normalizeStory(req.body || {});
+    if (error) return res.status(400).json({ error });
+    if (!data.video_doc_id) {
+      return res.status(400).json({ error: 'A founder-story reel video upload is required.' });
+    }
+    try {
+      await Promise.all([
+        assertStoryMediaOwned(req.user.id, data.video_doc_id, ['story_video']),
+        assertStoryMediaOwned(req.user.id, data.thumbnail_doc_id, ['story_thumbnail']),
+        assertStoryMediaOwned(req.user.id, data.profile_image_doc_id, ['story_profile']),
+      ]);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.message, code: err.code });
+    }
+    const now = nowIso();
+    const id = newId('story');
+    await insertOne('founder_stories', {
+      id,
+      title: data.title,
+      founder_name: data.founder_name || '',
+      founder_handle: data.founder_handle || '',
+      startup_name: data.startup_name || '',
+      description: data.description || '',
+      category: data.category || 'FOUNDERS',
+      tags_json: data.tags_json || '[]',
+      video_doc_id: data.video_doc_id,
+      thumbnail_doc_id: data.thumbnail_doc_id || null,
+      profile_image_doc_id: data.profile_image_doc_id || null,
+      cta_url: data.cta_url || '',
+      social_url: data.social_url || '',
+      location: data.location || '',
+      display_order: data.display_order || 0,
+      featured: data.featured ? 1 : 0,
+      published: data.published ? 1 : 0,
+      created_by: req.user.id,
+      updated_by: req.user.id,
+      created_at: now,
+      updated_at: now,
+      published_at: data.published ? now : null,
+    });
+    await audit(req.user, 'STORY_CREATED', 'founder_story', id, { published: data.published ? 1 : 0 });
+    const item = await findOne('founder_stories', { id });
+    res.status(201).json({ item: mapStory(item) });
+  });
+
+  app.get('/api/admin/founder-stories/:id', requirePermission('content.read'), async (req, res) => {
+    const item = mapStory(await findOne('founder_stories', { id: req.params.id }));
+    if (!item) return res.status(404).json({ error: 'Founder story not found.' });
+    res.json({ item });
+  });
+
+  app.patch('/api/admin/founder-stories/:id', requirePermission('content.update'), async (req, res) => {
+    const existing = await findOne('founder_stories', { id: req.params.id });
+    if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
+    const { data, error } = normalizeStory(req.body || {}, { partial: true });
+    if (error) return res.status(400).json({ error });
+    try {
+      await Promise.all([
+        assertStoryMediaOwned(req.user.id, data.video_doc_id, ['story_video']),
+        assertStoryMediaOwned(req.user.id, data.thumbnail_doc_id, ['story_thumbnail']),
+        assertStoryMediaOwned(req.user.id, data.profile_image_doc_id, ['story_profile']),
+      ]);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.message, code: err.code });
+    }
+    const next = { ...existing, ...data, updated_at: nowIso(), updated_by: req.user.id };
+    if (data.published === 1 && !existing.published_at) next.published_at = nowIso();
+    if (data.published === 0) next.published_at = existing.published_at;
+    // Replacing media frees the previous GridFS file immediately.
+    for (const [field, docId] of [
+      ['video_doc_id', existing.video_doc_id],
+      ['thumbnail_doc_id', existing.thumbnail_doc_id],
+      ['profile_image_doc_id', existing.profile_image_doc_id],
+    ]) {
+      if (data[field] && data[field] !== docId) {
+        const doc = docId ? await findDocument('uploaded_documents', { id: docId }) : null;
+        if (doc) {
+          await deleteObject(doc.gridfs_file_id).catch(() => {});
+          await deleteOne('uploaded_documents', { id: docId });
+        }
+      }
+    }
+    await updateOne('founder_stories', { id: existing.id }, {
+      $set: {
+        title: next.title,
+        founder_name: next.founder_name,
+        founder_handle: next.founder_handle,
+        startup_name: next.startup_name,
+        description: next.description,
+        category: next.category,
+        tags_json: next.tags_json,
+        video_doc_id: next.video_doc_id,
+        thumbnail_doc_id: next.thumbnail_doc_id,
+        profile_image_doc_id: next.profile_image_doc_id,
+        cta_url: next.cta_url,
+        social_url: next.social_url,
+        location: next.location,
+        display_order: next.display_order,
+        featured: next.featured,
+        published: next.published,
+        updated_by: next.updated_by,
+        updated_at: next.updated_at,
+        published_at: next.published_at,
+      },
+    });
+    await audit(req.user, 'STORY_UPDATED', 'founder_story', existing.id, { published: next.published });
+    const item = await findOne('founder_stories', { id: existing.id });
+    res.json({ item: mapStory(item) });
+  });
+
+  async function setStoryPublished(req, res, published, action) {
+    const existing = await findOne('founder_stories', { id: req.params.id });
+    if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
+    const now = nowIso();
+    await updateOne('founder_stories', { id: existing.id }, {
+      $set: {
+        published,
+        updated_at: now,
+        updated_by: req.user.id,
+        published_at: published ? (existing.published_at || now) : existing.published_at,
+      },
+    });
+    await audit(req.user, action, 'founder_story', existing.id, { from: existing.published, to: published });
+    const item = await findOne('founder_stories', { id: existing.id });
+    res.json({ item: mapStory(item) });
+  }
+
+  app.post('/api/admin/founder-stories/:id/publish', requirePermission('content.update'), async (req, res) => setStoryPublished(req, res, 1, 'STORY_PUBLISHED'));
+  app.post('/api/admin/founder-stories/:id/unpublish', requirePermission('content.update'), async (req, res) => setStoryPublished(req, res, 0, 'STORY_UNPUBLISHED'));
+  app.post('/api/admin/founder-stories/:id/feature', requirePermission('content.update'), async (req, res) => {
+    const existing = await findOne('founder_stories', { id: req.params.id });
+    if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
+    const featured = asBool(req.body?.featured) ? 1 : 0;
+    await updateOne('founder_stories', { id: existing.id }, {
+      $set: { featured, updated_at: nowIso(), updated_by: req.user.id },
+    });
+    await audit(req.user, featured ? 'STORY_FEATURED' : 'STORY_UNFEATURED', 'founder_story', existing.id);
+    const item = await findOne('founder_stories', { id: existing.id });
+    res.json({ item: mapStory(item) });
+  });
+  app.post('/api/admin/founder-stories/reorder', requirePermission('content.update'), async (req, res) => {
+    const orderedIds = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds.map(String) : [];
+    if (orderedIds.length === 0) return res.status(400).json({ error: 'orderedIds is required.' });
+    const rows = await find('founder_stories', {});
+    const known = new Set(rows.map((r) => r.id));
+    if (!orderedIds.every((id) => known.has(id))) {
+      return res.status(400).json({ error: 'Unknown founder story id in reorder list.' });
+    }
+    for (let idx = 0; idx < orderedIds.length; idx += 1) {
+      await updateOne('founder_stories', { id: orderedIds[idx] }, {
+        $set: { display_order: idx, updated_at: nowIso(), updated_by: req.user.id },
+      });
+    }
+    await audit(req.user, 'STORY_REORDERED', 'founder_story', orderedIds[0], { count: orderedIds.length });
+    const items = (await find('founder_stories', {}, {
+      sort: { display_order: 1, updated_at: -1 }, limit: 100,
+    })).map(mapStory);
+    res.json({ items });
+  });
+  app.delete('/api/admin/founder-stories/:id', requirePermission('content.update'), async (req, res) => {
+    const existing = await findOne('founder_stories', { id: req.params.id });
+    if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
+    await deleteStoryMedia(existing);
+    await deleteOne('founder_stories', { id: existing.id });
+    await audit(req.user, 'STORY_DELETED', 'founder_story', existing.id, { title: existing.title });
     res.json({ ok: true });
   });
 

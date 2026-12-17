@@ -12,19 +12,14 @@
  *  - CORS allowlist + preflight
  *  - production JWT secret fail-fast
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-security-test-'));
 process.env.NODE_ENV = 'test';
 process.env.MONGODB_TEST_MODE = '1';
 process.env.MONGODB_DB_NAME = `studylf-security-test-${crypto.randomUUID().slice(0, 8)}`;
-process.env.STUDLY_UPLOAD_DIR = path.join(tmpDir, 'uploads');
 process.env.JWT_SECRET = 'test-only-secret-for-security-suite-1234567890';
 process.env.FRONTEND_ORIGIN = 'http://localhost:5173';
 
@@ -495,7 +490,6 @@ try {
   console.log(results.join('\n'));
   const failed = results.filter((r) => r.startsWith('FAIL'));
   await new Promise((resolve) => server.close(resolve));
-  fs.rmSync(tmpDir, { recursive: true, force: true });
   if (failed.length) process.exitCode = 1;
   else console.log(`\nAll ${results.length} Phase 1 security tests passed.`);
 }

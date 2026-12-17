@@ -85,7 +85,7 @@ const FOUNDER_JOURNEY_STEPS = [
     label: 'CONNECT',
     title: 'Move directly from discovery to warm partner conversations',
     summary:
-      'Track interest signals, respond to diligence questions, and unlock direct founder-to-investor and mentor sessions without warm-intro gatekeeping.',
+      'Track interest signals, respond to diligence questions, and book founder-to-investor and mentor sessions directly.',
     metric: 'Direct Intro Flow',
     deliverable: 'Scheduled pitch & diligence threads',
     icon: Handshake,
@@ -507,13 +507,13 @@ export function FounderPage({
             </div>
 
             <h1 className="mt-5 font-serif text-[clamp(2.5rem,4.6vw,4rem)] leading-[1.04] tracking-[-0.02em] text-[var(--text)]">
-              Build Once. Unlock Every{' '}
-              <span className="italic text-[#3B49DF]">Opportunity</span> Across India.
+              Build once. Reach every{' '}
+              <span className="text-[#3B49DF]">opportunity</span> across India.
             </h1>
 
-            <p className="mt-4 max-w-xl text-[16px] leading-[1.68] text-[var(--text-muted)]">
+            <p className="mt-4 max-w-xl text-[16px] leading-[1.6] text-[var(--text-muted)]">
               Discover non-dilutive government grants, thesis-matched angel &amp; VC investors,
-              top accelerators, and cloud programs—then connect directly with decision makers.
+              top accelerators, and cloud programs, then connect directly with decision makers.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -1832,7 +1832,7 @@ export function FounderPage({
                     rows={2}
                     value={form.solutionUvp}
                     onChange={(e) => setForm((p) => ({ ...p, solutionUvp: e.target.value }))}
-                    placeholder="How your product solves it 10x better."
+                    placeholder="How your product solves it better."
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-sm"
                   />
                 </div>
@@ -1896,7 +1896,7 @@ export function FounderPage({
       {/* 8. Strong Final Founder CTA */}
       <section className="bg-[var(--bg)] py-16">
         <div className="studylf-container">
-          <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-[var(--text-on-dark)] sm:px-12 sm:py-16">
+          <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-[var(--text-on-dark)] sm:px-12 sm:py-16">
             <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-[#818CF8] uppercase">
               Ready to Build?
             </span>
@@ -1904,7 +1904,7 @@ export function FounderPage({
               Your Next Investor, Grant, or Mentor Is One Profile Away.
             </h2>
             <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[var(--muted-on-dark)] sm:text-base">
-              Launch your structured startup profile on STUDYLF and unlock curated opportunities
+              Launch your structured startup profile on STUDYLF and find curated opportunities
               across India&apos;s innovation hubs.
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">

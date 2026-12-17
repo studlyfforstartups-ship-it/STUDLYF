@@ -87,7 +87,9 @@ The admin portal is a privileged, server-authorized content and ecosystem contro
 
 ### Tests
 
-- `npm run test` — runs `test:admin` (role/API protection, permission grants, publishing workflow, audit log) and `test:product` (admin → public publishing, founder save flow, DB-driven counts). Both use isolated temp databases and never touch production data.
+- `npm test` — full suite: MongoDB integration, admin RBAC/publishing, product flows, Phase 1 security, data integrity, infrastructure, email OTP, GridFS document storage and deployment smoke tests. All suites use isolated in-memory MongoDB databases and never touch production data.
+- `npm run test:storage` — targeted GridFS storage suite (upload/download/replace/delete, profile photos, startup logos, magic-byte/MIME/size validation, IDOR and orphan cleanup).
+- `npm run test:atlas:gridfs` — opt-in real Atlas GridFS smoke test (see the deployment section below).
 
 ## Data model
 
@@ -98,10 +100,28 @@ The admin portal is a privileged, server-authorized content and ecosystem contro
 ## Production database & storage note
 
 MongoDB Atlas is the only production data store. `mongo.js` creates collections and indexes on
-first boot; all public records are created through `/adminportal` or real user flows. Binary files
-are stored in S3-compatible object storage (`storage.js`); MongoDB holds metadata/references only.
-There is no SQLite database and no SQLite fallback. `server/data/` and `server/uploads/` are
-gitignored local-development runtime directories, not production data sources.
+first boot; all public records are created through `/adminportal` or real user flows.
+
+**STUDLYF uses MongoDB Atlas GridFS for production file storage.** File bytes are written to the
+`studlyf_files` GridFS bucket (`studlyf_files.files` + `studlyf_files.chunks`) on the single
+shared Atlas connection; application-level metadata lives in MongoDB's `uploaded_documents`
+collection (`id`, `owner_user_id`, `original_name`, `gridfs_file_id`, `mime_type`, `size_bytes`,
+`category`, `created_at`, `updated_at`). There is no S3, no object-storage provider, no local
+filesystem storage and no SQLite fallback. `server/uploads/` and `server/data/` do not exist in
+production. Uploaded files are validated by allowlisted MIME type plus magic-byte signature and
+capped at 10 MB.
+
+### Storage security model
+
+- Upload, download, replace and delete all require authentication; downloads additionally enforce
+  owner/admin-or-approved-application-party RBAC, so private documents (pitch decks, financials,
+  certificates) can never be fetched by another user.
+- Only documents uploaded with category `startup_logo` are publicly readable through
+  `GET /api/public/logos/:id`; every other category stays private. Profile photos are served
+  through `GET /api/public/avatars/:id` by document id only, and GridFS collections are never
+  exposed directly.
+- Document ids supplied by clients are accepted only after server-side ownership verification
+  (`assertDocumentOwnership`), which blocks reference-theft IDOR on attachments.
 
 ## Production deployment (Railway)
 
@@ -120,6 +140,16 @@ sign-in with `GOOGLE_CLIENT_ID`; the Vercel frontend uses `VITE_GOOGLE_CLIENT_ID
 `VITE_API_BASE_URL`. See `.env.example` for the complete audited list. No secrets belong in this
 repository.
 
-Production requires `MONGODB_URI`, `MONGODB_DB_NAME`, `STORAGE_PROVIDER=s3` plus object-storage
-credentials, and a strong `JWT_SECRET`. Startup fails fast if MongoDB or S3 configuration is
+Production requires `MONGODB_URI`, `MONGODB_DB_NAME` (Atlas — the only storage backend, including
+GridFS file storage) and a strong `JWT_SECRET`. Startup fails fast if MongoDB configuration is
 missing. No production data is stored on the Railway local filesystem.
+
+### Real Atlas GridFS smoke test
+
+`npm run test:atlas:gridfs` is opt-in: set `STUDLYF_ATLAS_SMOKE=1`, `MONGODB_URI` and
+`STUDLYF_ATLAS_SMOKE_DB_NAME` to a dedicated throwaway database (the name must contain "smoke" or
+"test"; `studlyf` is refused). It uploads real bytes through the storage abstraction into Atlas
+GridFS, verifies the `uploaded_documents` metadata record, downloads and byte-compares the file,
+then deletes the GridFS file and the metadata, and confirms a missing-file delete is handled
+safely. It never runs as part of `npm test`; if the Atlas variables are absent it reports that the
+real smoke test was not run rather than fabricating a pass.

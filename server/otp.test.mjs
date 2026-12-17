@@ -4,13 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-
 process.env.NODE_ENV = 'test';
 process.env.MONGODB_TEST_MODE = '1';
 process.env.MONGODB_DB_NAME = 'studylf-otp-test';
 process.env.JWT_SECRET = 'test-only-secret-not-used-in-production-1234567890';
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-otp-'));
-process.env.STUDLY_UPLOAD_DIR = path.join(tmpDir, 'uploads');
 delete process.env.GOOGLE_CLIENT_ID;
 delete process.env.VITE_GOOGLE_CLIENT_ID;
 
@@ -321,7 +318,6 @@ try {
   await closeMongo();
   resetGoogleTokenVerifier();
   otp.resetOtpEmailSender();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
   console.log(results.join('\n'));
   if (results.some((entry) => entry.startsWith('FAIL'))) process.exitCode = 1;
   else console.log(`\nAll ${results.length} email OTP tests passed (mocked email provider).`);

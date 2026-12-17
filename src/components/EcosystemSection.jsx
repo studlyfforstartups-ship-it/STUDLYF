@@ -83,7 +83,7 @@ function NetworkVisualization({ onNavigate }) {
             key={node.id}
             type="button"
             onClick={() => onNavigate(node.route)}
-            className={`group absolute z-10 inline-flex items-center gap-2 rounded-full border border-[#E2E4F0] bg-white px-3 py-2 text-xs font-semibold text-[#11162B] shadow-[0_10px_24px_-14px_rgba(17,22,43,0.22)] transition duration-200 hover:-translate-y-0.5 hover:border-[#4F46E5] hover:text-[#4F46E5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] sm:px-3.5 sm:py-2.5 sm:text-[13px] ${node.positionClass}`}
+            className={`group absolute z-10 inline-flex items-center gap-2 rounded-full border border-[#E2E4F0] bg-white px-3 py-2 text-xs font-semibold text-[#11162B] shadow-[0_10px_24px_-14px_rgba(17,22,43,0.22)] transition duration-200 hover:-translate-y-0.5 hover:border-[#4F46E5] hover:text-[#4F46E5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3B49DF] sm:px-3.5 sm:py-2.5 sm:text-[13px] ${node.positionClass}`}
           >
             <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#EEF2FF] text-[#4F46E5] transition-colors group-hover:bg-[#4F46E5] group-hover:text-white">
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -97,7 +97,7 @@ function NetworkVisualization({ onNavigate }) {
       <button
         type="button"
         onClick={() => onNavigate('/investors')}
-        className="group relative z-20 flex flex-col items-center justify-center rounded-2xl border border-[#4F46E5]/35 bg-gradient-to-br from-[#3B49DF] via-[#4F46E5] to-[#6D28D9] px-5 py-3.5 text-white shadow-[0_20px_40px_-16px_rgba(79,70,229,0.55)] ring-4 ring-[#4F46E5]/12 transition duration-200 hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] sm:px-6 sm:py-4"
+        className="group relative z-20 flex flex-col items-center justify-center rounded-2xl border border-[#4F46E5]/35 bg-[#3B49DF] px-5 py-3.5 text-white shadow-[0_20px_40px_-16px_rgba(59,73,223,0.4)] ring-4 ring-[#3B49DF]/12 transition duration-200 hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3B49DF] sm:px-6 sm:py-4"
       >
         <Building2 className="h-5 w-5 text-white/95" aria-hidden="true" />
         <span className="mt-1.5 font-sans text-sm font-bold tracking-tight sm:text-base">
@@ -176,7 +176,7 @@ export function EcosystemSection({ stats = null }) {
         </motion.div>
 
         {/* Top Main Container: 2 Columns */}
-        <div className="mt-8 rounded-3xl border border-[#E4E4EC] bg-white p-5 shadow-[0_20px_50px_-34px_rgba(17,22,43,0.16)] sm:p-7 lg:p-8">
+        <div className="mt-8 rounded-xl border border-[#E4E4EC] bg-white p-5 shadow-[0_20px_50px_-34px_rgba(17,22,43,0.16)] sm:p-7 lg:p-8">
           <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-8">
             {/* LEFT SIDE — Ecosystem Network Diagram */}
             <div className="lg:col-span-7">

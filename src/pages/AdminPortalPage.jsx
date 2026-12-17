@@ -13,6 +13,11 @@ import {
   Compass,
   Eye,
   FileText,
+  Film,
+  ArrowDown,
+  ArrowUp,
+  Star,
+  Upload,
   LayoutDashboard,
   Layers,
   LogOut,
@@ -54,6 +59,7 @@ const NAV = [
   { id: 'investors', label: 'Investors', icon: Briefcase },
   { id: 'mentors', label: 'Mentors', icon: UserCheck },
   { id: 'founders', label: 'Founders', icon: UserCheck },
+  { id: 'stories', label: 'Founder Stories', icon: Film },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'content', label: 'Content', icon: FileText },
   { id: 'blogs', label: 'Blog / Articles', icon: Newspaper },
@@ -78,6 +84,24 @@ const OPP_FIELDS = [
   { key: 'logo_url', label: 'Logo / Profile image URL', type: 'text' },
   { key: 'contact_info', label: 'Contact info (optional)', type: 'text' },
   { key: 'source_reference', label: 'Source / Reference', type: 'text' },
+];
+
+const STORY_FIELDS = [
+  { key: 'title', label: 'Story title', type: 'text', required: true },
+  { key: 'founder_name', label: 'Founder name', type: 'text' },
+  { key: 'founder_handle', label: 'Founder handle', type: 'text', placeholder: '@founder' },
+  { key: 'startup_name', label: 'Startup / company', type: 'text' },
+  { key: 'category', label: 'Category', type: 'select', options: ['FOUNDERS', 'TRACTION', 'PRODUCT', 'FUNDING', 'COMMUNITY', 'JOURNEY'] },
+  { key: 'description', label: 'Description', type: 'textarea', rows: 3 },
+  { key: 'tags', label: 'Tags (comma separated)', type: 'text' },
+  { key: 'video_doc_id', label: 'Reel video', type: 'file', uploadCategory: 'story_video', accept: 'video/mp4,video/webm', required: true },
+  { key: 'thumbnail_doc_id', label: 'Thumbnail image', type: 'file', uploadCategory: 'story_thumbnail', accept: 'image/png,image/jpeg,image/webp' },
+  { key: 'profile_image_doc_id', label: 'Founder profile image', type: 'file', uploadCategory: 'story_profile', accept: 'image/png,image/jpeg,image/webp' },
+  { key: 'location', label: 'Location (optional)', type: 'text' },
+  { key: 'social_url', label: 'Social link (optional)', type: 'text' },
+  { key: 'cta_url', label: 'CTA link (optional)', type: 'text' },
+  { key: 'displayOrder', label: 'Display order', type: 'number' },
+  { key: 'featured', label: 'Featured', type: 'checkbox' },
 ];
 
 const COLLECTIONS = {
@@ -115,6 +139,12 @@ const COLLECTIONS = {
     resource: 'mentors', label: 'Public Mentor', plural: 'Mentors', perm: 'mentors', fixedType: 'mentor',
     description: 'Curated public mentor/expert records. These are NOT private mentor user profiles.',
     fields: OPP_FIELDS,
+  },
+  stories: {
+    resource: 'founder-stories', label: 'Founder Story', plural: 'Founder Stories', perm: 'content',
+    description: 'Manage the founder reels shown in the public Founder Stories carousel. Upload the reel video and thumbnail; only PUBLISHED stories appear publicly.',
+    fields: STORY_FIELDS,
+    isStories: true,
   },
 };
 
@@ -205,14 +235,99 @@ function Modal({ title, children, onClose, wide = false }) {
 }
 
 function FormFields({ fields, form, onChange, labelOverrides = {} }) {
+  const [uploads, setUploads] = useState({});
+
+  const uploadFile = async (field, file) => {
+    if (!file) return;
+    setUploads((prev) => ({ ...prev, [field.key]: { busy: true, name: file.name } }));
+    try {
+      const uploaded = await api.uploadDocument(file, field.uploadCategory);
+      onChange(field.key, uploaded.id);
+      setUploads((prev) => ({ ...prev, [field.key]: { busy: false, name: file.name } }));
+    } catch (err) {
+      setUploads((prev) => ({ ...prev, [field.key]: { busy: false, name: file.name, error: err?.message || 'Upload failed.' } }));
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {fields.map((field) => {
+        const label = labelOverrides[field.key] || field.label;
+        if (field.type === 'file') {
+          const upload = uploads[field.key] || {};
+          const attached = Boolean(form[field.key]);
+          return (
+            <label key={field.key} className="text-xs font-medium text-[#374151] sm:col-span-2">
+              {label}{field.required ? ' *' : ''}
+              <div className="mt-1 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-[#DCDCD4] bg-[#FAFAF8] px-3 py-3">
+                <span className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#11162B] px-3 text-xs font-semibold text-white">
+                  <Upload className="h-3.5 w-3.5" />
+                  {upload.busy ? 'Uploading…' : attached ? 'Replace file' : 'Upload file'}
+                </span>
+                <input
+                  type="file"
+                  accept={field.accept}
+                  className="hidden"
+                  onChange={(e) => { uploadFile(field, e.target.files?.[0]); e.target.value = ''; }}
+                />
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-[#3B49DF]"
+                  onClick={() => document.getElementById(`story-file-${field.key}`).click()}
+                  hidden
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 text-xs text-[#6B7280]">
+                  {upload.error ? <span className="text-red-600">{upload.error}</span> : null}
+                  {upload.name || (attached ? 'File stored in GridFS.' : 'MP4/WebM for video, PNG/JPEG/WebP for images.')}
+                </span>
+                {attached && (
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    Uploaded
+                  </span>
+                )}
+              </div>
+              <input
+                id={`story-file-${field.key}`}
+                type="file"
+                accept={field.accept}
+                className="sr-only"
+                onChange={(e) => { uploadFile(field, e.target.files?.[0]); e.target.value = ''; }}
+                aria-label={label}
+              />
+            </label>
+          );
+        }
+        if (field.type === 'checkbox') {
+          return (
+            <label key={field.key} className="flex items-center gap-2 text-xs font-medium text-[#374151]">
+              <input
+                type="checkbox"
+                checked={Boolean(form[field.key])}
+                onChange={(e) => onChange(field.key, e.target.checked)}
+                className="h-4 w-4 rounded border border-[#DCDCD4]"
+              />
+              {label}
+            </label>
+          );
+        }
+        if (field.type === 'number') {
+          return (
+            <label key={field.key} className="text-xs font-medium text-[#374151]">
+              {label}
+              <input
+                type="number"
+                value={form[field.key] ?? 0}
+                onChange={(e) => onChange(field.key, e.target.value)}
+                className="mt-1 h-10 w-full rounded-lg border border-[#DCDCD4] px-3 text-sm"
+              />
+            </label>
+          );
+        }
         const common = {
           value: form[field.key] ?? '',
           onChange: (e) => onChange(field.key, e.target.value),
         };
-        const label = labelOverrides[field.key] || field.label;
         if (field.type === 'textarea') {
           return (
             <label key={field.key} className="text-xs font-medium text-[#374151] sm:col-span-2">
@@ -377,7 +492,9 @@ export function AdminPortalPage({ userSession, onSignOut, authChecking = false }
       if (status) params.status = status;
       if (config) params.sort = sort;
       let result;
-      if (config) {
+      if (config?.isStories) {
+        result = await api.getFounderStoriesAdmin(params);
+      } else if (config) {
         result = await api.getAdminCollection(config.resource, params);
       } else if (section === 'overview') {
         result = await api.getAdminOverview();
@@ -432,13 +549,20 @@ export function AdminPortalPage({ userSession, onSignOut, authChecking = false }
   const askConfirm = (title, message, action) => setConfirm({ title, message, action });
 
   const openCreate = () => {
-    const defaults = config
-      ? (config.fixedType ? { type: config.fixedType } : { type: 'grant' })
-      : section === 'blogs'
-        ? { status: 'DRAFT' }
-        : section === 'content'
-          ? { kind: 'announcement', status: 'DRAFT', sort_order: 0 }
-          : {};
+    let defaults;
+    if (config?.isStories) {
+      defaults = { category: 'FOUNDERS', featured: false, displayOrder: 0, published: false, tags: '' };
+    } else if (config?.fixedType) {
+      defaults = { type: config.fixedType };
+    } else if (config) {
+      defaults = { type: 'grant' };
+    } else if (section === 'blogs') {
+      defaults = { status: 'DRAFT' };
+    } else if (section === 'content') {
+      defaults = { kind: 'announcement', status: 'DRAFT', sort_order: 0 };
+    } else {
+      defaults = {};
+    }
     setForm({ ...defaults, status: defaults.status || 'DRAFT', featured: false, tags: '' });
     setEditingId(null);
     setFormOpen(true);
@@ -456,7 +580,14 @@ export function AdminPortalPage({ userSession, onSignOut, authChecking = false }
     const payload = { ...form };
     if (config && config.fixedType) payload.type = config.fixedType;
     let ok;
-    if (config) {
+    if (config?.isStories) {
+      ok = await runAction(
+        () => editingId
+          ? api.updateFounderStoryAdmin(editingId, payload)
+          : api.createFounderStoryAdmin(payload),
+        editingId ? 'Story updated.' : 'Story created.'
+      );
+    } else if (config) {
       ok = await runAction(
         () => editingId
           ? api.updateAdminItem(config.resource, editingId, payload)
@@ -652,6 +783,8 @@ export function AdminPortalPage({ userSession, onSignOut, authChecking = false }
                       ['Draft opportunities', data?.counts?.opportunitiesDraft],
                       ['Archived opportunities', data?.counts?.opportunitiesArchived],
                       ['Published articles', data?.counts?.blogPublished],
+                      ['Published stories', data?.counts?.storiesPublished],
+                      ['Draft stories', data?.counts?.storiesDraft],
                     ].map(([label, value]) => (
                       <div key={label} className="rounded-xl border border-[#DCDCD4] bg-white p-4">
                         <p className="text-xs font-medium text-[#6B7280]">{label}</p>
@@ -722,7 +855,7 @@ export function AdminPortalPage({ userSession, onSignOut, authChecking = false }
               )}
 
               {/* COLLECTION SECTIONS (opportunities, grants, accelerators, ...) */}
-              {config && (
+              {config && !config.isStories && (
                 <div className="mt-6 space-y-4">
                   <form onSubmit={search} className="flex flex-wrap items-center gap-2 rounded-xl border border-[#DCDCD4] bg-white p-3">
                     <div className="relative min-w-[220px] flex-1">
@@ -757,6 +890,94 @@ export function AdminPortalPage({ userSession, onSignOut, authChecking = false }
                       onRowClick={(row) => setDetail(row)}
                       emptyTitle={`No ${config.plural.toLowerCase()} yet`}
                       emptyMessage={`Create the first ${config.label.toLowerCase()} using the button above. Published records appear immediately in the public product.`}
+                    />
+                    <Pagination page={data?.page || page} total={data?.total || 0} limit={data?.limit || 20} onPage={setPage} />
+                  </div>
+                </div>
+              )}
+
+              {/* FOUNDER STORIES */}
+              {config?.isStories && (
+                <div className="mt-6 space-y-4">
+                  <form onSubmit={search} className="flex flex-wrap items-center gap-2 rounded-xl border border-[#DCDCD4] bg-white p-3">
+                    <div className="relative min-w-[220px] flex-1">
+                      <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                      <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
+                        placeholder="Search stories by title, founder or startup..."
+                        className="h-10 w-full rounded-lg border border-[#DCDCD4] pl-9 pr-3 text-sm" />
+                    </div>
+                    <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}
+                      className="h-10 rounded-lg border border-[#DCDCD4] bg-white px-3 text-sm">
+                      <option value="">All</option>
+                      <option value="PUBLISHED">Published</option>
+                      <option value="DRAFT">Drafts</option>
+                    </select>
+                    <button type="submit" className="h-10 rounded-lg bg-[#11162B] px-4 text-sm font-semibold text-white">Search</button>
+                    {(q || status) && (
+                      <button type="button" onClick={() => { setQ(''); setStatus(''); setSearchInput(''); setPage(1); }}
+                        className="h-10 rounded-lg border border-[#DCDCD4] px-3 text-sm font-semibold">Clear</button>
+                    )}
+                  </form>
+                  <div className="rounded-xl border border-[#DCDCD4] bg-white p-5">
+                    <DataTable
+                      columns={[
+                        { key: 'title', label: 'Story', render: (r) => (
+                          <div className="flex items-center gap-3">
+                            {r.thumbnailUrl ? (
+                              <img src={r.thumbnailUrl} alt="" className="h-10 w-16 shrink-0 rounded object-cover" />
+                            ) : (
+                              <div className="flex h-10 w-16 shrink-0 items-center justify-center rounded bg-[#F4F4F0]">
+                                <Film className="h-4 w-4 text-[#6B7280]" />
+                              </div>
+                            )}
+                            <div>
+                              <div className="font-semibold text-[#11162B]">{r.title}</div>
+                              <div className="text-xs text-[#6B7280]">{r.founder_name || '—'} · {r.startup_name || '—'}</div>
+                            </div>
+                          </div>
+                        ) },
+                        { key: 'category', label: 'Category' },
+                        { key: 'published', label: 'Status', render: (r) => (
+                          <StatusPill status={r.published ? 'PUBLISHED' : 'DRAFT'} />
+                        ) },
+                        { key: 'featured', label: 'Featured', render: (r) => (r.featured ? <Star className="h-4 w-4 text-amber-500" fill="currentColor" /> : '—') },
+                        { key: 'display_order', label: 'Order', render: (r) => r.display_order ?? 0 },
+                        { key: 'actions', label: 'Actions', render: (r) => (
+                          <div className="flex flex-wrap gap-1.5">
+                            <button type="button" className="rounded border border-[#DCDCD4] px-2 py-1 text-xs font-semibold" onClick={() => openEdit(r)} disabled={!can('content.update')}>
+                              <Pencil className="mr-1 inline h-3 w-3" />Edit
+                            </button>
+                            {!r.published ? (
+                              <button type="button" className="rounded border border-emerald-200 px-2 py-1 text-xs font-semibold text-emerald-700" disabled={!can('content.update')}
+                                onClick={() => runAction(() => api.publishFounderStoryAdmin(r.id), 'Story published.')}>
+                                <Eye className="mr-1 inline h-3 w-3" />Publish
+                              </button>
+                            ) : (
+                              <button type="button" className="rounded border border-[#DCDCD4] px-2 py-1 text-xs font-semibold" disabled={!can('content.update')}
+                                onClick={() => askConfirm('Unpublish story?', 'It will be removed from the public carousel immediately.', () => runAction(() => api.unpublishFounderStoryAdmin(r.id), 'Story unpublished.'))}>
+                                Unpublish
+                              </button>
+                            )}
+                            <button type="button" className="rounded border border-amber-200 px-2 py-1 text-xs font-semibold text-amber-700" disabled={!can('content.update')}
+                              onClick={() => runAction(() => api.featureFounderStoryAdmin(r.id, !r.featured), r.featured ? 'Story unfeatured.' : 'Story featured.')}>
+                              {r.featured ? 'Unfeature' : 'Feature'}
+                            </button>
+                            <button type="button" className="rounded border border-[#DCDCD4] px-2 py-1 text-xs font-semibold" disabled={!can('content.update')}
+                              onClick={() => runAction(() => api.reorderFounderStoriesAdmin(
+                                (data?.items || []).map((s, i) => s.id === r.id ? null : s.id).filter(Boolean)
+                              ), 'Reordered.')}>
+                              <ArrowUp className="mr-1 inline h-3 w-3" />Up
+                            </button>
+                            <button type="button" className="rounded border border-red-200 px-2 py-1 text-xs font-semibold text-red-700" disabled={!can('content.update')}
+                              onClick={() => askConfirm('Delete story?', 'The video and media files will also be permanently deleted.', () => runAction(() => api.deleteFounderStoryAdmin(r.id), 'Story deleted.'))}>
+                              <Trash2 className="mr-1 inline h-3 w-3" />Delete
+                            </button>
+                          </div>
+                        ) },
+                      ]}
+                      items={data?.items}
+                      emptyTitle="No founder stories yet"
+                      emptyMessage="Upload the first founder reel using the New Founder Story button above. Only Published stories appear in the public carousel."
                     />
                     <Pagination page={data?.page || page} total={data?.total || 0} limit={data?.limit || 20} onPage={setPage} />
                   </div>

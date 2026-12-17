@@ -62,7 +62,7 @@ export function EcosystemVideoSection({ stats = null }) {
           initial={shouldReduceMotion ? false : { opacity: 0, y: 18 }}
           animate={isInView || shouldReduceMotion ? { opacity: 1, y: 0 } : undefined}
           transition={{ duration: shouldReduceMotion ? 0 : 0.5, ease: [0.22, 1, 0.36, 1] }}
-          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 pt-7 pb-10 sm:rounded-3xl sm:px-10 sm:pt-10 sm:pb-14 lg:px-14 lg:pt-12 lg:pb-16"
+          className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 pt-7 pb-10 sm:rounded-2xl sm:px-10 sm:pt-10 sm:pb-14 lg:px-14 lg:pt-12 lg:pb-16"
         >
           <div aria-hidden="true" className="h-[1px] w-full bg-[var(--border)]" />
 
@@ -108,19 +108,16 @@ export function EcosystemVideoSection({ stats = null }) {
               initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
               animate={isInView || shouldReduceMotion ? { opacity: 1, y: 0 } : undefined}
               transition={{ duration: shouldReduceMotion ? 0 : 0.5, delay: shouldReduceMotion ? 0 : 0.14, ease: [0.22, 1, 0.36, 1] }}
-              className="relative aspect-video w-full overflow-hidden rounded-xl border-[1.5px] border-[#C9C7BF] bg-[#FAFAFA] sm:rounded-2xl md:w-[76%] lg:w-[76%]"
+              className="relative aspect-video w-full overflow-hidden rounded-xl border-[1.5px] border-[#E6E6E0] bg-[#FFFFFF] sm:rounded-2xl md:w-[76%] lg:w-[76%]"
             >
               <div
                 className="flex h-full w-full flex-col items-center justify-center px-6 text-center"
-                style={{
-                  background:
-                    'radial-gradient(circle at 22% 24%, rgba(232, 112, 72, 0.06), transparent 52%), radial-gradient(circle at 80% 78%, rgba(40, 16, 88, 0.04), transparent 56%), #FAFAFA',
-                }}
+                style={{ backgroundColor: '#FFFFFF' }}
               >
-                <span className="font-sans text-[11px] font-semibold tracking-[0.26em] text-[#E87048] uppercase sm:text-xs">
+                <span className="font-sans text-[11px] font-semibold tracking-[0.26em] text-[#2F3CC8] uppercase sm:text-xs">
                   STUDLYF
                 </span>
-                <h2 className="mt-3 font-serif text-[28px] leading-[1.15] tracking-[-0.02em] text-[#16140F] sm:text-[38px] lg:text-[46px]">
+                <h2 className="mt-3 font-serif text-[28px] leading-[1.15] tracking-[-0.02em] text-[#0E1012] sm:text-[38px] lg:text-[46px]">
                   Who we are.
                   <br />
                   What we do.
@@ -130,7 +127,7 @@ export function EcosystemVideoSection({ stats = null }) {
                 </p>
               </div>
             </motion.div>
-            <div aria-hidden="true" className="hidden h-[1.5px] flex-1 bg-[#D5D3CB] md:ml-4 md:block" />
+            <div aria-hidden="true" className="hidden h-[1.5px] flex-1 bg-[#E6E6E0] md:ml-4 md:block" />
           </div>
         </motion.div>
       </div>

@@ -92,6 +92,7 @@ function OnboardingForm({ role, onSessionRefresh }) {
   const auth = useAuth();
   const [form, setForm] = useState({ ...COMMON });
   const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -220,7 +221,38 @@ function OnboardingForm({ role, onSessionRefresh }) {
             <h2 className="font-serif text-xl">Basic profile</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Full name" required value={form.fullName} onChange={set('fullName')} />
-              <Field label="Profile photo URL" value={form.profileImage} onChange={set('profileImage')} placeholder="https://..." />
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase">Profile photo</label>
+                <label className="inline-flex h-11 cursor-pointer items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 text-sm text-[#2F3CC8]">
+                  {photoBusy ? 'Uploading...' : 'Upload photo (PNG/JPEG/WebP)'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setPhotoBusy(true);
+                      setError('');
+                      try {
+                        await api.uploadProfilePhoto(file);
+                        const refreshed = await api.getProfile();
+                        setForm((prev) => ({
+                          ...prev,
+                          profileImage: refreshed.user?.avatar_url || prev.profileImage,
+                        }));
+                        onSessionRefresh?.(refreshed.user, refreshed.onboarding);
+                        setNotice('Profile photo saved.');
+                      } catch (err) {
+                        setError(err?.message || 'Unable to upload profile photo.');
+                      } finally {
+                        setPhotoBusy(false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+              </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-semibold uppercase">Short bio / About</label>
                 <textarea
