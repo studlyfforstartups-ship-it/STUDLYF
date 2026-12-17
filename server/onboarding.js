@@ -28,6 +28,9 @@ function asText(value) {
 
 function asUrl(value) {
   if (value === undefined || value === null || value === '') return '';
+  if (typeof value === 'string' && value.startsWith('/api/') && !value.includes('..') && !/\s/.test(value)) {
+    return value.trim();
+  }
   return validateUrl(value, 'URL', { max: 1000 });
 }
 
@@ -54,6 +57,7 @@ export function safeUser(user) {
     role: user.role || null,
     email_verified: Boolean(user.email_verified),
     avatar_url: user.avatar_url || '',
+    avatar_file_id: user.avatar_file_id || null,
     profileImage: user.avatar_url || '',
     auth_provider: user.auth_provider || 'email',
     provider_account_id: user.provider_account_id || null,

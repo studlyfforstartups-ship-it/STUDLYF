@@ -2,20 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
-// Exercises MongoDB (in-memory MongoDB-compatible driver mode); no SQLite.
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-phase1-test-'));
 process.env.NODE_ENV = 'test';
 process.env.MONGODB_TEST_MODE = '1';
 process.env.MONGODB_DB_NAME = 'studylf-phase1-test';
-process.env.STUDLY_UPLOAD_DIR = path.join(tmpDir, 'uploads');
 process.env.JWT_SECRET = 'test-only-secret-for-phase1-1234567890';
 
-const { UPLOAD_DIR } = await import('./db.js');
 const { findOne, insertOne, deleteOne, now } = await import('./store.js');
+const { deleteObject } = await import('./storage.js');
 const { closeMongo, mongoCollection } = await import('./mongo.js');
 const { generateOfferPdfBuffer } = await import('./services/pdfService.js');
 const { app } = await import('./index.js');
@@ -100,13 +94,7 @@ test.before(async () => {
 test.after(async () => {
   for (const docId of createdDocIds) {
     const doc = await findOne('uploaded_documents', { id: docId });
-    if (doc?.stored_name) {
-      try {
-        fs.unlinkSync(`${UPLOAD_DIR}/${doc.stored_name}`);
-      } catch {
-        // ignore
-      }
-    }
+    if (doc?.gridfs_file_id) await deleteObject(doc.gridfs_file_id).catch(() => {});
     await deleteOne('uploaded_documents', { id: docId });
   }
   for (const uid of createdUserIds) {
@@ -114,7 +102,6 @@ test.after(async () => {
   }
   await new Promise((resolve) => server.close(resolve));
   await closeMongo();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 test('PDF: generates valid PDF buffer with bundled NotoSans.ttf rendering ₹', async () => {

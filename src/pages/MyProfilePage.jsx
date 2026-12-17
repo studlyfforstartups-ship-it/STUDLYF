@@ -123,11 +123,52 @@ function MyProfile() {
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs sm:p-8">
           <div className="flex flex-wrap items-start gap-5">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#EEF0FC] text-2xl font-bold text-[#2F3CC8]">
-              {data.user.avatar_url ? (
-                <img src={data.user.avatar_url} alt="" className="h-full w-full object-cover" />
-              ) : (
-                (data.user.full_name || 'S').charAt(0).toUpperCase()
+            <div className="flex flex-col items-center gap-2">
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#EEF0FC] text-2xl font-bold text-[#2F3CC8]">
+                {data.user.avatar_url ? (
+                  <img src={data.user.avatar_url} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  (data.user.full_name || 'S').charAt(0).toUpperCase()
+                )}
+              </div>
+              <label className="cursor-pointer text-xs font-semibold text-[#2F3CC8]">
+                Change photo
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setMessage('');
+                    try {
+                      await api.uploadProfilePhoto(file);
+                      await load();
+                      setMessage('Profile photo updated.');
+                    } catch (err) {
+                      setMessage(err?.message || 'Unable to upload profile photo.');
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {data.user.avatar_url && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setMessage('');
+                    try {
+                      await api.deleteProfilePhoto();
+                      await load();
+                      setMessage('Profile photo removed.');
+                    } catch (err) {
+                      setMessage(err?.message || 'Unable to remove profile photo.');
+                    }
+                  }}
+                  className="text-xs font-semibold text-[var(--text-muted)] hover:text-red-600"
+                >
+                  Remove photo
+                </button>
               )}
             </div>
             <div className="min-w-0 flex-1">
@@ -175,7 +216,6 @@ function MyProfile() {
               {[
                 ['Full name', 'fullName'],
                 ['Phone', 'phone'],
-                ['Profile photo URL', 'profileImage'],
                 ['City', 'city'],
                 ['State', 'state'],
                 ['LinkedIn', 'linkedin'],

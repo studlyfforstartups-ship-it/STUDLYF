@@ -60,6 +60,7 @@ const SIDEBAR_ITEMS = [
 ];
 
 const DOCUMENT_CATEGORIES = [
+  { value: 'startup_logo', label: 'Startup Logo' },
   { value: 'pitch_deck', label: 'Pitch Deck' },
   { value: 'business_plan', label: 'Business Plan' },
   { value: 'financials', label: 'Financial Statements' },
@@ -1860,7 +1861,7 @@ export function FounderWorkspace({
                                       if (!f) return;
                                       const up = await handleUploadDoc(
                                         f,
-                                        'assignment_submission',
+                                        'assignment_attachment',
                                         false
                                       );
                                       if (up) setAsgDocMap((prev) => ({ ...prev, [asg.id]: up.id }));
@@ -2276,15 +2277,41 @@ export function FounderWorkspace({
                                 <div className="flex items-center gap-2">
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      notifyUser(
-                                        `${d.original_name || d.originalName} (${d.category}) ready.`
-                                      )
-                                    }
+                                    onClick={async () => {
+                                      try {
+                                        await api.downloadProtectedFile(
+                                          `/api/documents/${encodeURIComponent(d.id)}`,
+                                          d.original_name || d.originalName || 'document'
+                                        );
+                                      } catch (err) {
+                                        setError(err.message);
+                                      }
+                                    }}
                                     className="rounded-lg border border-[#DCDCD4] px-3 py-1.5 text-xs font-semibold text-[#2F3CC8]"
                                   >
                                     View
                                   </button>
+                                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-[#DCDCD4] px-3 py-1.5 text-xs font-semibold text-[#2F3CC8]">
+                                    Replace
+                                    <input
+                                      type="file"
+                                      className="hidden"
+                                      onChange={async (e) => {
+                                        const file = e.target.files?.[0];
+                                        if (!file) return;
+                                        try {
+                                          await api.replaceDocument(d.id, file);
+                                          await loadWorkspace();
+                                          notifyUser(
+                                            `Replaced ${d.original_name || d.originalName || 'document'}.`
+                                          );
+                                        } catch (err) {
+                                          setError(err.message);
+                                        }
+                                        e.target.value = '';
+                                      }}
+                                    />
+                                  </label>
                                   <button
                                     type="button"
                                     onClick={() => setDeleteDocTarget(d)}
@@ -2503,13 +2530,19 @@ export function FounderWorkspace({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setWorkspace((prev) => ({
-                    ...(prev || {}),
-                    documents: (prev?.documents || []).filter((d) => d.id !== deleteDocTarget.id),
-                  }));
-                  setDeleteDocTarget(null);
-                  notifyUser('Document removed from workspace.');
+                onClick={async () => {
+                  try {
+                    await api.deleteDocument(deleteDocTarget.id);
+                    await loadWorkspace();
+                    setWorkspace((prev) => ({
+                      ...(prev || {}),
+                      documents: (prev?.documents || []).filter((d) => d.id !== deleteDocTarget.id),
+                    }));
+                    setDeleteDocTarget(null);
+                    notifyUser('Document removed from workspace.');
+                  } catch (err) {
+                    setError(err.message);
+                  }
                 }}
                 className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
               >

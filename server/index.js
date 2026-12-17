@@ -5,7 +5,7 @@ import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
-import { initSchema, UPLOAD_DIR } from './db.js';
+import { initSchema } from './db.js';
 import {
   findOne,
   find,
@@ -80,6 +80,7 @@ import {
   getEmailProviderConfig,
   sendTransactionalEmail,
 } from './services/emailService.js';
+import { requestOtp, verifyOtp, pruneOtpRecords, isOtpError } from './services/otpService.js';
 import { generateOfferPdfBuffer } from './services/pdfService.js';
 import {
   AiConfigurationError,
@@ -176,10 +177,14 @@ function createRateLimiter({ windowMs, max }) {
 
 const authLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30 });
 const aiLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20 });
+const otpRequestLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 40 });
+const otpVerifyLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 40 });
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/google', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
+app.use('/api/auth/request-otp', otpRequestLimiter);
+app.use('/api/auth/verify-otp', otpVerifyLimiter);
 app.use('/api/ai/assist', aiLimiter);
 
 // File upload rules. Buffers are written through the storage abstraction so
@@ -221,6 +226,29 @@ async function recordAudit({ actorUserId = null, actorRole = '', action, targetT
     metadata_json: JSON.stringify(metadata),
     created_at: now(),
   });
+}
+
+async function sendStorageStream(res, stream) {
+  if (!stream) throw new Error('Empty file stream.');
+  if (typeof stream.pipe === 'function') {
+    await new Promise((resolve, reject) => {
+      stream.once('error', reject);
+      stream.once('end', resolve);
+      stream.pipe(res);
+    });
+    return;
+  }
+  if (typeof stream.getReader === 'function') {
+    const reader = stream.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(Buffer.from(value));
+    }
+    res.end();
+    return;
+  }
+  res.end(Buffer.from(stream));
 }
 
 async function formatStartupRow(row, includePrivate = false) {
@@ -334,6 +362,23 @@ app.get('/api/health', async (_req, res) => {
     });
   } catch {
     res.status(503).json({ ok: false, status: 'error', error: 'Database unavailable' });
+  }
+});
+
+app.get('/api/public/avatars/:id', async (req, res) => {
+  const doc = await findOne('uploaded_documents', { id: req.params.id, category: 'profile_photo' });
+  if (!doc) return res.status(404).end();
+  res.setHeader('Content-Type', doc.mime_type);
+  if (doc.mime_type === 'image/svg+xml') {
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  }
+  try {
+    if (!(await objectExists(doc.gridfs_file_id))) return res.status(404).end();
+    await sendStorageStream(res, await getObjectStream(doc.gridfs_file_id));
+  } catch (err) {
+    console.error('[PUBLIC_AVATAR_ERROR]', { message: err?.message });
+    if (!res.headersSent) res.status(404).end();
+    else res.end();
   }
 });
 
@@ -794,6 +839,41 @@ app.post('/api/auth/google', async (req, res) => {
   }
 });
 
+app.post('/api/auth/request-otp', async (req, res) => {
+  try {
+    requireBody(req.body);
+    const result = await requestOtp({
+      email: req.body.email,
+      ip: req.ip || req.socket?.remoteAddress || 'unknown',
+    });
+    return res.json({
+      ok: true,
+      message: 'If the address is eligible, a verification code has been sent.',
+      resendAvailableAt: result.resendAvailableAt,
+    });
+  } catch (err) {
+    if (isClientError(err) || isOtpError(err)) return res.status(err.status).json(clientErrorResponse(err));
+    console.error('[AUTH_OTP_REQUEST_ERROR]', { message: err?.message });
+    return res.status(500).json({ error: 'Unable to process the request. Please try again.', code: 'SERVER_ERROR' });
+  }
+});
+
+app.post('/api/auth/verify-otp', async (req, res) => {
+  try {
+    requireBody(req.body);
+    const result = await verifyOtp({
+      email: req.body.email,
+      code: req.body.code,
+      ip: req.ip || req.socket?.remoteAddress || 'unknown',
+    });
+    return res.json({ token: result.token, user: result.user, onboarding: result.onboarding });
+  } catch (err) {
+    if (isClientError(err) || isOtpError(err)) return res.status(err.status).json(clientErrorResponse(err));
+    console.error('[AUTH_OTP_VERIFY_ERROR]', { message: err?.message });
+    return res.status(500).json({ error: 'Unable to verify the code. Please try again.', code: 'SERVER_ERROR' });
+  }
+});
+
 app.post('/api/auth/logout', requireAuth, async (req, res) => {
   const revoked = await revokeToken(req.authToken);
   res.json({ ok: revoked });
@@ -1200,18 +1280,8 @@ app.get('/api/public/logos/:id', async (req, res) => {
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
   }
   try {
-    if (!(await objectExists(doc.stored_name))) return res.status(404).end();
-    const stream = await getObjectStream(doc.stored_name);
-    if (stream && typeof stream.pipe === 'function') stream.pipe(res);
-    else if (stream && typeof stream.getReader === 'function') {
-      const reader = stream.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        res.write(Buffer.from(value));
-      }
-      res.end();
-    } else res.end(Buffer.from(stream));
+    if (!(await objectExists(doc.gridfs_file_id))) return res.status(404).end();
+    await sendStorageStream(res, await getObjectStream(doc.gridfs_file_id));
   } catch (err) {
     console.error('[PUBLIC_LOGO_ERROR]', { message: err?.message });
     if (!res.headersSent) res.status(404).end();
@@ -1278,8 +1348,14 @@ app.post('/api/documents/upload', requireAuth, upload.single('file'), async (req
   const ownerId = req.user.id;
   const key = buildObjectKey({ ownerId, mimetype: req.file.mimetype });
 
+  let stored;
   try {
-    await putObject({ key, body: req.file.buffer, mimetype: req.file.mimetype });
+    stored = await putObject({
+      key,
+      body: req.file.buffer,
+      mimetype: req.file.mimetype,
+      metadata: { owner_user_id: ownerId, category },
+    });
   } catch (err) {
     console.error('[STORAGE_UPLOAD_ERROR]', { message: err?.message });
     return res.status(502).json({ error: 'File storage is temporarily unavailable.' });
@@ -1288,16 +1364,22 @@ app.post('/api/documents/upload', requireAuth, upload.single('file'), async (req
   const docId = newId('doc');
   const createdAt = now();
 
-  await insertOne('uploaded_documents', {
-    id: docId,
-    owner_user_id: ownerId,
-    original_name: req.file.originalname,
-    stored_name: key,
-    mime_type: req.file.mimetype,
-    size_bytes: req.file.size,
-    category,
-    created_at: createdAt,
-  });
+  try {
+    await insertOne('uploaded_documents', {
+      id: docId,
+      owner_user_id: ownerId,
+      original_name: req.file.originalname,
+      gridfs_file_id: stored.fileId,
+      mime_type: req.file.mimetype,
+      size_bytes: req.file.size,
+      category,
+      created_at: createdAt,
+      updated_at: createdAt,
+    });
+  } catch (err) {
+    await deleteObject(stored.fileId).catch(() => {});
+    throw err;
+  }
 
   return res.status(201).json({
     id: docId,
@@ -1354,7 +1436,7 @@ app.get('/api/documents/:id', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!(await objectExists(doc.stored_name))) {
+    if (!(await objectExists(doc.gridfs_file_id))) {
       return res.status(404).json({ error: 'File missing on storage.' });
     }
   } catch (err) {
@@ -1377,20 +1459,7 @@ app.get('/api/documents/:id', requireAuth, async (req, res) => {
   }
   res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(doc.original_name)}"`);
   try {
-    const stream = await getObjectStream(doc.stored_name);
-    if (stream && typeof stream.pipe === 'function') {
-      stream.pipe(res);
-    } else if (stream && typeof stream.getReader === 'function') {
-      const reader = stream.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        res.write(Buffer.from(value));
-      }
-      res.end();
-    } else {
-      res.end(Buffer.from(stream));
-    }
+    await sendStorageStream(res, await getObjectStream(doc.gridfs_file_id));
   } catch (err) {
     console.error('[STREAM_ERROR]', { message: err?.message });
     if (!res.headersSent) res.status(502).json({ error: 'Unable to serve this file.' });
@@ -1411,7 +1480,7 @@ app.delete('/api/documents/:id', requireAuth, async (req, res) => {
   }
 
   try {
-    await deleteObject(doc.stored_name);
+    await deleteObject(doc.gridfs_file_id);
   } catch (err) {
     console.error('[STORAGE_DELETE_ERROR]', { message: err?.message });
     return res.status(502).json({ error: 'File storage is temporarily unavailable.' });
@@ -1449,24 +1518,42 @@ app.put('/api/documents/:id/replace', requireAuth, upload.single('file'), async 
   }
 
   const key = buildObjectKey({ ownerId: doc.owner_user_id, mimetype: req.file.mimetype });
+  let stored;
   try {
-    await putObject({ key, body: req.file.buffer, mimetype: req.file.mimetype });
+    stored = await putObject({
+      key,
+      body: req.file.buffer,
+      mimetype: req.file.mimetype,
+      metadata: { owner_user_id: doc.owner_user_id, category: doc.category },
+    });
   } catch (err) {
     console.error('[STORAGE_REPLACE_ERROR]', { message: err?.message });
     return res.status(502).json({ error: 'File storage is temporarily unavailable.' });
   }
-  const previousKey = doc.stored_name;
-  await updateOne('uploaded_documents', { id: doc.id }, {
-    $set: {
-      original_name: req.file.originalname,
-      stored_name: key,
-      mime_type: req.file.mimetype,
-      size_bytes: req.file.size,
-      updated_at: now(),
-    },
-  });
+
+  const previousFileId = doc.gridfs_file_id;
+  let updated;
   try {
-    if (previousKey && previousKey !== key) await deleteObject(previousKey);
+    updated = await updateOne('uploaded_documents', { id: doc.id, gridfs_file_id: previousFileId }, {
+      $set: {
+        original_name: req.file.originalname,
+        gridfs_file_id: stored.fileId,
+        mime_type: req.file.mimetype,
+        size_bytes: req.file.size,
+        updated_at: now(),
+      },
+    });
+  } catch (err) {
+    await deleteObject(stored.fileId).catch(() => {});
+    console.error('[STORAGE_REPLACE_METADATA_ERROR]', { message: err?.message });
+    return res.status(502).json({ error: 'Unable to update the document. Please try again.' });
+  }
+  if (updated.matchedCount !== 1) {
+    await deleteObject(stored.fileId).catch(() => {});
+    return res.status(409).json({ error: 'This document was changed elsewhere. Please reload and try again.' });
+  }
+  try {
+    if (previousFileId && previousFileId !== stored.fileId) await deleteObject(previousFileId);
   } catch (err) {
     console.error('[STORAGE_CLEANUP_ERROR]', { message: err?.message });
   }
@@ -1485,6 +1572,107 @@ app.put('/api/documents/:id/replace', requireAuth, upload.single('file'), async 
     sizeBytes: req.file.size,
     category: doc.category,
   });
+});
+
+const PROFILE_PHOTO_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+app.post('/api/profile/photo', requireAuth, upload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No valid file provided.' });
+  try {
+    validateStorageUpload(req.file);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+  if (!PROFILE_PHOTO_MIME.has(req.file.mimetype) || !hasMagicBytes(req.file.buffer, req.file.mimetype)) {
+    return res.status(400).json({ error: 'Profile photos must be a valid PNG, JPEG or WebP image.' });
+  }
+
+  const ownerId = req.user.id;
+  const previous = await findOne('uploaded_documents', { owner_user_id: ownerId, category: 'profile_photo' });
+  const key = buildObjectKey({ ownerId, mimetype: req.file.mimetype });
+  let stored;
+  try {
+    stored = await putObject({
+      key,
+      body: req.file.buffer,
+      mimetype: req.file.mimetype,
+      metadata: { owner_user_id: ownerId, category: 'profile_photo' },
+    });
+  } catch (err) {
+    console.error('[PROFILE_PHOTO_UPLOAD_ERROR]', { message: err?.message });
+    return res.status(502).json({ error: 'File storage is temporarily unavailable.' });
+  }
+
+  const docId = newId('doc');
+  const timestamp = now();
+  try {
+    await insertOne('uploaded_documents', {
+      id: docId,
+      owner_user_id: ownerId,
+      original_name: req.file.originalname,
+      gridfs_file_id: stored.fileId,
+      mime_type: req.file.mimetype,
+      size_bytes: req.file.size,
+      category: 'profile_photo',
+      created_at: timestamp,
+      updated_at: timestamp,
+    });
+  } catch (err) {
+    await deleteObject(stored.fileId).catch(() => {});
+    throw err;
+  }
+
+  const avatarUrl = `/api/public/avatars/${docId}`;
+  await updateOne('users', { id: ownerId }, {
+    $set: { avatar_url: avatarUrl, avatar_file_id: docId, updated_at: timestamp },
+  });
+  for (const table of ['founder_profiles', 'investor_profiles', 'mentors', 'experts']) {
+    await updateMany(table, { user_id: ownerId }, { $set: { profile_image_url: avatarUrl } });
+  }
+  if (previous) {
+    await deleteObject(previous.gridfs_file_id).catch(() => {});
+    await deleteOne('uploaded_documents', { id: previous.id });
+  }
+  await recordAudit({
+    actorUserId: ownerId,
+    actorRole: req.user.role,
+    action: 'PROFILE_PHOTO_UPDATED',
+    targetType: 'uploaded_document',
+    targetId: docId,
+  });
+  return res.json({
+    id: docId,
+    avatarUrl,
+    originalName: req.file.originalname,
+    mimeType: req.file.mimetype,
+    sizeBytes: req.file.size,
+  });
+});
+
+app.delete('/api/profile/photo', requireAuth, async (req, res) => {
+  const user = await findOne('users', { id: req.user.id });
+  const doc = user?.avatar_file_id
+    ? await findOne('uploaded_documents', { id: user.avatar_file_id, owner_user_id: req.user.id })
+    : await findOne('uploaded_documents', { owner_user_id: req.user.id, category: 'profile_photo' });
+  if (!doc) return res.status(404).json({ error: 'No profile photo to remove.' });
+
+  await deleteObject(doc.gridfs_file_id).catch(() => {});
+  await deleteOne('uploaded_documents', { id: doc.id });
+  await updateOne('users', { id: req.user.id }, {
+    $set: { updated_at: now() },
+    $unset: { avatar_url: '', avatar_file_id: '' },
+  });
+  for (const table of ['founder_profiles', 'investor_profiles', 'mentors', 'experts']) {
+    await updateMany(table, { user_id: req.user.id }, { $unset: { profile_image_url: '' } });
+  }
+  await recordAudit({
+    actorUserId: req.user.id,
+    actorRole: req.user.role,
+    action: 'PROFILE_PHOTO_REMOVED',
+    targetType: 'uploaded_document',
+    targetId: doc.id,
+  });
+  return res.json({ ok: true });
 });
 
 // ------------------------------------------------------------------
@@ -3338,9 +3526,10 @@ async function bootstrap() {
     if (process.env.MONGODB_TEST_MODE === '1' || !isTest) {
       // Production fails clearly if MongoDB is not configured. No SQLite fallback.
       await connectMongo();
+      await pruneOtpRecords();
       if (process.env.NODE_ENV === 'production') requireMongoConfig();
     }
-    initStorage(UPLOAD_DIR);
+    initStorage();
     if (!isTest) {
 
       // Railway/container hosting routes traffic to 0.0.0.0 on the injected PORT.

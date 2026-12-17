@@ -23,7 +23,8 @@ export const MONGO_COLLECTIONS = Object.freeze([
   'uploaded_documents', 'data_sources', 'activity_history', 'audit_logs',
   'email_logs', 'institution_profiles', 'field_provenance', 'consent_records',
   'auth_revocations', 'schema_meta', 'opportunities', 'blog_posts',
-  'admin_permissions', 'content_items', 'map_markers',
+  'admin_permissions', 'content_items', 'map_markers', 'email_otps',
+  'studlyf_files.files', 'studlyf_files.chunks',
 ]);
 
 const INDEXES = [
@@ -91,6 +92,11 @@ const INDEXES = [
   ['auth_revocations', { token_hash: 1 }, { unique: true }],
   ['auth_revocations', { expires_at: 1 }, {}],
   ['email_logs', { created_at: -1 }, {}],
+  ['email_otps', { email: 1 }, { unique: true }],
+  ['email_otps', { ip_hash: 1, created_at: 1 }, {}],
+  ['email_otps', { expires_at: 1 }, {}],
+  ['studlyf_files.files', { filename: 1 }, {}],
+  ['studlyf_files.chunks', { files_id: 1, n: 1 }, { unique: true }],
   ['ai_conversations', { user_id: 1 }, {}],
   ['schema_meta', { key: 1 }, { unique: true }],
 ];

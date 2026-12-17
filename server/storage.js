@@ -1,22 +1,13 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { Readable } from 'node:stream';
+import { requireMongoConfig, isMongoConfigured } from './mongo.js';
 import {
-  S3Client,
-  PutObjectCommand,
-  GetObjectCommand,
-  DeleteObjectCommand,
-  HeadObjectCommand,
-} from '@aws-sdk/client-s3';
-
-/**
- * Storage abstraction. Railway/local filesystem is never treated as permanent
- * production storage. Metadata stays in the database; binaries stay here.
- *
- * Providers: 'local' (development only), 's3' (production, S3-compatible).
- * Credentials are read from server-side environment variables only.
- */
+  BUCKET_NAME,
+  writeFile,
+  openDownloadStream,
+  fileExists,
+  deleteFile,
+  resetGridFs,
+} from './services/gridfs.js';
 
 export const ALLOWED_MIME = new Set([
   'application/pdf',
@@ -29,60 +20,28 @@ export const ALLOWED_MIME = new Set([
   'text/csv',
 ]);
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-
-let provider = null;
-let s3 = null;
-let bucket = '';
-let localDir = '';
+export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 export function storageConfig() {
-  return {
-    provider: process.env.STORAGE_PROVIDER || 'local',
-    bucket: process.env.STORAGE_BUCKET || '',
-    region: process.env.STORAGE_REGION || '',
-    endpoint: process.env.STORAGE_ENDPOINT || '',
-    forcePathStyle: String(process.env.STORAGE_FORCE_PATH_STYLE || '').toLowerCase() === 'true',
-  };
+  return { provider: 'gridfs', bucketName: BUCKET_NAME };
 }
 
 export function requireStorageConfig() {
-  const cfg = storageConfig();
-  if (process.env.NODE_ENV === 'production' && cfg.provider !== 's3') {
-    throw new Error('Production requires STORAGE_PROVIDER=s3 and object-storage credentials. Startup aborted.');
-  }
-  if (cfg.provider === 's3' && !cfg.bucket) {
-    throw new Error('STORAGE_BUCKET is required for s3 storage. Startup aborted.');
-  }
-  return cfg;
+  if (process.env.NODE_ENV === 'production') requireMongoConfig();
+  return storageConfig();
 }
 
-export function initStorage(localUploadDir) {
-  const cfg = requireStorageConfig();
-  provider = cfg.provider;
-  localDir = path.resolve(localUploadDir || process.env.STUDLY_UPLOAD_DIR || path.resolve(process.cwd(), 'server/uploads'));
-  fs.mkdirSync(localDir, { recursive: true });
-
-  if (provider === 's3') {
-    s3 = new S3Client({
-      region: cfg.region || 'auto',
-      ...(cfg.endpoint ? { endpoint: cfg.endpoint, forcePathStyle: cfg.forcePathStyle } : {}),
-      ...(process.env.STORAGE_ACCESS_KEY_ID && process.env.STORAGE_SECRET_ACCESS_KEY
-        ? {
-            credentials: {
-              accessKeyId: process.env.STORAGE_ACCESS_KEY_ID,
-              secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY,
-            },
-          }
-        : {}),
-    });
-    bucket = cfg.bucket;
-  }
-  return provider;
+export function initStorage() {
+  requireStorageConfig();
+  return 'gridfs';
 }
 
 export function getStorageProvider() {
-  return provider;
+  return 'gridfs';
+}
+
+export function isStorageConfigured() {
+  return isMongoConfigured();
 }
 
 export function validateUpload({ mimetype, size, originalName }) {
@@ -103,7 +62,6 @@ export function validateUpload({ mimetype, size, originalName }) {
   }
 }
 
-/** Creates an opaque, traversal-safe object key. Never derived from user filenames. */
 export function buildObjectKey({ ownerId = 'system', mimetype = 'application/octet-stream' } = {}) {
   const extByMime = {
     'application/pdf': '.pdf',
@@ -128,66 +86,29 @@ export function hasMagicBytes(buffer, mimetype) {
   return true;
 }
 
-function localPath(key) {
-  const base = path.basename(key);
-  const resolved = path.resolve(localDir, base);
-  if (!resolved.startsWith(localDir + path.sep)) {
-    const err = new Error('Invalid storage key.');
-    err.status = 400;
-    throw err;
-  }
-  return resolved;
+export async function putObject({ key, body, mimetype, metadata = {} }) {
+  const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  const fileId = await writeFile({
+    filename: key,
+    contentType: mimetype,
+    metadata: { ...metadata, original_key: key },
+    buffer: bytes,
+  });
+  return { fileId, key, size: bytes.length };
 }
 
-export async function putObject({ key, body, mimetype }) {
-  const buffer = Buffer.isBuffer(body) ? body : Buffer.from(body);
-  if (provider === 's3') {
-    await s3.send(new PutObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      Body: buffer,
-      ContentType: mimetype,
-      ServerSideEncryption: 'AES256',
-    }));
-    return { key, size: buffer.length };
-  }
-  await fs.promises.writeFile(localPath(key), buffer);
-  return { key, size: buffer.length };
+export async function getObjectStream(fileId) {
+  return openDownloadStream(fileId);
 }
 
-export async function getObjectStream(key) {
-  if (provider === 's3') {
-    const result = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-    return result.Body;
-  }
-  if (!fs.existsSync(localPath(key))) {
-    const err = new Error('File not found.');
-    err.status = 404;
-    throw err;
-  }
-  return Readable.toWeb(fs.createReadStream(localPath(key)));
+export async function objectExists(fileId) {
+  return fileExists(fileId);
 }
 
-export async function objectExists(key) {
-  if (provider === 's3') {
-    try {
-      await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  return fs.existsSync(localPath(key));
+export async function deleteObject(fileId) {
+  await deleteFile(fileId);
 }
 
-export async function deleteObject(key) {
-  if (provider === 's3') {
-    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-    return;
-  }
-  await fs.promises.unlink(localPath(key)).catch(() => {});
-}
-
-export async function closeStorage() {
-  if (s3) s3.destroy();
+export function closeStorage() {
+  resetGridFs();
 }

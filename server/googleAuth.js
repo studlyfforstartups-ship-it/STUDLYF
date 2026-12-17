@@ -41,7 +41,7 @@ async function fetchGoogleJwks(forceRefresh = false) {
  * Cryptographically verifies a Google OpenID Connect ID token against Google's
  * official JWKS, validating signature, issuer, audience, expiration, and email_verified.
  */
-export async function verifyGoogleIdToken(idToken, expectedClientId) {
+async function verifyGoogleIdTokenImpl(idToken, expectedClientId) {
   if (!expectedClientId) {
     const err = new Error('Google OAuth is not configured on the server (missing GOOGLE_CLIENT_ID).');
     err.code = 'GOOGLE_OAUTH_NOT_CONFIGURED';
@@ -112,4 +112,18 @@ export async function verifyGoogleIdToken(idToken, expectedClientId) {
     picture: typeof payload.picture === 'string' ? payload.picture : '',
     emailVerified: true,
   };
+}
+
+let tokenVerifier = verifyGoogleIdTokenImpl;
+
+export function setGoogleTokenVerifier(verifier) {
+  tokenVerifier = typeof verifier === 'function' ? verifier : verifyGoogleIdTokenImpl;
+}
+
+export function resetGoogleTokenVerifier() {
+  tokenVerifier = verifyGoogleIdTokenImpl;
+}
+
+export async function verifyGoogleIdToken(idToken, expectedClientId) {
+  return tokenVerifier(idToken, expectedClientId);
 }

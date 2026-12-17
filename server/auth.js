@@ -17,7 +17,7 @@ function isPlaceholderSecret(value) {
   );
 }
 
-function getJwtSecret() {
+export function getJwtSecret() {
   const configured = process.env.JWT_SECRET;
 
   // Production must never silently fall back to a default, placeholder or

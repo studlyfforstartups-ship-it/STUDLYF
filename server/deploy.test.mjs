@@ -8,12 +8,9 @@
  * data or external database is touched.
  */
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-deploy-test-'));
 const port = 34000 + Math.floor(Math.random() * 2000);
 const base = `http://127.0.0.1:${port}`;
 const results = [];
@@ -38,7 +35,6 @@ const env = {
   PORT: String(port),
   JWT_SECRET: 'production-test-secret-1234567890abcdef',
   FRONTEND_ORIGIN: 'https://stud-lyf.vercel.app',
-  STUDLY_UPLOAD_DIR: path.join(tmpDir, 'uploads'),
 };
 
 const child = spawn(process.execPath, ['server/index.js'], {
@@ -95,13 +91,13 @@ try {
     assert.match(output, /MONGODB_URI|MONGODB_DB_NAME/);
   });
 
-  await check('production requires STORAGE_PROVIDER=s3', async () => {
+  await check('storage is GridFS-backed and requires MongoDB in production', async () => {
     const storage = await import('./storage.js');
+    assert.equal(storage.storageConfig().provider, 'gridfs');
     const previous = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
-    delete process.env.STORAGE_PROVIDER;
     try {
-      assert.throws(() => storage.requireStorageConfig(), /STORAGE_PROVIDER=s3/);
+      assert.throws(() => storage.requireStorageConfig(), /MONGODB_URI|MONGODB_DB_NAME/);
     } finally {
       process.env.NODE_ENV = previous;
     }
@@ -167,7 +163,6 @@ try {
   if (child.exitCode === null) child.kill('SIGKILL');
 } finally {
   console.log(results.join('\n'));
-  fs.rmSync(tmpDir, { recursive: true, force: true });
   if (results.some((line) => line.startsWith('FAIL'))) process.exitCode = 1;
   else console.log(`\nAll ${results.length} deployment smoke tests passed.`);
 }

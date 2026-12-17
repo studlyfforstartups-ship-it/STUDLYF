@@ -354,14 +354,14 @@ export function FounderPage({
     try {
       const res = await api.uploadDocument(
         file,
-        kind === 'pitchDeck' ? 'pitch_deck' : 'logo'
+        kind === 'pitchDeck' ? 'pitch_deck' : 'startup_logo'
       );
-      if (res?.document?.id) {
+      if (res?.id) {
         if (kind === 'pitchDeck') {
-          setPitchDeckDocId(res.document.id);
+          setPitchDeckDocId(res.id);
           setPitchDeckName(file.name);
         } else {
-          setLogoDocId(res.document.id);
+          setLogoDocId(res.id);
           setLogoName(file.name);
         }
       }

@@ -43,9 +43,9 @@ try {
     process.env.NODE_ENV = previous;
   });
 
-  await check('collection map covers all 38 application domains', () => {
-    assert.equal(mongo.MONGO_COLLECTIONS.length, 38);
-    for (const name of ['users', 'opportunities', 'map_markers', 'audit_logs', 'uploaded_documents']) {
+  await check('collection map covers all 41 application domains including GridFS buckets', () => {
+    assert.equal(mongo.MONGO_COLLECTIONS.length, 41);
+    for (const name of ['users', 'opportunities', 'map_markers', 'audit_logs', 'uploaded_documents', 'email_otps', 'studlyf_files.files', 'studlyf_files.chunks']) {
       assert.ok(mongo.MONGO_COLLECTIONS.includes(name));
     }
   });
@@ -88,11 +88,17 @@ try {
     assert.equal(await store.findOne('audit_logs', { id }), null);
   });
 
-  await check('production storage provider must be s3', () => {
+  await check('storage is GridFS-backed and production requires MongoDB configuration', () => {
+    assert.equal(storage.storageConfig().provider, 'gridfs');
+    assert.equal(storage.getStorageProvider(), 'gridfs');
     const previous = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
-    delete process.env.STORAGE_PROVIDER;
-    assert.throws(() => storage.requireStorageConfig(), /STORAGE_PROVIDER=s3/);
+    assert.throws(() => storage.requireStorageConfig(), /MONGODB_URI|MONGODB_DB_NAME/);
+    process.env.MONGODB_URI = 'mongodb://example.invalid';
+    process.env.MONGODB_DB_NAME = 'studlyf';
+    assert.equal(storage.requireStorageConfig().provider, 'gridfs');
+    delete process.env.MONGODB_URI;
+    delete process.env.MONGODB_DB_NAME;
     process.env.NODE_ENV = previous;
   });
 

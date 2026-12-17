@@ -21,6 +21,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studylf-mongo-integration-
 process.env.STUDLY_UPLOAD_DIR = path.join(tmpDir, 'uploads');
 
 const { findOne, find, insertOne, count } = await import('./store.js');
+const { fileExists, getFileInfo } = await import('./services/gridfs.js');
 const { signToken } = await import('./auth.js');
 const { closeMongo } = await import('./mongo.js');
 const { app } = await import('./index.js');
@@ -248,7 +249,7 @@ test('upload category allowlist rejects arbitrary/private-escalating categories'
   assert.equal(res.data.code, 'INVALID_CATEGORY');
 });
 
-test('document replacement and deletion keep MongoDB metadata and object storage in sync', async () => {
+test('GridFS replacement and deletion keep file bytes and MongoDB metadata in sync', async () => {
   const email = `replace-${Date.now()}@test.local`;
   const reg = await request('POST', '/api/auth/register', { body: payloadForLogout(email) });
   assert.equal(reg.status, 201);
@@ -260,7 +261,9 @@ test('document replacement and deletion keep MongoDB metadata and object storage
   assert.equal(upload.status, 201);
   const docId = upload.data.id;
   const first = await findOne('uploaded_documents', { id: docId });
-  assert.ok(first.stored_name);
+  assert.ok(first.gridfs_file_id);
+  assert.equal(await fileExists(first.gridfs_file_id), true);
+  assert.match((await getFileInfo(first.gridfs_file_id)).filename, /^uploads\//);
 
   const replacement = new FormData();
   replacement.append('file', new Blob(['%PDF-1.4\n%second'], { type: 'application/pdf' }), 'second.pdf');
@@ -270,12 +273,15 @@ test('document replacement and deletion keep MongoDB metadata and object storage
   assert.equal(replaced.status, 200, JSON.stringify(replaced.data));
   const second = await findOne('uploaded_documents', { id: docId });
   assert.equal(second.original_name, 'second.pdf');
-  assert.notEqual(second.stored_name, first.stored_name);
-  assert.equal(await findOne('uploaded_documents', { id: docId, stored_name: first.stored_name }), null);
+  assert.notEqual(second.gridfs_file_id, first.gridfs_file_id);
+  assert.equal(await findOne('uploaded_documents', { id: docId, gridfs_file_id: first.gridfs_file_id }), null);
+  assert.equal(await fileExists(first.gridfs_file_id), false);
+  assert.equal(await fileExists(second.gridfs_file_id), true);
 
   const del = await request('DELETE', `/api/documents/${docId}`, { token: reg.data.token });
   assert.equal(del.status, 200);
   assert.equal(await findOne('uploaded_documents', { id: docId }), null);
+  assert.equal(await fileExists(second.gridfs_file_id), false);
 });
 
 test('logout revokes the session server-side', async () => {

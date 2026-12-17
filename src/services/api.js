@@ -257,6 +257,10 @@ export const api = {
   me: () => apiFetch('/api/auth/me'),
   googleLogin: (credential) =>
     apiFetch('/api/auth/google', { method: 'POST', body: JSON.stringify({ credential }) }),
+  requestOtp: (email) =>
+    apiFetch('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ email }) }),
+  verifyOtp: (email, code) =>
+    apiFetch('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ email, code }) }),
   logout: () => apiFetch('/api/auth/logout', { method: 'POST' }),
 
   // Onboarding & profiles
@@ -276,9 +280,22 @@ export const api = {
     fd.append('category', category);
     return apiFetch('/api/documents/upload', { method: 'POST', body: fd });
   },
+  replaceDocument: (id, file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return apiFetch(`/api/documents/${encodeURIComponent(id)}/replace`, { method: 'PUT', body: fd });
+  },
+  deleteDocument: (id) => apiFetch(`/api/documents/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  uploadProfilePhoto: (file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return apiFetch('/api/profile/photo', { method: 'POST', body: fd });
+  },
+  deleteProfilePhoto: () => apiFetch('/api/profile/photo', { method: 'DELETE' }),
   // Protected files are fetched with an Authorization header and exposed to the
   // browser through a short-lived object URL. Tokens never enter a URL.
   fetchProtectedBlob: (path, options = {}) => apiFetchBlob(path, options),
+  downloadProtectedFile,
 
   // Network Requests & Mentor/Expert Workspace
   requestNetworkSession: (payload) =>
