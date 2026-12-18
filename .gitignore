@@ -4,7 +4,4 @@ dist/
 .env.local
 .env.*.local
 .env.example.save
-
-# Runtime data: never commit databases, backups, secrets or uploaded files.
-server/data/
-server/uploads/
+server/data/.jwt_secret
