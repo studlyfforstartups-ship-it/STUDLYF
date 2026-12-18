@@ -42,8 +42,8 @@ export function initSchema() {
       full_name TEXT NOT NULL,
       email TEXT NOT NULL UNIQUE,
       phone TEXT,
-      password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('founder', 'investor', 'mentor', 'expert', 'institution', 'admin')),
+      password_hash TEXT,
+      role TEXT CHECK(role IS NULL OR role IN ('founder', 'investor', 'mentor', 'expert', 'institution', 'admin')),
       email_verified INTEGER NOT NULL DEFAULT 0,
       reset_token TEXT,
       reset_expires_at TEXT,
@@ -494,6 +494,50 @@ export function initSchema() {
   runSafeMigrations();
 }
 
+function relaxUsersRoleConstraint() {
+  const columns = db.prepare('PRAGMA table_info(users)').all();
+  const role = columns.find((column) => column.name === 'role');
+  const passwordHash = columns.find((column) => column.name === 'password_hash');
+  if (!role || !passwordHash || (!role.notnull && !passwordHash.notnull)) return;
+
+  db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE users_rebuilt (
+        id TEXT PRIMARY KEY,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        phone TEXT,
+        password_hash TEXT,
+        role TEXT CHECK(role IS NULL OR role IN ('founder', 'investor', 'mentor', 'expert', 'institution', 'admin')),
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        reset_token TEXT,
+        reset_expires_at TEXT,
+        created_at TEXT NOT NULL,
+        google_id TEXT,
+        avatar_url TEXT
+      );
+      INSERT INTO users_rebuilt (
+        id, full_name, email, phone, password_hash, role,
+        email_verified, reset_token, reset_expires_at, created_at, google_id, avatar_url
+      )
+      SELECT
+        id, full_name, email, phone, password_hash, role,
+        email_verified, reset_token, reset_expires_at, created_at, google_id, avatar_url
+      FROM users;
+      DROP TABLE users;
+      ALTER TABLE users_rebuilt RENAME TO users;
+      COMMIT;
+    `);
+  } catch (err) {
+    try { db.exec('ROLLBACK;'); } catch { /* ignore */ }
+    console.error('[USERS_SCHEMA_MIGRATION_ERROR]', err?.message);
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+}
+
 function runSafeMigrations() {
   // 1. Safe non-destructive column additions on existing tables
   ensureColumn('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');
@@ -501,6 +545,7 @@ function runSafeMigrations() {
   ensureColumn('users', 'reset_expires_at', 'TEXT');
   ensureColumn('users', 'google_id', 'TEXT');
   ensureColumn('users', 'avatar_url', 'TEXT');
+  relaxUsersRoleConstraint();
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;');
 
   ensureColumn('investor_profiles', 'is_verified', 'INTEGER NOT NULL DEFAULT 0');

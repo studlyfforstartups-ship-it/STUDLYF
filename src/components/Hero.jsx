@@ -11,7 +11,7 @@ const EASE_OUT_EXPO = [0.22, 1, 0.36, 1];
  * Architectural Split-Screen Hero (Althor + Mind Wave + Aurelia synthesis):
  * - Stone alabaster canvas (#F4F4F0) with subtle dashed architectural framing
  * - Left (~55%): Interactive India Map centerpiece with single cobalt accent (#3B49DF)
- * - Right (~45%): Instrument Serif display headline + Inter Tight body + mono eyebrow
+ * - Right (~45%): DM Sans display headline + DM Sans body + mono eyebrow
  */
 export const Hero = React.forwardRef(function Hero(
   {
@@ -70,20 +70,18 @@ export const Hero = React.forwardRef(function Hero(
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() => onOpenAuth?.('login')}
+              <Link
+                to="/login"
                 className="studylf-btn-secondary px-3.5 py-1.5 font-sans text-[12px] font-medium tracking-[0.04em] sm:px-4 sm:text-[13px]"
               >
                 Login
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenAuth?.('founder')}
+              </Link>
+              <Link
+                to="/signup"
                 className="studylf-btn-primary px-3.5 py-1.5 font-sans text-[12px] font-medium tracking-[0.04em] sm:px-4 sm:text-[13px]"
               >
                 Join STUDLYF
-              </button>
+              </Link>
             </>
           )}
         </div>

@@ -335,3 +335,40 @@ test('Grants: excludes closed SISFS by default and includes when includeClosed=t
   const incData = await inc.json();
   assert.equal(incData.grants.some((g) => g.id === 'grant-sisfs'), true);
 });
+
+test('Password auth: role-less signup creates a user and password login works', async () => {
+  const email = `sec-password-${suffix}@example.in`;
+  const registerRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: 'Password@2026', fullName: 'Password Signup Test' }),
+  });
+  assert.equal(registerRes.status, 201);
+  const registered = await registerRes.json();
+  assert.equal(registered.user.role, null);
+  assert.ok(registered.token);
+  createdUserIds.push(registered.user.id);
+
+  const duplicate = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: 'Password@2026', fullName: 'Duplicate Test' }),
+  });
+  assert.equal(duplicate.status, 409);
+
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: 'Password@2026' }),
+  });
+  assert.equal(loginRes.status, 200);
+  const loggedIn = await loginRes.json();
+  assert.equal(loggedIn.user.id, registered.user.id);
+
+  const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: 'WrongPassword@2026' }),
+  });
+  assert.equal(badLogin.status, 401);
+});

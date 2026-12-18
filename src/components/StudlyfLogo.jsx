@@ -1,5 +1,4 @@
 import React from 'react';
-import studylfLogoImg from '../assets/studylf-logo.png';
 
 const SIZE_CLASSES = {
   sm: 'h-4 sm:h-5',
@@ -9,8 +8,8 @@ const SIZE_CLASSES = {
 };
 
 /**
- * Renders the official founder-provided STUDLYF logo as a transparent PNG
- * with solid black letterforms and preserved aspect ratio.
+ * Renders the official STUDLYF wordmark asset at its natural proportions.
+ * The asset is served from public/brand so the exact supplied artwork is used.
  */
 export function StudlyfLogo({
   size = 'md',
@@ -22,7 +21,7 @@ export function StudlyfLogo({
 
   const logoImg = (
     <img
-      src={studylfLogoImg}
+      src="/brand/studlyf-logo.png"
       alt="STUDLYF"
       decoding="async"
       className={`${imgHeight} w-auto shrink-0 object-contain select-none`}

@@ -22,6 +22,9 @@ import { StartupLogo } from '../components/StartupLogo';
 
 export function getVerificationBadge(startup) {
   const raw = String(startup?.verificationStatus || '').toLowerCase();
+  if (startup?.isSample || raw.includes('illustrative')) {
+    return { label: 'Illustrative showcase', tone: 'bg-[#F4F4F0] text-[#4E5258] border-[#DCDCD4]', icon: Layers };
+  }
   if (startup?.isVerified || raw.includes('verified public') || raw === 'verified') {
     return { label: 'Verified', tone: 'bg-[#EEF0FC] text-[#2F3CC8] border-[#2F3CC8]/25', icon: ShieldCheck };
   }

@@ -20,6 +20,7 @@ import { STARTUP_JOURNEY_STAGES } from '../data/startupJourneyData';
 import './StartupJourney.css';
 
 const STORAGE_KEY = 'studylf_startup_journey_stage';
+const AUTO_ROTATE_MS = 4000;
 
 const STAGE_ICONS = {
   idea: Lightbulb,
@@ -59,6 +60,8 @@ export function StartupJourney({ onNavigateSection }) {
 
   const [activeIndex, setActiveIndex] = useState(resolveInitialStageIndex);
   const [direction, setDirection] = useState(1);
+  const [isPaused, setIsPaused] = useState(false);
+  const [rotationKey, setRotationKey] = useState(0);
   const tabRefs = useRef([]);
   const hasInteractedRef = useRef(false);
 
@@ -74,9 +77,20 @@ export function StartupJourney({ onNavigateSection }) {
       hasInteractedRef.current = true;
       setDirection(clamped > activeIndex ? 1 : -1);
       setActiveIndex(clamped);
+      setRotationKey((value) => value + 1);
     },
     [activeIndex, totalStages]
   );
+
+  useEffect(() => {
+    if (isPaused || totalStages <= 1) return undefined;
+    const intervalMs = shouldReduceMotion ? AUTO_ROTATE_MS * 2 : AUTO_ROTATE_MS;
+    const timer = window.setInterval(() => {
+      setDirection(1);
+      setActiveIndex((index) => (index + 1) % totalStages);
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [activeIndex, isPaused, rotationKey, shouldReduceMotion, totalStages]);
 
   useEffect(() => {
     try {
@@ -171,6 +185,12 @@ export function StartupJourney({ onNavigateSection }) {
       id="startup-journey"
       aria-labelledby="startup-journey-heading"
       className="sj-section studylf-section-anchor"
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') setIsPaused(true);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse') setIsPaused(false);
+      }}
     >
       <div className="studylf-container">
         {/* Section Header + Progress Indicator */}

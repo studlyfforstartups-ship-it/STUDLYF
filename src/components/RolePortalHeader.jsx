@@ -71,20 +71,18 @@ export function RolePortalHeader({
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() => onOpenAuth?.('login')}
+              <Link
+                to="/login"
                 className="studylf-btn-secondary rounded-lg px-2.5 py-1.5 font-sans text-[11.5px] font-medium tracking-[0.03em] sm:px-4 sm:text-[12.5px]"
               >
                 Login
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenAuth?.(portal.authMode)}
+              </Link>
+              <Link
+                to="/signup"
                 className="studylf-btn-primary rounded-lg px-2.5 py-1.5 font-sans text-[11.5px] font-medium tracking-[0.03em] sm:px-4 sm:text-[12.5px]"
               >
                 Join STUDLYF
-              </button>
+              </Link>
             </>
           )}
         </div>

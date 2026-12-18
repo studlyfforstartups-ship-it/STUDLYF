@@ -36,6 +36,16 @@ const faviconLogo = (domain) =>
   `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
 
 /**
+ * Provenance applied only to public-map showcase entries.
+ * These are illustrative ecosystem examples — not STUDLYF platform records.
+ */
+const ILLUSTRATIVE_SHOWCASE = {
+  isSample: true,
+  verificationStatus: 'Illustrative showcase entry (not a STUDLYF record)',
+  sourceName: 'STUDLYF illustrative ecosystem showcase',
+};
+
+/**
  * Structured startup dataset grouped by verified headquarters state.
  * Keyed by official Indian state name (matching @svg-maps/india `location.name`).
  */
@@ -116,6 +126,102 @@ export const STARTUP_DATABASE_BY_STATE = {
       founders: 'Tarun Mehta & Swapnil Jain',
       popularityScore: 90,
     },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'phonepe-showcase',
+      name: 'PhonePe',
+      industry: 'FinTech',
+      logo: faviconLogo('phonepe.com'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://www.phonepe.com',
+      shortDescription:
+        'Digital payments and financial services platform serving India’s merchant and consumer ecosystem.',
+      founders: 'Sameer Nigam, Rahul Chari & Burzin Engineer',
+      popularityScore: 92,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'meesho-showcase',
+      name: 'Meesho',
+      industry: 'E-commerce',
+      logo: faviconLogo('meesho.com'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://www.meesho.com',
+      shortDescription:
+        'Social commerce marketplace connecting small resellers and entrepreneurs with nationwide buyers.',
+      founders: 'Vidit Aatrey & Sanjeev Barnwal',
+      popularityScore: 91,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'byjus-showcase',
+      name: 'BYJU’S',
+      industry: 'EdTech',
+      logo: faviconLogo('byjus.com'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://byjus.com',
+      shortDescription:
+        'Technology-led learning platform for school and competitive-exam preparation across India.',
+      founders: 'Byju Raveendran & Divya Gokulnath',
+      popularityScore: 89,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'groww-showcase',
+      name: 'Groww',
+      industry: 'FinTech',
+      logo: faviconLogo('groww.in'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://groww.in',
+      shortDescription:
+        'Digital investment platform simplifying mutual funds, stocks, and long-term wealth building.',
+      founders: 'Lalit Singh, Harsh Jain & Ish Bharadwaj',
+      popularityScore: 88,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'cred-showcase',
+      name: 'CRED',
+      industry: 'FinTech',
+      logo: faviconLogo('cred.club'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://cred.club',
+      shortDescription:
+        'Members-only credit-card payments and rewards community for India’s financially aware consumers.',
+      founders: 'Kunal Shah',
+      popularityScore: 87,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'rapido-showcase',
+      name: 'Rapido',
+      industry: 'E-commerce',
+      logo: faviconLogo('rapido.in'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Series A',
+      website: 'https://rapido.in',
+      shortDescription:
+        'Bike taxi and hyperlocal ride-hailing network connecting commuters across Indian cities.',
+      founders: 'Aravind Sanka, Pavan Guntupalli & Rishikesh SR',
+      popularityScore: 84,
+    },
   ],
   Telangana: [
     {
@@ -162,6 +268,22 @@ export const STARTUP_DATABASE_BY_STATE = {
         'Full-stack space engineering company delivering satellite platforms, orbital deployers, and ground stations.',
       founders: 'Sanjay Nekkanti, Chaitanya Dora Surapureddy, Abhay Egoor & Krishna Teja Penamakuru',
       popularityScore: 88,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'greenko-showcase',
+      name: 'Greenko',
+      industry: 'CleanTech',
+      logo: faviconLogo('greenko.com'),
+      headquarters: 'Hyderabad',
+      stateName: 'Telangana',
+      stateId: 'tg',
+      stage: 'Growth / Public',
+      website: 'https://greenko.com',
+      shortDescription:
+        'Renewable-energy and pumped-storage platform building India’s round-the-clock clean power capacity.',
+      founders: 'Anil Chalamalasetty & Mahesh Kolli',
+      popularityScore: 86,
     },
   ],
   Maharashtra: [
@@ -224,6 +346,54 @@ export const STARTUP_DATABASE_BY_STATE = {
         'Omnichannel baby, maternity, and kids products platform headquartered in Pune.',
       founders: 'Supam Maheshwari & Amitava Saha',
       popularityScore: 89,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'bookmyshow-showcase',
+      name: 'BookMyShow',
+      industry: 'E-commerce',
+      logo: faviconLogo('bookmyshow.com'),
+      headquarters: 'Mumbai',
+      stateName: 'Maharashtra',
+      stateId: 'mh',
+      stage: 'Growth / Public',
+      website: 'https://in.bookmyshow.com',
+      shortDescription:
+        'Entertainment discovery and ticketing platform for films, live events, and experiences.',
+      founders: 'Ashish Hemrajani, Parikshit Dar & Rajesh Balpande',
+      popularityScore: 88,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'zepto-showcase',
+      name: 'Zepto',
+      industry: 'E-commerce',
+      logo: faviconLogo('zepto.ninja'),
+      headquarters: 'Mumbai',
+      stateName: 'Maharashtra',
+      stateId: 'mh',
+      stage: 'Growth / Public',
+      website: 'https://zepto.ninja',
+      shortDescription:
+        'Quick-commerce network delivering everyday groceries and essentials to Indian homes in minutes.',
+      founders: 'Aadit Palicha & Kaivalya Vohra',
+      popularityScore: 85,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'druva-showcase',
+      name: 'Druva',
+      industry: 'SaaS',
+      logo: faviconLogo('druva.com'),
+      headquarters: 'Pune',
+      stateName: 'Maharashtra',
+      stateId: 'mh',
+      stage: 'Growth / Public',
+      website: 'https://www.druva.com',
+      shortDescription:
+        'Cloud-native data protection and compliance platform trusted by global enterprises.',
+      founders: 'Jaspreet Singh, Amit Khanuja & Sharad Agarwal',
+      popularityScore: 84,
     },
   ],
   Haryana: [
@@ -302,6 +472,22 @@ export const STARTUP_DATABASE_BY_STATE = {
       founders: 'Yashish Dahiya, Alok Bansal & Avaneesh Nirjar',
       popularityScore: 90,
     },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'mobikwik-showcase',
+      name: 'MobiKwik',
+      industry: 'FinTech',
+      logo: faviconLogo('mobikwik.com'),
+      headquarters: 'Gurugram',
+      stateName: 'Haryana',
+      stateId: 'hr',
+      stage: 'Growth / Public',
+      website: 'https://www.mobikwik.com',
+      shortDescription:
+        'Digital wallet, payments, and consumer-credit platform serving India’s merchants and households.',
+      founders: 'Bipin Preet Singh & Upasana Taku',
+      popularityScore: 86,
+    },
   ],
   Delhi: [
     {
@@ -333,6 +519,38 @@ export const STARTUP_DATABASE_BY_STATE = {
         'AI-enabled shipping aggregation, fulfillment, and checkout software for D2C merchants.',
       founders: 'Saahil Goel, Gautam Kapoor & Vishesh Khurana',
       popularityScore: 90,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'snapdeal-showcase',
+      name: 'Snapdeal',
+      industry: 'E-commerce',
+      logo: faviconLogo('snapdeal.com'),
+      headquarters: 'New Delhi',
+      stateName: 'Delhi',
+      stateId: 'dl',
+      stage: 'Growth / Public',
+      website: 'https://www.snapdeal.com',
+      shortDescription:
+        'Value-focused online marketplace connecting India’s small businesses and national buyers.',
+      founders: 'Kunal Bahl & Rohit Bansal',
+      popularityScore: 85,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'mapmyindia-showcase',
+      name: 'MapmyIndia',
+      industry: 'DeepTech',
+      logo: faviconLogo('mapmyindia.com'),
+      headquarters: 'New Delhi',
+      stateName: 'Delhi',
+      stateId: 'dl',
+      stage: 'Growth / Public',
+      website: 'https://www.mapmyindia.com',
+      shortDescription:
+        'Indian digital mapping, geospatial, and location-intelligence platform powering connected mobility.',
+      founders: 'Rakesh Verma',
+      popularityScore: 83,
     },
   ],
   'Uttar Pradesh': [
@@ -381,6 +599,22 @@ export const STARTUP_DATABASE_BY_STATE = {
       founders: 'Dinesh Agarwal & Brijesh Agrawal',
       popularityScore: 89,
     },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'shopclues-showcase',
+      name: 'ShopClues',
+      industry: 'E-commerce',
+      logo: faviconLogo('shopclues.com'),
+      headquarters: 'Noida',
+      stateName: 'Uttar Pradesh',
+      stateId: 'up',
+      stage: 'Growth / Public',
+      website: 'https://www.shopclues.com',
+      shortDescription:
+        'Online marketplace connecting value-conscious shoppers with small and mid-sized sellers.',
+      founders: 'Sanjay Sethi, Radhika Aggarwal & Sandeep Komaravelly',
+      popularityScore: 82,
+    },
   ],
   'Tamil Nadu': [
     {
@@ -427,6 +661,22 @@ export const STARTUP_DATABASE_BY_STATE = {
         'Low-code and no-code enterprise workflow automation platform headquartered in Chennai.',
       founders: 'Suresh Sambandam',
       popularityScore: 87,
+    },
+    {
+      ...ILLUSTRATIVE_SHOWCASE,
+      id: 'freshworks-showcase',
+      name: 'Freshworks',
+      industry: 'SaaS',
+      logo: faviconLogo('freshworks.com'),
+      headquarters: 'Chennai',
+      stateName: 'Tamil Nadu',
+      stateId: 'tn',
+      stage: 'Growth / Public',
+      website: 'https://www.freshworks.com',
+      shortDescription:
+        'Global customer-experience and IT service-management software suite built from Chennai.',
+      founders: 'Girish Mathrubootham & Shan Krishnasamy',
+      popularityScore: 90,
     },
   ],
   Gujarat: [

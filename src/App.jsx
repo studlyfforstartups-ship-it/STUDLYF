@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { SAMPLE_STARTUPS } from './data/ecosystemData';
 import { api, setStoredToken } from './services/api';
+import { destinationAfterAuth } from './lib/authFlow';
 import {
   clearLocalSession,
   getLocalSession,
@@ -13,7 +14,7 @@ import { EcosystemAudienceSection } from './components/EcosystemAudienceSection'
 import { OpportunitiesNetwork } from './components/OpportunitiesNetwork';
 import { AboutSection } from './components/AboutSection';
 import { Footer } from './components/Footer';
-import { AuthJoinModal, LegalInfoModal, StartupDetailModal } from './components/Modals';
+import { LegalInfoModal, StartupDetailModal } from './components/Modals';
 import { ReelsSection } from './components/ReelsSection';
 import { StartupNewsSection } from './components/StartupNewsSection';
 import { StartupJourney } from './components/StartupJourney';
@@ -63,6 +64,41 @@ const TemplatesPage = lazy(() =>
     default: m.TemplatesPage,
   }))
 );
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage').then((m) => ({
+    default: m.LoginPage,
+  }))
+);
+const SignupPage = lazy(() =>
+  import('./pages/SignupPage').then((m) => ({
+    default: m.SignupPage,
+  }))
+);
+const OnboardingWelcome = lazy(() =>
+  import('./pages/onboarding/OnboardingWelcome').then((m) => ({
+    default: m.OnboardingWelcome,
+  }))
+);
+const OnboardingAbout = lazy(() =>
+  import('./pages/onboarding/OnboardingAbout').then((m) => ({
+    default: m.OnboardingAbout,
+  }))
+);
+const OnboardingComplete = lazy(() =>
+  import('./pages/onboarding/OnboardingComplete').then((m) => ({
+    default: m.OnboardingComplete,
+  }))
+);
+const OnboardingRole = lazy(() =>
+  import('./pages/onboarding/OnboardingRole').then((m) => ({
+    default: m.OnboardingRole,
+  }))
+);
+const OnboardingProfile = lazy(() =>
+  import('./pages/onboarding/OnboardingProfile').then((m) => ({
+    default: m.OnboardingProfile,
+  }))
+);
 
 const InvestorWorkspace = lazy(() =>
   import('./components/workspaces/InvestorWorkspace').then((m) => ({
@@ -102,6 +138,9 @@ export default function App() {
   const isOpportunitiesRoute = location.pathname === '/opportunities';
   const isTemplatesRoute = location.pathname === '/templates';
   const isAboutRoute = location.pathname === '/about';
+  // Auth and onboarding routes render their own full-screen layout — no shared navbar/footer
+  const isAuthRoute = ['/login', '/signup', '/auth'].some((p) => location.pathname === p || location.pathname.startsWith(p + '/'));
+  const isOnboardingRoute = location.pathname === '/onboarding' || location.pathname.startsWith('/onboarding/');
 
   const [startups, setStartups] = useState(SAMPLE_STARTUPS);
   const [loadingStartups, setLoadingStartups] = useState(true);
@@ -114,7 +153,6 @@ export default function App() {
   const [savedIds, setSavedIds] = useState(['razorpay']);
   const [viewCounts, setViewCounts] = useState({});
   const [selectedStartup, setSelectedStartup] = useState(null);
-  const [authModalMode, setAuthModalMode] = useState(null);
   const [legalModalType, setLegalModalType] = useState(null);
   const [userSession, setUserSession] = useState(() => getLocalSession());
   const [authChecking, setAuthChecking] = useState(false);
@@ -128,6 +166,15 @@ export default function App() {
     }
     setWorkspaceOpenState(open);
   }, []);
+
+  // All registration CTAs open the dedicated signup page; login CTAs open /login.
+  const openAuth = useCallback(
+    (mode) => {
+      const loginModes = ['login', 'signin', 'recovery'];
+      navigate(loginModes.includes(mode) ? '/login' : '/signup');
+    },
+    [navigate]
+  );
 
   // Scroll-triggered navigation: hidden at top while India Map Hero fills 100svh, and hidden inside fullscreen drawing footer
   const heroRef = useRef(null);
@@ -420,7 +467,11 @@ export default function App() {
     setLocalSession(user, remember);
     setUserSession(user);
     refreshPublicData();
-    if (['investor', 'founder', 'mentor', 'expert', 'admin'].includes(user?.role)) {
+    // Do not swap to the workspace while onboarding is still in progress.
+    if (
+      !location.pathname.startsWith('/onboarding') &&
+      ['investor', 'founder', 'mentor', 'expert', 'admin'].includes(user?.role)
+    ) {
       setWorkspaceOpen(true);
     }
   };
@@ -432,8 +483,10 @@ export default function App() {
     setWorkspaceOpen(false);
   };
 
-  // Render dedicated SaaS Workspace when open
-  if (workspaceOpen && userSession?.role === 'investor') {
+  // Render dedicated SaaS Workspace when open (auth/onboarding pages always stay reachable)
+  const showWorkspace = workspaceOpen && !isAuthRoute && !isOnboardingRoute;
+
+  if (showWorkspace && userSession?.role === 'investor') {
     return (
       <Suspense
         fallback={
@@ -452,7 +505,7 @@ export default function App() {
     );
   }
 
-  if (workspaceOpen && userSession?.role === 'founder') {
+  if (showWorkspace && userSession?.role === 'founder') {
     return (
       <Suspense
         fallback={
@@ -472,7 +525,7 @@ export default function App() {
     );
   }
 
-  if (workspaceOpen && (userSession?.role === 'mentor' || userSession?.role === 'expert')) {
+  if (showWorkspace && (userSession?.role === 'mentor' || userSession?.role === 'expert')) {
     return (
       <Suspense
         fallback={
@@ -490,7 +543,7 @@ export default function App() {
     );
   }
 
-  if (workspaceOpen && userSession?.role === 'institution') {
+  if (showWorkspace && userSession?.role === 'institution') {
     return (
       <Suspense
         fallback={
@@ -507,7 +560,7 @@ export default function App() {
     );
   }
 
-  if (workspaceOpen && userSession?.role === 'admin') {
+  if (showWorkspace && userSession?.role === 'admin') {
     return (
       <Suspense
         fallback={
@@ -547,7 +600,7 @@ export default function App() {
       showBackHome={!isHomeRoute}
       onNavigateSection={handleNavigateSection}
       onNavigateRoute={(path) => navigate(path)}
-      onOpenAuth={(mode) => setAuthModalMode(mode)}
+      onOpenAuth={(mode) => openAuth(mode)}
       userSession={userSession}
       onOpenWorkspace={() => setWorkspaceOpen(true)}
       onSignOut={handleSignOut}
@@ -556,15 +609,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
-      {!isHomeRoute && (
+      {!isHomeRoute && !isAuthRoute && !isOnboardingRoute && (
         <RolePortalHeader
           hidden={footerActive}
           userSession={userSession}
-          onOpenAuth={(mode) => setAuthModalMode(mode)}
+          onOpenAuth={(mode) => openAuth(mode)}
           onOpenWorkspace={() => setWorkspaceOpen(true)}
         />
       )}
-      {!isHomeRoute && navbarEl}
+      {!isHomeRoute && !isAuthRoute && !isOnboardingRoute && navbarEl}
 
       <main>
         <ErrorBoundary>
@@ -581,10 +634,10 @@ export default function App() {
                     viewCounts={viewCounts}
                     onToggleSave={handleToggleSave}
                     onViewDetails={handleViewDetails}
-                    onOpenFounderJoin={() => setAuthModalMode('founder')}
+                    onOpenFounderJoin={() => openAuth('founder')}
                     isDetailOpen={Boolean(selectedStartup)}
                     userSession={userSession}
-                    onOpenAuth={(mode) => setAuthModalMode(mode)}
+                    onOpenAuth={(mode) => openAuth(mode)}
                     onOpenWorkspace={() => setWorkspaceOpen(true)}
                   />
 
@@ -608,7 +661,7 @@ export default function App() {
                     onJoinMentor={() =>
                       userSession?.role === 'mentor'
                         ? setWorkspaceOpen(true)
-                        : setAuthModalMode('mentor')
+                        : openAuth('mentor')
                     }
                   />
 
@@ -616,19 +669,19 @@ export default function App() {
                   <OpportunitiesNetwork
                     opportunities={opportunities}
                     userSession={userSession}
-                    onOpenAuth={(mode) => setAuthModalMode(mode)}
+                    onOpenAuth={(mode) => openAuth(mode)}
                     onOpenWorkspace={() => setWorkspaceOpen(true)}
                     onApplyGrant={() => {
                       if (userSession?.role === 'founder') setWorkspaceOpen(true);
-                      else setAuthModalMode('founder');
+                      else openAuth('founder');
                     }}
                     onApplyInvestor={() => {
                       if (userSession?.role === 'founder') setWorkspaceOpen(true);
-                      else setAuthModalMode('founder');
+                      else openAuth('founder');
                     }}
                     onRequestNetwork={() => {
                       if (userSession) setWorkspaceOpen(true);
-                      else setAuthModalMode('founder');
+                      else openAuth('founder');
                     }}
                   />
 
@@ -640,8 +693,8 @@ export default function App() {
 
                   {/* 7. About STUDYLF */}
                   <AboutSection
-                    onJoinFounder={() => setAuthModalMode('founder')}
-                    onJoinInvestor={() => setAuthModalMode('investor')}
+                    onJoinFounder={() => openAuth('founder')}
+                    onJoinInvestor={() => openAuth('investor')}
                   />
                 </>
               }
@@ -666,7 +719,7 @@ export default function App() {
                     onToggleSave={handleToggleSave}
                     userSession={userSession}
                     onAuthSuccess={handleAuthSuccess}
-                    onOpenAuth={(mode) => setAuthModalMode(mode)}
+                    onOpenAuth={(mode) => openAuth(mode)}
                     onOpenWorkspace={() => setWorkspaceOpen(true)}
                   />
                 </Suspense>
@@ -688,7 +741,7 @@ export default function App() {
                     savedIds={savedIds}
                     onToggleSave={handleToggleSave}
                     userSession={userSession}
-                    onOpenAuth={(mode) => setAuthModalMode(mode)}
+                    onOpenAuth={(mode) => openAuth(mode)}
                     onOpenWorkspace={() => setWorkspaceOpen(true)}
                   />
                 </Suspense>
@@ -710,7 +763,7 @@ export default function App() {
                     startups={startups}
                     userSession={userSession}
                     onAuthSuccess={handleAuthSuccess}
-                    onOpenAuth={(mode) => setAuthModalMode(mode)}
+                    onOpenAuth={(mode) => openAuth(mode)}
                     onOpenWorkspace={() => setWorkspaceOpen(true)}
                     onStartupCreated={refreshPublicData}
                   />
@@ -732,7 +785,7 @@ export default function App() {
                     startups={startups}
                     opportunities={opportunities}
                     userSession={userSession}
-                    onOpenAuth={(mode) => setAuthModalMode(mode)}
+                    onOpenAuth={(mode) => openAuth(mode)}
                     onOpenWorkspace={() => setWorkspaceOpen(true)}
                   />
                 </Suspense>
@@ -752,7 +805,7 @@ export default function App() {
                   <OpportunitiesPage
                     opportunities={opportunities}
                     userSession={userSession}
-                    onOpenAuth={(mode) => setAuthModalMode(mode)}
+                    onOpenAuth={(mode) => openAuth(mode)}
                     onOpenWorkspace={() => setWorkspaceOpen(true)}
                   />
                 </Suspense>
@@ -771,7 +824,7 @@ export default function App() {
                 >
                   <AboutPage
                     userSession={userSession}
-                    onOpenAuth={(mode) => setAuthModalMode(mode)}
+                    onOpenAuth={(mode) => openAuth(mode)}
                     onOpenWorkspace={() => setWorkspaceOpen(true)}
                   />
                 </Suspense>
@@ -877,34 +930,100 @@ export default function App() {
               }
             />
 
+            {/* ── Auth pages (no navbar/footer) ── */}
+            <Route
+              path="/login"
+              element={
+                <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
+                  <LoginPage onAuthSuccess={handleAuthSuccess} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/signup"
+              element={
+                <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
+                  <SignupPage onAuthSuccess={handleAuthSuccess} />
+                </Suspense>
+              }
+            />
+            <Route path="/auth" element={<Navigate to="/login" replace />} />
+
+            {/* ── Onboarding pages (no navbar/footer) ── */}
+            <Route
+              path="/onboarding"
+              element={
+                <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
+                  <OnboardingWelcome userSession={userSession} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/onboarding/about"
+              element={
+                <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
+                  <OnboardingAbout userSession={userSession} onAuthSuccess={handleAuthSuccess} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/onboarding/role"
+              element={
+                <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
+                  <OnboardingRole userSession={userSession} onAuthSuccess={handleAuthSuccess} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/onboarding/profile"
+              element={
+                <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
+                  <OnboardingProfile userSession={userSession} onAuthSuccess={handleAuthSuccess} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/onboarding/complete"
+              element={
+                <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
+                  <OnboardingComplete
+                    userSession={userSession}
+                    onOpenWorkspace={() => {
+                      setWorkspaceOpen(true);
+                      navigate(destinationAfterAuth(userSession, false, null), { replace: true });
+                    }}
+                  />
+                </Suspense>
+              }
+            />
+
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </ErrorBoundary>
       </main>
 
-      <Footer
-        onOpenInfo={(type) => setLegalModalType(type)}
-        onNavigateSection={handleNavigateSection}
-        onActiveChange={setFooterActive}
-      />
+      {!isAuthRoute && !isOnboardingRoute && (
+        <Footer
+          onOpenInfo={(type) => setLegalModalType(type)}
+          onNavigateSection={handleNavigateSection}
+          onActiveChange={setFooterActive}
+        />
+      )}
 
-      {/* Modals */}
-      <StartupDetailModal
-        startup={selectedStartup}
-        isSaved={selectedStartup ? savedIds.includes(selectedStartup.id) : false}
-        onToggleSave={handleToggleSave}
-        onClose={() => setSelectedStartup(null)}
-        userSession={userSession}
-        onOpenAuth={(mode) => setAuthModalMode(mode)}
-      />
-
-      <AuthJoinModal
-        mode={authModalMode}
-        onClose={() => setAuthModalMode(null)}
-        onAuthSuccess={handleAuthSuccess}
-      />
-
-      <LegalInfoModal infoType={legalModalType} onClose={() => setLegalModalType(null)} />
+      {/* Modals — not shown on auth/onboarding */}
+      {!isAuthRoute && !isOnboardingRoute && (
+        <>
+          <StartupDetailModal
+            startup={selectedStartup}
+            isSaved={selectedStartup ? savedIds.includes(selectedStartup.id) : false}
+            onToggleSave={handleToggleSave}
+            onClose={() => setSelectedStartup(null)}
+            userSession={userSession}
+            onOpenAuth={(mode) => openAuth(mode)}
+          />
+          <LegalInfoModal infoType={legalModalType} onClose={() => setLegalModalType(null)} />
+        </>
+      )}
     </div>
   );
 }

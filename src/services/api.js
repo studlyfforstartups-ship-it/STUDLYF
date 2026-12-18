@@ -163,6 +163,16 @@ export const api = {
   resetPassword: (payload) =>
     apiFetch('/api/auth/reset-password', { method: 'POST', body: JSON.stringify(payload) }),
   me: () => apiFetch('/api/auth/me'),
+  setRole: (role) =>
+    apiFetch('/api/auth/role', { method: 'PATCH', body: JSON.stringify({ role }) }),
+  // OTP email authentication
+  requestOtp: (email) =>
+    apiFetch('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ email }) }),
+  verifyOtp: (email, code) =>
+    apiFetch('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ email, code }) }),
+  // Google Sign-In (GSI credential token)
+  googleLogin: (credential) =>
+    apiFetch('/api/auth/google', { method: 'POST', body: JSON.stringify({ credential }) }),
 
   // File Uploads
   uploadDocument: async (file, category = 'general') => {

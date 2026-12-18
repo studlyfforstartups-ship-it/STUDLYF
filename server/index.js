@@ -1,3 +1,4 @@
+import './env.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,6 +67,8 @@ app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/google', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
+app.use('/api/auth/request-otp', authLimiter);
+app.use('/api/auth/verify-otp', authLimiter);
 app.use('/api/ai/assist', aiLimiter);
 
 // File upload rules
@@ -283,8 +286,11 @@ app.post('/api/auth/register', async (req, res) => {
       linkedin,
     } = req.body || {};
 
-    // Public registration never permits 'admin' role escalation
-    if (!['founder', 'investor', 'mentor', 'expert', 'institution'].includes(role)) {
+    // Role is optional for the simple email + password signup flow.
+    // Public registration never permits 'admin' role escalation.
+    const requestedRole = typeof role === 'string' && role.trim() ? role.trim() : null;
+    const ALLOWED_REGISTRATION_ROLES = ['founder', 'investor', 'mentor', 'expert', 'institution'];
+    if (requestedRole && !ALLOWED_REGISTRATION_ROLES.includes(requestedRole)) {
       return res.status(400).json({ error: 'Invalid registration role.' });
     }
     if (
@@ -315,9 +321,9 @@ app.post('/api/auth/register', async (req, res) => {
       db.prepare(`
         INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, created_at)
         VALUES (?, ?, ?, ?, ?, ?, 0, ?)
-      `).run(userId, fullName.trim(), normalizedEmail, phone?.trim() || '', passwordHash, role, now);
+      `).run(userId, fullName.trim(), normalizedEmail, phone?.trim() || '', passwordHash, requestedRole, now);
 
-      if (role === 'founder') {
+      if (requestedRole === 'founder') {
         if (!startupName?.trim() || !industry?.trim() || !headquarters?.trim() || !startupDescription?.trim()) {
           throw new Error('VALIDATION:Startup name, industry, headquarters, and description are required.');
         }
@@ -380,7 +386,7 @@ app.post('/api/auth/register', async (req, res) => {
         if (logoDocId) {
           db.prepare('UPDATE uploaded_documents SET owner_user_id = ? WHERE id = ?').run(userId, logoDocId);
         }
-      } else if (role === 'investor') {
+      } else if (requestedRole === 'investor') {
         db.prepare(`
           INSERT INTO investor_profiles (
             user_id, organization, investor_type, website, location,
@@ -411,7 +417,7 @@ app.post('/api/auth/register', async (req, res) => {
           'Primary Watchlist',
           now
         );
-      } else if (role === 'mentor') {
+      } else if (requestedRole === 'mentor') {
         db.prepare(`
           INSERT INTO mentors (
             id, user_id, name, email, experience_years, expertise, industry,
@@ -430,7 +436,7 @@ app.post('/api/auth/register', async (req, res) => {
           availability?.trim() || 'By Appointment',
           linkedin?.trim() || ''
         );
-      } else if (role === 'expert') {
+      } else if (requestedRole === 'expert') {
         db.prepare(`
           INSERT INTO experts (
             id, user_id, name, email, category, experience_years, expertise,
@@ -463,7 +469,7 @@ app.post('/api/auth/register', async (req, res) => {
 
     recordAudit({
       actorUserId: userId,
-      actorRole: role,
+      actorRole: requestedRole || 'member',
       action: 'USER_REGISTERED',
       targetType: 'user',
       targetId: userId,
@@ -474,7 +480,7 @@ app.post('/api/auth/register', async (req, res) => {
       recipientEmail: normalizedEmail,
       type: 'registration',
       title: 'Welcome to STUDYLF',
-      body: `Hello ${fullName.trim()}, your ${role} account on STUDYLF has been registered.`,
+      body: `Hello ${fullName.trim()}, your ${requestedRole || 'member'} account on STUDYLF has been registered.`,
     });
 
     const user = db
@@ -562,11 +568,249 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
-app.post('/api/auth/google', (_req, res) => {
-  return res.status(410).json({
-    error: 'Google authentication is disabled. Please sign in with your email and password.',
-    code: 'GOOGLE_AUTH_DISABLED',
-  });
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const { credential } = req.body || {};
+    if (!credential || typeof credential !== 'string') {
+      return res.status(400).json({ error: 'Missing Google credential token.', code: 'MISSING_CREDENTIAL' });
+    }
+
+    const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+    if (!clientId) {
+      return res.status(503).json({
+        error: 'Google Sign-In is not configured on the server (missing GOOGLE_CLIENT_ID).',
+        code: 'GOOGLE_NOT_CONFIGURED',
+      });
+    }
+
+    const { verifyGoogleIdToken } = await import('./googleAuth.js');
+    let googleUser;
+    try {
+      googleUser = await verifyGoogleIdToken(credential, clientId);
+    } catch (verifyErr) {
+      return res.status(401).json({
+        error: verifyErr?.message || 'Invalid Google credentials.',
+        code: verifyErr?.code || 'INVALID_GOOGLE_TOKEN',
+      });
+    }
+
+    const normalizedEmail = googleUser.email.toLowerCase().trim();
+    const now = new Date().toISOString();
+
+    let user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE email = ?').get(normalizedEmail);
+
+    if (!user) {
+      const userId = `usr-${crypto.randomUUID()}`;
+      db.prepare(`
+        INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, avatar_url, created_at)
+        VALUES (?, ?, ?, '', NULL, NULL, 1, ?, ?)
+      `).run(userId, googleUser.name || normalizedEmail.split('@')[0], normalizedEmail, googleUser.picture || '', now);
+      user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(userId);
+    } else if (!user.email_verified) {
+      db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(user.id);
+      user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(user.id);
+    }
+
+    const needsOnboarding = !user.role;
+    const token = signToken(user);
+    return res.json({ token, user, needsOnboarding });
+  } catch (err) {
+    console.error('[AUTH_GOOGLE_ERROR]', { message: err?.message });
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
+});
+
+// ------------------------------------------------------------------
+// OTP EMAIL AUTHENTICATION
+// ------------------------------------------------------------------
+const otpRequestLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 10 });
+const otpVerifyLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 15 });
+app.use('/api/auth/request-otp', otpRequestLimiter);
+app.use('/api/auth/verify-otp', otpVerifyLimiter);
+
+app.post('/api/auth/request-otp', async (req, res) => {
+  try {
+    const rawEmail = req.body?.email;
+    if (typeof rawEmail !== 'string' || !rawEmail.trim()) {
+      return res.status(400).json({ error: 'Please provide a valid email address.', code: 'MISSING_EMAIL' });
+    }
+    const EMAIL_RE = /^[^\s@]+@([^\s@.]+\.)+[^\s@.]{2,}$/;
+    const normalizedEmail = rawEmail.trim().toLowerCase();
+    if (!EMAIL_RE.test(normalizedEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.', code: 'INVALID_EMAIL' });
+    }
+
+    const emailCfg = getEmailProviderConfig();
+    if (!emailCfg.configured) {
+      return res.status(503).json({
+        error: 'Email delivery is not configured on the server. Set RESEND_API_KEY or SMTP credentials.',
+        code: 'EMAIL_NOT_CONFIGURED',
+      });
+    }
+
+    // Rate-limit: max 5 OTPs per email per hour
+    const windowStart = new Date(Date.now() - 3600000).toISOString();
+    const recentCount = db.prepare(
+      "SELECT COUNT(*) as n FROM email_logs WHERE recipient_email = ? AND event_type = 'email_otp' AND created_at >= ?"
+    ).get(normalizedEmail, windowStart)?.n || 0;
+
+    if (recentCount >= 5) {
+      return res.status(429).json({
+        error: 'Too many verification requests for this email. Please try again in an hour.',
+        code: 'RATE_LIMITED',
+      });
+    }
+
+    // Resend cooldown: 60 seconds between requests
+    const lastOtp = db.prepare(
+      "SELECT created_at FROM email_logs WHERE recipient_email = ? AND event_type = 'email_otp' ORDER BY created_at DESC LIMIT 1"
+    ).get(normalizedEmail);
+    if (lastOtp) {
+      const secondsSinceLast = (Date.now() - new Date(lastOtp.created_at).getTime()) / 1000;
+      if (secondsSinceLast < 60) {
+        const resendAvailableAt = new Date(new Date(lastOtp.created_at).getTime() + 60000).toISOString();
+        return res.status(429).json({
+          error: 'Please wait a moment before requesting another code.',
+          code: 'OTP_RESEND_COOLDOWN',
+          resendAvailableAt,
+        });
+      }
+    }
+
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const resendAvailableAt = new Date(Date.now() + 60 * 1000).toISOString();
+
+    // Store hashed OTP with salt
+    const salt = crypto.randomBytes(16).toString('hex');
+    const otpHash = crypto.scryptSync(code, Buffer.from(salt, 'hex'), 32).toString('hex');
+
+    // Upsert into a dedicated otp_pending table (created lazily if needed)
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS otp_pending (
+        email TEXT PRIMARY KEY,
+        otp_hash TEXT NOT NULL,
+        salt TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        resend_available_at TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      )
+    `).run();
+
+    db.prepare(`
+      INSERT INTO otp_pending (email, otp_hash, salt, expires_at, resend_available_at, attempts, created_at)
+      VALUES (?, ?, ?, ?, ?, 0, ?)
+      ON CONFLICT(email) DO UPDATE SET
+        otp_hash = excluded.otp_hash,
+        salt = excluded.salt,
+        expires_at = excluded.expires_at,
+        resend_available_at = excluded.resend_available_at,
+        attempts = 0,
+        created_at = excluded.created_at
+    `).run(normalizedEmail, otpHash, salt, expiresAt, resendAvailableAt, new Date().toISOString());
+
+    const expiresDisplay = new Date(expiresAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    await sendTransactionalEmail({
+      userId: null,
+      eventType: 'email_otp',
+      to: normalizedEmail,
+      subject: 'Your STUDLYF verification code',
+      text: `Your STUDLYF verification code is: ${code}\n\nThis code expires at ${expiresDisplay} (10 minutes).\n\nIf you did not request this, you can ignore this email.`,
+      html: `<div style="font-family:Inter Tight,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;background:#fff;border:1px solid #DCDCD4;border-radius:12px">
+<p style="margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:#3B49DF">STUDLYF</p>
+<h2 style="margin:0 0 16px;font-size:24px;color:#0E1012">Your verification code</h2>
+<div style="text-align:center;margin:24px 0;padding:20px;background:#F4F4F0;border-radius:10px;letter-spacing:0.25em;font-size:36px;font-weight:700;font-family:monospace;color:#0E1012">${code}</div>
+<p style="margin:0 0 8px;font-size:14px;color:#4E5258">Enter this code in the STUDLYF sign-in page. It expires at <strong>${expiresDisplay}</strong>.</p>
+<p style="margin:0;font-size:12px;color:#9CA3AF">If you did not request this, you can safely ignore this email.</p>
+</div>`,
+    });
+
+    return res.json({ ok: true, resendAvailableAt });
+  } catch (err) {
+    console.error('[AUTH_OTP_REQUEST_ERROR]', { message: err?.message });
+    return res.status(500).json({ error: 'Unable to send verification code. Please try again.' });
+  }
+});
+
+app.post('/api/auth/verify-otp', async (req, res) => {
+  try {
+    const rawEmail = req.body?.email;
+    const rawCode = req.body?.code;
+
+    if (typeof rawEmail !== 'string' || !rawEmail.trim()) {
+      return res.status(400).json({ error: 'Invalid email.', code: 'MISSING_EMAIL' });
+    }
+    const normalizedEmail = rawEmail.trim().toLowerCase();
+    const digits = typeof rawCode === 'string' ? rawCode.trim() : '';
+    if (!/^\d{6}$/.test(digits)) {
+      return res.status(400).json({ error: 'Invalid or expired verification code.', code: 'INVALID_CODE' });
+    }
+
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS otp_pending (
+        email TEXT PRIMARY KEY,
+        otp_hash TEXT NOT NULL,
+        salt TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        resend_available_at TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      )
+    `).run();
+
+    const record = db.prepare('SELECT * FROM otp_pending WHERE email = ?').get(normalizedEmail);
+    const invalidCodeResponse = () =>
+      res.status(400).json({ error: 'Invalid or expired verification code.', code: 'INVALID_CODE' });
+
+    if (!record) return invalidCodeResponse();
+    if (new Date(record.expires_at) <= new Date()) {
+      db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
+      return invalidCodeResponse();
+    }
+    if (record.attempts >= 5) {
+      db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
+      return invalidCodeResponse();
+    }
+
+    // Verify OTP hash using timing-safe comparison
+    const computedHash = crypto.scryptSync(digits, Buffer.from(record.salt, 'hex'), 32).toString('hex');
+    const hashA = Buffer.from(computedHash, 'hex');
+    const hashB = Buffer.from(record.otp_hash, 'hex');
+    const isValid = hashA.length === hashB.length && crypto.timingSafeEqual(hashA, hashB);
+
+    if (!isValid) {
+      db.prepare('UPDATE otp_pending SET attempts = attempts + 1 WHERE email = ?').run(normalizedEmail);
+      return invalidCodeResponse();
+    }
+
+    // OTP verified — consume it
+    db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
+
+    // Create or retrieve user
+    const now = new Date().toISOString();
+    let user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE email = ?').get(normalizedEmail);
+
+    if (!user) {
+      const userId = `usr-${crypto.randomUUID()}`;
+      const displayName = normalizedEmail.split('@')[0].replace(/[._+-]+/g, ' ').trim();
+      db.prepare(`
+        INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, created_at)
+        VALUES (?, ?, ?, '', NULL, NULL, 1, ?)
+      `).run(userId, displayName || 'STUDLYF Member', normalizedEmail, now);
+      user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(userId);
+    } else {
+      db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(user.id);
+      user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(user.id);
+    }
+
+    const needsOnboarding = !user.role;
+    const token = signToken(user);
+    return res.json({ token, user, needsOnboarding });
+  } catch (err) {
+    console.error('[AUTH_OTP_VERIFY_ERROR]', { message: err?.message });
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
 });
 
 app.post('/api/auth/forgot-password', async (req, res) => {
@@ -620,9 +864,19 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });
 
-// ------------------------------------------------------------------
-// PUBLIC ECOSYSTEM DIRECTORY & DISCOVERY FILTERS
-// ------------------------------------------------------------------
+app.patch('/api/auth/role', requireAuth, (req, res) => {
+  const ALLOWED_ROLES = ['founder', 'investor', 'mentor', 'expert', 'institution'];
+  const { role } = req.body || {};
+  if (!ALLOWED_ROLES.includes(role)) {
+    return res.status(400).json({ error: 'Invalid role. Must be one of: ' + ALLOWED_ROLES.join(', ') });
+  }
+  db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, req.user.id);
+  const updated = db
+    .prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?')
+    .get(req.user.id);
+  const token = signToken(updated);
+  return res.json({ token, user: updated });
+});
 app.get('/api/startups', (req, res) => {
   const {
     q = '',
