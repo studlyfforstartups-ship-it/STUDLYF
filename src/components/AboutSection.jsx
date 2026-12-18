@@ -32,14 +32,15 @@ export function AboutSection({ onJoinFounder, onJoinInvestor }) {
               with aligned angel investors and venture capitalists across every innovation hub in
               India.
             </p>
-            <p className="text-[#6B7280]">
-              Structured founder profiles, regional hub context and permission-controlled
-              diligence workflows bring builders and capital partners together across India’s
-              startup hubs.
+            <p className="text-[#737373]">
+              Discovering early-stage startups outside closed metro networks should never rely on
+              chance. By bringing together structured startup profiles, sector-level discovery, and
+              regional hub context, STUDYLF bridges builders and capital partners from Bengaluru and
+              Mumbai to Ahmedabad, Pune, Hyderabad, Chennai, Kochi, Kolkata, and Delhi NCR.
             </p>
 
-            <div className="mt-6 rounded-xl border border-[#E6E6E0] bg-[#FFFFFF] p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#E6E6E0] pb-3">
+            <div className="mt-6 rounded-xl border border-[#E3E0D9] bg-[#FFFFFF] p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E3E0D9] pb-3">
                 <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.08em] text-[#14463A] uppercase">
                   <ShieldCheck className="h-4 w-4" />
                   <span>Evidence &amp; Data Provenance</span>
@@ -63,8 +64,8 @@ export function AboutSection({ onJoinFounder, onJoinInvestor }) {
             </div>
 
             <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-3">
-              <div className="rounded-xl border border-[#E6E6E0] bg-white p-5">
-                <div className="h-1 w-8 rounded-full bg-[#3B49DF]" />
+              <div className="rounded-xl border border-[#E3E0D9] bg-white p-5">
+                <div className="h-1 w-8 rounded-full bg-[#E87048]" />
                 <h3 className="mt-3 font-sans text-[15px] font-bold text-[#15181B]">
                   Clarity First
                 </h3>
@@ -72,7 +73,7 @@ export function AboutSection({ onJoinFounder, onJoinInvestor }) {
                   Standardized company profiles built around problem, product, stage, and thesis.
                 </p>
               </div>
-              <div className="rounded-xl border border-[#E6E6E0] bg-white p-5">
+              <div className="rounded-xl border border-[#E3E0D9] bg-white p-5">
                 <div className="h-1 w-8 rounded-full bg-[#15181B]" />
                 <h3 className="mt-3 font-sans text-[15px] font-bold text-[#15181B]">
                   Pan-India Reach
@@ -81,7 +82,7 @@ export function AboutSection({ onJoinFounder, onJoinInvestor }) {
                   Elevating founders building across established metros and emerging hubs alike.
                 </p>
               </div>
-              <div className="rounded-xl border border-[#E6E6E0] bg-white p-5">
+              <div className="rounded-xl border border-[#E3E0D9] bg-white p-5">
                 <div className="h-1 w-8 rounded-full bg-[#14463A]" />
                 <h3 className="mt-3 font-sans text-[15px] font-bold text-[#15181B]">
                   Permissioned Access

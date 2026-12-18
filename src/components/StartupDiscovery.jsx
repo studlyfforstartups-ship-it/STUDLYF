@@ -95,22 +95,23 @@ export function StartupDiscovery({
   return (
     <section
       data-nav-section="discover"
-      className="border-t border-b border-[#E6E6E0] bg-[#FFFFFF] py-18 sm:py-24"
+      className="border-t border-b border-[#EAEAEA] bg-[#FAFAF8] py-18 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col justify-between gap-6 border-b border-[#E6E6E0] pb-10 md:flex-row md:items-end">
+        <div className="flex flex-col justify-between gap-6 border-b border-[#EAEAEA] pb-10 md:flex-row md:items-end">
           <div className="max-w-3xl">
             <span
               id="discover"
-              className="studylf-section-anchor inline-block text-xs font-semibold tracking-[0.14em] text-[#2F3CC8] uppercase"
+              className="studylf-section-anchor inline-block text-xs font-semibold tracking-[0.14em] text-[#D83290] uppercase"
             >
               Discover Startups
             </span>
             <h1 className="mt-3 font-serif text-[36px] leading-[1.08] tracking-[-0.02em] text-[#000000] sm:text-[48px] lg:text-[54px]">
               India&apos;s Startup Discovery Directory
             </h1>
-            <p className="mt-3.5 max-w-2xl text-[16px] leading-[1.6] text-[#6B7280] sm:text-[17px]">
-              Search, filter and save ventures across India’s startup hubs.
+            <p className="mt-3.5 max-w-2xl text-[16px] leading-[1.66] text-[#737373] sm:text-[17px]">
+              Explore ventures building across AI, FinTech, SaaS, HealthTech, EdTech, DeepTech,
+              CleanTech, and E-commerce. Save companies or inspect full startup profiles.
             </p>
           </div>
 
@@ -125,10 +126,10 @@ export function StartupDiscovery({
         </div>
 
         {/* Search, Stage & Sort Controls */}
-        <div className="mt-9 rounded-xl border border-[#E6E6E0] bg-white p-4 sm:p-5">
+        <div className="mt-9 rounded-xl border border-[#EAEAEA] bg-white p-4 sm:p-5">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
             <div className="relative md:col-span-6">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#737373]" />
               <input
                 type="text"
                 value={searchQuery}
@@ -139,7 +140,7 @@ export function StartupDiscovery({
                 }}
                 placeholder="Search startups, states, cities, industries, or founders..."
                 aria-label="Search startups"
-                className="h-12 w-full rounded-lg border border-[#E6E6E0] bg-[#FFFFFF] pr-9 pl-10 text-[15px] text-[#0E1012] placeholder:text-[#6B7280] focus:border-[#3B49DF] focus:bg-white focus:outline-none"
+                className="h-12 w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAF8] pr-9 pl-10 text-[15px] text-[#16140F] placeholder:text-[#737373] focus:border-[#281058] focus:bg-white focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -150,7 +151,7 @@ export function StartupDiscovery({
                     onClearExternalCityFilter?.();
                   }}
                   aria-label="Clear search"
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-[#6B7280] hover:text-[#3B49DF]"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-[#737373] hover:text-[#281058]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -168,7 +169,7 @@ export function StartupDiscovery({
                   setSelectedStage(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="h-12 w-full appearance-none rounded-lg border border-[#E6E6E0] bg-[#FFFFFF] pr-10 pl-4 text-[15px] font-medium text-[#0E1012] focus:border-[#3B49DF] focus:bg-white focus:outline-none"
+                className="h-12 w-full appearance-none rounded-lg border border-[#EAEAEA] bg-[#FAFAF8] pr-10 pl-4 text-[15px] font-medium text-[#16140F] focus:border-[#281058] focus:bg-white focus:outline-none"
               >
                 {FUNDING_STAGES.map((stage) => (
                   <option key={stage} value={stage}>
@@ -176,14 +177,14 @@ export function StartupDiscovery({
                   </option>
                 ))}
               </select>
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+              <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#737373]" />
             </div>
 
             <div className="relative md:col-span-3">
               <label htmlFor="sort-startups" className="sr-only">
                 Sort startups
               </label>
-              <SlidersHorizontal className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#3B49DF]" />
+              <SlidersHorizontal className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#281058]" />
               <select
                 id="sort-startups"
                 value={sortBy}
@@ -191,17 +192,17 @@ export function StartupDiscovery({
                   setSortBy(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="h-12 w-full appearance-none rounded-lg border border-[#E6E6E0] bg-[#FFFFFF] pr-10 pl-10.5 text-[15px] font-medium text-[#0E1012] focus:border-[#3B49DF] focus:bg-white focus:outline-none"
+                className="h-12 w-full appearance-none rounded-lg border border-[#EAEAEA] bg-[#FAFAF8] pr-10 pl-10.5 text-[15px] font-medium text-[#16140F] focus:border-[#281058] focus:bg-white focus:outline-none"
               >
                 <option value="popular">Sort: Popularity</option>
                 <option value="stage">Funding Stage: Early to Late</option>
                 <option value="name-asc">Name: A to Z</option>
               </select>
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+              <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#737373]" />
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#E6E6E0] pt-4">
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#EAEAEA] pt-4">
             <button
               type="button"
               onClick={() => {
@@ -209,8 +210,8 @@ export function StartupDiscovery({
                 setCurrentPage(1);
               }}
               className={`rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${selectedCategory === 'All'
-                ? 'bg-[#3B49DF] text-white'
-                : 'border border-[#E6E6E0] bg-[#FFFFFF] text-[#0E1012] hover:border-[#3B49DF]/35'
+                ? 'bg-[#281058] text-white'
+                : 'border border-[#EAEAEA] bg-[#FAFAF8] text-[#16140F] hover:border-[#281058]/35'
                 }`}
             >
               All Industries
@@ -227,7 +228,7 @@ export function StartupDiscovery({
                   }}
                   className={`rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${active
                     ? 'studylf-gradient-bg text-white'
-                    : 'border border-[#E6E6E0] bg-[#FFFFFF] text-[#0E1012]/80 hover:border-[#3B49DF]/35 hover:text-[#3B49DF]'
+                    : 'border border-[#EAEAEA] bg-[#FAFAF8] text-[#16140F]/80 hover:border-[#281058]/35 hover:text-[#281058]'
                     }`}
                 >
                   {category}
@@ -238,10 +239,10 @@ export function StartupDiscovery({
         </div>
 
         {/* Results Meta */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-[13.5px] text-[#6B7280]">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-[13.5px] text-[#737373]">
           <span>
-            Showing <strong className="font-semibold text-[#0E1012]">{paginatedStartups.length}</strong> of{' '}
-            <strong className="font-semibold text-[#0E1012]">{filteredStartups.length}</strong>{' '}
+            Showing <strong className="font-semibold text-[#16140F]">{paginatedStartups.length}</strong> of{' '}
+            <strong className="font-semibold text-[#16140F]">{filteredStartups.length}</strong>{' '}
             {filteredStartups.length === 1 ? 'startup' : 'startups'}
             {selectedCategory !== 'All' ? ` in ${selectedCategory}` : ''}
           </span>
@@ -249,7 +250,7 @@ export function StartupDiscovery({
             <button
               type="button"
               onClick={resetFilters}
-              className="font-medium text-[#2F3CC8] hover:underline"
+              className="font-medium text-[#D83290] hover:underline"
             >
               Reset all filters
             </button>
@@ -258,15 +259,15 @@ export function StartupDiscovery({
 
         {/* Paginated Startup Cards Grid */}
         {paginatedStartups.length === 0 ? (
-          <div className="mt-6 rounded-xl border border-[#E6E6E0] bg-white p-12 text-center">
-            <p className="font-serif text-2xl text-[#0E1012]">No matching startups found</p>
-            <p className="mt-2 text-[15px] text-[#6B7280]">
+          <div className="mt-6 rounded-xl border border-[#EAEAEA] bg-white p-12 text-center">
+            <p className="font-serif text-2xl text-[#16140F]">No matching startups found</p>
+            <p className="mt-2 text-[15px] text-[#737373]">
               Try adjusting your search keywords, industry, or funding stage filter.
             </p>
             <button
               type="button"
               onClick={resetFilters}
-              className="mt-5 rounded-lg bg-[#0E1012] px-5 py-2.5 text-[14px] font-semibold text-white transition-colors hover:bg-black"
+              className="mt-5 rounded-lg bg-[#16140F] px-5 py-2.5 text-[14px] font-semibold text-white transition-colors hover:bg-black"
             >
               Clear Filters
             </button>
@@ -287,8 +288,8 @@ export function StartupDiscovery({
 
             {/* Clean Pagination Controls */}
             {totalPages > 1 && (
-              <div className="mt-8 flex flex-col gap-3 border-t border-[#E6E6E0] pt-6 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs font-medium text-[#6B7280]">
+              <div className="mt-8 flex flex-col gap-3 border-t border-[#EAEAEA] pt-6 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs font-medium text-[#737373]">
                   Page {safePage} of {totalPages}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
@@ -296,7 +297,7 @@ export function StartupDiscovery({
                     type="button"
                     disabled={safePage <= 1}
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#E6E6E0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E1012] disabled:opacity-40 hover:border-[#0E1012]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-semibold text-[#16140F] disabled:opacity-40 hover:border-[#16140F]"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     <span>Prev</span>
@@ -307,8 +308,8 @@ export function StartupDiscovery({
                       type="button"
                       onClick={() => setCurrentPage(pageNum)}
                       className={`h-8 w-8 rounded-lg text-xs font-semibold tabular-nums transition-colors ${pageNum === safePage
-                        ? 'bg-[#0E1012] text-white'
-                        : 'border border-[#E6E6E0] bg-white text-[#0E1012] hover:border-[#0E1012]'
+                        ? 'bg-[#16140F] text-white'
+                        : 'border border-[#EAEAEA] bg-white text-[#16140F] hover:border-[#16140F]'
                         }`}
                     >
                       {pageNum}
@@ -318,7 +319,7 @@ export function StartupDiscovery({
                     type="button"
                     disabled={safePage >= totalPages}
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#E6E6E0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E1012] disabled:opacity-40 hover:border-[#0E1012]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-semibold text-[#16140F] disabled:opacity-40 hover:border-[#16140F]"
                   >
                     <span>Next</span>
                     <ChevronRight className="h-3.5 w-3.5" />

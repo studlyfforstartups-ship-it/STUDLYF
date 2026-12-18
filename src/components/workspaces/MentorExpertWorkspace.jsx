@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, LogOut, UserRound } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, LogOut } from 'lucide-react';
 import { api } from '../../services/api';
 import { BrandLogo } from '../BrandLogo';
 
-export function MentorExpertWorkspace({ user, onCloseWorkspace, onSignOut, onOpenProfile }) {
+export function MentorExpertWorkspace({ user, onCloseWorkspace, onSignOut }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
@@ -36,14 +36,6 @@ export function MentorExpertWorkspace({ user, onCloseWorkspace, onSignOut, onOpe
             </span>
           </div>
           <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onOpenProfile}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#3B49DF]/30 bg-[#EEF0FC] px-3 py-1.5 text-xs font-semibold text-[#2F3CC8]"
-            >
-              <UserRound className="h-3.5 w-3.5" />
-              <span>My Profile</span>
-            </button>
             <button
               type="button"
               onClick={onCloseWorkspace}

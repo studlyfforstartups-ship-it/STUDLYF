@@ -2,17 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
-
-process.env.NODE_ENV = 'test';
-process.env.MONGODB_TEST_MODE = '1';
-process.env.MONGODB_DB_NAME = 'studylf-phase1-test';
-process.env.JWT_SECRET = 'test-only-secret-for-phase1-1234567890';
-
-const { findOne, insertOne, deleteOne, now } = await import('./store.js');
-const { deleteObject } = await import('./storage.js');
-const { closeMongo, mongoCollection } = await import('./mongo.js');
-const { generateOfferPdfBuffer } = await import('./services/pdfService.js');
-const { app } = await import('./index.js');
+import fs from 'node:fs';
+import { db, UPLOAD_DIR } from './db.js';
+import { generateOfferPdfBuffer } from './services/pdfService.js';
+import { app } from './index.js';
 
 let server;
 let baseUrl;
@@ -72,36 +65,28 @@ test.before(async () => {
   });
   investorA = await registerUser('investor', 'a');
 
-  // The application no longer seeds reference grants. Create the test-only
-  // closed grant explicitly so the filter behaviour can still be verified.
-  await insertOne('grants', {
-    id: 'grant-sisfs',
-    title: 'Test Closed Grant',
-    provider: 'Test Provider',
-    grant_type: 'Government Grant',
-    support_summary: 'Test support',
-    eligibility: 'Test eligibility',
-    deadline: '2026-05-31',
-    description: 'Test grant',
-    status: 'Closed',
-    last_verified_at: now(),
-  });
-
-  const row = await findOne('startup_profiles', { owner_user_id: founderA.data.user.id }, { projection: { id: 1 } });
+  const row = db
+    .prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ?')
+    .get(founderA.data.user.id);
   startupAId = row?.id;
 });
 
 test.after(async () => {
   for (const docId of createdDocIds) {
-    const doc = await findOne('uploaded_documents', { id: docId });
-    if (doc?.gridfs_file_id) await deleteObject(doc.gridfs_file_id).catch(() => {});
-    await deleteOne('uploaded_documents', { id: docId });
+    const doc = db.prepare('SELECT stored_name FROM uploaded_documents WHERE id = ?').get(docId);
+    if (doc?.stored_name) {
+      try {
+        fs.unlinkSync(`${UPLOAD_DIR}/${doc.stored_name}`);
+      } catch {
+        // ignore
+      }
+    }
+    db.prepare('DELETE FROM uploaded_documents WHERE id = ?').run(docId);
   }
   for (const uid of createdUserIds) {
-    await deleteOne('users', { id: uid });
+    db.prepare('DELETE FROM users WHERE id = ?').run(uid);
   }
   await new Promise((resolve) => server.close(resolve));
-  await closeMongo();
 });
 
 test('PDF: generates valid PDF buffer with bundled NotoSans.ttf rendering ₹', async () => {
@@ -136,23 +121,19 @@ test('PDF: handles empty/missing fields and long multi-page wrapping without err
   assert.equal(multiPageBuf.subarray(0, 5).toString('utf8'), '%PDF-');
 });
 
-test('DB: MongoDB collections are available and a written record reads back', async () => {
-  for (const name of ['users', 'startup_profiles', 'grants', 'field_provenance', 'consent_records', 'institution_profiles']) {
-    assert.ok(mongoCollection(name), `${name} collection must exist`);
-  }
-  const probeId = `probe-${suffix}`;
-  await insertOne('grants', { id: probeId, title: 'Probe', status: 'Closed' });
-  const row = await findOne('grants', { id: probeId });
-  assert.equal(row.title, 'Probe');
-  await deleteOne('grants', { id: probeId });
-  assert.equal(await findOne('grants', { id: probeId }), null);
+test('DB: SQLite PRAGMA integrity_check and foreign_key_check pass with 0 violations', () => {
+  const integrity = db.prepare('PRAGMA integrity_check;').get();
+  assert.equal(integrity.integrity_check, 'ok');
+  const fk = db.prepare('PRAGMA foreign_key_check;').all();
+  assert.equal(fk.length, 0);
 });
 
-test('DB: MongoDB collections include field_provenance, consent_records, institution_profiles, and SISFS Closed grant', async () => {
-  for (const name of ['field_provenance', 'consent_records', 'institution_profiles']) {
-    assert.ok(mongoCollection(name));
-  }
-  const sisfs = await findOne('grants', { id: 'grant-sisfs' });
+test('DB: schema includes field_provenance, consent_records, institution_profiles, and SISFS Closed', () => {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
+  assert.ok(tables.includes('field_provenance'));
+  assert.ok(tables.includes('consent_records'));
+  assert.ok(tables.includes('institution_profiles'));
+  const sisfs = db.prepare("SELECT status, deadline FROM grants WHERE id = 'grant-sisfs'").get();
   assert.equal(sisfs?.status, 'Closed');
   assert.ok(String(sisfs?.deadline || '').includes('2026-05-31'));
 });

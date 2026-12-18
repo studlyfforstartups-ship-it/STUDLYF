@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight,
@@ -16,7 +16,9 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { api } from '../services/api';
+import { STARTUP_CATEGORIES } from '../data/ecosystemData';
+import { buildUnifiedOpportunities } from '../data/opportunitiesCatalog';
+
 const CATEGORY_TABS = [
   { id: 'All', label: 'All Opportunities', icon: SlidersHorizontal },
   { id: 'Grants', label: 'Grants', icon: Award },
@@ -24,45 +26,6 @@ const CATEGORY_TABS = [
   { id: 'Accelerators', label: 'Accelerators', icon: Rocket },
   { id: 'Programs', label: 'Programs', icon: Layers },
 ];
-
-function normalizeOpportunity(item) {
-  const type = String(item.type || item.category || 'grant').toLowerCase();
-  const categoryLabel =
-    type === 'grant' || type === 'government_scheme' ? 'Grants'
-      : type === 'investor' ? 'Investors'
-        : type === 'accelerator' || type === 'incubator' ? 'Accelerators'
-          : 'Programs';
-  return {
-    id: item.id,
-    category: categoryLabel,
-    type,
-    title: item.title || 'Untitled opportunity',
-    provider: item.organization || item.provider || 'STUDYLF',
-    stage: item.startup_stage || item.stage || 'All Stages',
-    industry: item.industry || 'All Sectors',
-    location: item.location || 'Pan-India',
-    fundingAmount: item.funding_info || item.fundingAmount || 'Details on official page',
-    status: item.status === 'PUBLISHED' ? 'Open' : (item.status || 'Open'),
-    deadline: item.deadline || 'See official page',
-    description: item.description || '',
-    eligibility: item.eligibility || 'See official listing.',
-    requirements: item.requirements || item.source_reference || 'See official listing.',
-    officialWebsite: item.application_url || item.website || item.officialWebsite || '',
-    tags: Array.isArray(item.tags) ? item.tags : [],
-  };
-}
-
-function buildOpportunitiesFromApi(opportunities = {}) {
-  // The published, admin-managed `opportunities` collection is the ONLY source
-  // for this page. No hardcoded catalog and no legacy-table fallback: when the
-  // database has nothing published, the page intentionally shows an empty state.
-  const published = Array.isArray(opportunities?.opportunities)
-    ? opportunities.opportunities
-    : [];
-  return published
-    .filter((item) => !item.status || String(item.status).toUpperCase() === 'PUBLISHED')
-    .map(normalizeOpportunity);
-}
 
 const STAGE_FILTERS = ['All', 'Pre-Seed', 'Seed', 'Series A', 'Series B'];
 const STATUS_FILTERS = ['All', 'Open', 'Rolling', 'Cohort-based', 'Closed'];
@@ -76,13 +39,9 @@ export function OpportunitiesPage({
   const shouldReduceMotion = useReducedMotion();
 
   const allItems = useMemo(
-    () => buildOpportunitiesFromApi(opportunities),
+    () => buildUnifiedOpportunities(opportunities),
     [opportunities]
   );
-  const industryOptions = useMemo(() => {
-    const set = new Set(allItems.map((i) => i.industry).filter(Boolean));
-    return ['All', ...Array.from(set).sort()];
-  }, [allItems]);
 
   // Filter & Search State
   const [searchQuery, setSearchQuery] = useState('');
@@ -98,30 +57,6 @@ export function OpportunitiesPage({
   const [savedOppIds, setSavedOppIds] = useState([]);
   const [activeOpportunity, setActiveOpportunity] = useState(null);
   const [actionMessage, setActionMessage] = useState('');
-
-  // Saved opportunities are real database records for signed-in founders.
-  useEffect(() => {
-    if (userSession?.role !== 'founder') return;
-    api.getSavedOpportunities()
-      .then((r) => setSavedOppIds(Array.isArray(r?.ids) ? r.ids : []))
-      .catch(() => { /* keep local state if the API is unavailable */ });
-  }, [userSession?.role]);
-
-  const toggleSaveOpp = (id) => {
-    const isSaved = savedOppIds.includes(id);
-    setSavedOppIds((prev) =>
-      isSaved ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-    if (userSession?.role === 'founder') {
-      const call = isSaved ? api.unsaveOpportunity(id) : api.saveOpportunity(id);
-      call.catch(() => {
-        setSavedOppIds((prev) =>
-          isSaved ? [...prev, id] : prev.filter((item) => item !== id)
-        );
-        setActionMessage('Could not update saved opportunities. Please try again.');
-      });
-    }
-  };
 
   const locationOptions = useMemo(() => {
     const set = new Set(allItems.map((i) => i.location).filter(Boolean));
@@ -187,6 +122,12 @@ export function OpportunitiesPage({
     setLocationFilter('All');
     setStatusFilter('All');
     setSavedOnly(false);
+  };
+
+  const toggleSaveOpp = (id) => {
+    setSavedOppIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
   const handleApplyOrConnect = (opp) => {
@@ -334,9 +275,10 @@ export function OpportunitiesPage({
               aria-label="Filter by industry"
               className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-medium"
             >
-              {industryOptions.map((c) => (
+              <option value="All">All Industries</option>
+              {STARTUP_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
-                  {c === 'All' ? 'All Industries' : c}
+                  {c}
                 </option>
               ))}
             </select>
@@ -405,22 +347,18 @@ export function OpportunitiesPage({
           {filteredItems.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-12 text-center">
               <p className="text-base font-bold text-[var(--text)]">
-                {allItems.length === 0 ? 'No opportunities available yet' : 'No matching opportunities found'}
+                No matching opportunities found
               </p>
               <p className="mt-1 text-sm text-[var(--text-muted)]">
-                {allItems.length === 0
-                  ? 'New grants, investors, accelerators, and programs will appear here when they are published by STUDLYF.'
-                  : 'Try clearing a stage, industry, or location filter to broaden your view.'}
+                Try clearing a stage, industry, or location filter to broaden your view.
               </p>
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={resetAllFilters}
-                  className="mt-4 rounded-lg bg-[#3B49DF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2F3CC8]"
-                >
-                  Reset Filters
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="mt-4 rounded-lg bg-[#3B49DF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2F3CC8]"
+              >
+                Reset Filters
+              </button>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

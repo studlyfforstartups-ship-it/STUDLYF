@@ -24,6 +24,52 @@ const INVESTOR_SUGGESTED_PROMPTS = [
   'Prepare due diligence questions for this startup.',
 ];
 
+function buildDemoPreviewGuidance(question, startup) {
+  const name = startup?.name || 'Kinetix AI Labs';
+  const sector = startup?.industry || 'AI';
+  const stage = startup?.fundingStage || 'Seed';
+  const q = question.toLowerCase();
+
+  if (q.includes('grant')) {
+    return {
+      text: `Sample Startup Guidance for ${name} (${sector} · ${stage}):`,
+      highlights: [
+        'Startup India Seed Fund Scheme (SISFS) — check approved incubator portals for future cycles.',
+        'NIDHI-PRAYAS (DST) — prototype development support through accredited TBIs.',
+        'Ensure your DPIIT recognition certificate and problem statement are uploaded in Documents.',
+      ],
+    };
+  }
+  if (q.includes('pitch') || q.includes('deck')) {
+    return {
+      text: `Sample Pitch Deck Checklist for ${name}:`,
+      highlights: [
+        'Lead with the quantified problem and 90-day pilot retention metrics.',
+        'Show clear unit economics, target customer segment, and 18-month capital milestones.',
+        'Include a concise competitive wedge slide explaining why your team wins.',
+      ],
+    };
+  }
+  if (q.includes('investor') || q.includes('funding')) {
+    return {
+      text: `Sample Fundraising Guidance for ${name} (${stage}):`,
+      highlights: [
+        'Filter the Investors tab by your current stage and sector thesis before reaching out.',
+        'Attach a 1-page executive summary and updated data-room checklist.',
+        'Track outreach and follow-up tasks directly in Applications and Assignments.',
+      ],
+    };
+  }
+  return {
+    text: `Sample Milestone Guidance for ${name} (${sector} · ${stage}):`,
+    highlights: [
+      'Complete 100% of your Startup Profile so investors and grant reviewers see verified context.',
+      'Shortlist 3–5 aligned angel syndicates or seed funds in the Investors tab.',
+      'Upload your latest pitch deck and financials in the Documents vault.',
+    ],
+  };
+}
+
 export function StudylfAiPanel({
   userRole = 'founder',
   startups = [],
@@ -46,6 +92,9 @@ export function StudylfAiPanel({
 
   const suggestedPrompts =
     userRole === 'investor' ? INVESTOR_SUGGESTED_PROMPTS : FOUNDER_SUGGESTED_PROMPTS;
+
+  const selectedStartup =
+    startups.find((s) => s.id === selectedStartupId) || startups[0] || null;
 
   useEffect(() => {
     let active = true;
@@ -91,10 +140,22 @@ export function StudylfAiPanel({
     setLoading(true);
 
     if (!getStoredToken() || !liveAiStatus.configured) {
-      setInlineNotice(
-        'Live AI is unavailable. Sign in and ask an administrator to configure the AI provider on the server.'
-      );
-      setLoading(false);
+      window.setTimeout(() => {
+        const demo = buildDemoPreviewGuidance(clean, selectedStartup);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `msg-a-${Date.now()}`,
+            role: 'assistant',
+            isDemoPreview: true,
+            text: demo.text,
+            highlights: demo.highlights,
+            provider: 'Demo Preview (Not Live AI)',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ]);
+        setLoading(false);
+      }, shouldReduceMotion ? 0 : 280);
       return;
     }
 
@@ -112,6 +173,7 @@ export function StudylfAiPanel({
         {
           id: `msg-a-${Date.now()}`,
           role: 'assistant',
+          isDemoPreview: false,
           text: data.summary || data.answer || 'Analysis completed.',
           highlights: data.highlights || [],
           provider: data.provider || 'STUDYLF AI',
@@ -121,7 +183,7 @@ export function StudylfAiPanel({
       await onRefreshWorkspace?.();
     } catch (err) {
       setInlineNotice(
-        err?.message || 'Live AI request could not be completed. Please try again.'
+        err?.message || 'Live AI request could not be completed. Showing demo preview mode.'
       );
     } finally {
       setLoading(false);
@@ -190,8 +252,15 @@ export function StudylfAiPanel({
           <div className="flex items-center gap-2">
             <Info className="h-4 w-4 shrink-0 text-[#3B49DF]" aria-hidden="true" />
             <span>
-              <strong>Live AI unavailable:</strong> Sign in and ask an administrator to configure
-              the AI provider on the server for live responses.
+              <strong>Demo Preview Mode:</strong> Interactive sample guidance is active. Configure{' '}
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px]">
+                GEMINI_API_KEY
+              </code>{' '}
+              or{' '}
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px]">
+                OPENAI_API_KEY
+              </code>{' '}
+              on the server for live AI responses.
             </span>
           </div>
         </div>
@@ -265,6 +334,11 @@ export function StudylfAiPanel({
                     : 'border border-[#DCDCD4] bg-[#F8F8FA] text-[#0E1012]'
                 }`}
               >
+                {msg.isDemoPreview && (
+                  <span className="mb-1.5 inline-block rounded-full border border-[#3B49DF]/25 bg-[#EEF0FC] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#2F3CC8] uppercase">
+                    Demo Preview · Not Live AI
+                  </span>
+                )}
                 <p className="whitespace-pre-wrap">{msg.text}</p>
                 {msg.highlights?.length > 0 && (
                   <ul className="mt-2.5 space-y-1.5 border-t border-[#E2E2DC] pt-2.5 text-xs text-[#4E5258]">

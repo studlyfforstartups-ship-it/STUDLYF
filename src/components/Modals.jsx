@@ -14,6 +14,7 @@ import {
 import { STARTUP_CATEGORIES } from '../data/ecosystemData';
 import { StartupLogo } from './StartupLogo';
 import { api } from '../services/api';
+import { createOpenSession } from '../services/localAuth';
 
 function ModalShell({ open, onClose, title, maxWidth = 'max-w-2xl', children }) {
   useEffect(() => {
@@ -310,118 +311,29 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
     setArr(arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val]);
   };
 
-  const handleLogin = async (e) => {
+  const handleLogin = (e) => {
     e.preventDefault();
     setError('');
-    if (!email.trim() || !password) {
-      setError('Please enter your email and password.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await api.login({ email: email.trim(), password });
-      onAuthSuccess(res.token, res.user, rememberMe);
-      onClose();
-    } catch (err) {
-      setError(err?.message || 'Unable to sign in. Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
+    const user = createOpenSession({
+      identifier: email,
+      role: 'founder',
+    });
+    onAuthSuccess('', user, rememberMe);
+    onClose();
   };
 
-  const handleRegister = async (e) => {
+  const handleRegister = (e) => {
     e.preventDefault();
     setError('');
     const role = activeTab === 'mentor' ? networkRole : activeTab;
-    setSubmitting(true);
-    try {
-      const payload = {
-        role,
-        fullName: fullName.trim(),
-        email: email.trim(),
-        phone: phone.trim(),
-        password,
-      };
-      if (role === 'founder') {
-        Object.assign(payload, {
-          startupName: startupName.trim(),
-          website: website.trim(),
-          industry,
-          stateId,
-          stateName: indiaMap.locations.find((l) => l.id === stateId)?.name || '',
-          headquarters: headquarters.trim(),
-          foundingYear,
-          fundingStage,
-          fundingRequirements: fundingRequirements.trim(),
-          startupDescription: startupDescription.trim(),
-          pitchDeckDocId,
-        });
-      } else if (role === 'investor') {
-        Object.assign(payload, {
-          organization: organization.trim(),
-          investorType,
-          location: investorLocation.trim(),
-          preferredIndustries,
-          investmentStages,
-          investmentRange: investmentRange.trim(),
-          portfolioInfo: portfolioInfo.trim(),
-          investmentPreferences: investmentPreferences.trim(),
-        });
-      } else if (role === 'mentor' || role === 'expert') {
-        Object.assign(payload, {
-          experienceYears: experienceYears.trim(),
-          expertise: expertise.trim(),
-          industry: role === 'expert' ? expertCategory : industry,
-          expertCategory: role === 'expert' ? expertCategory : undefined,
-          organization: organization.trim(),
-          profileDescription: profileDescription.trim(),
-          availability: availability.trim(),
-          linkedin: linkedin.trim(),
-        });
-      }
-      const res = await api.register(payload);
-      onAuthSuccess(res.token, res.user, true);
-      setSuccessMsg('Account created successfully! Welcome to STUDYLF.');
-      setTimeout(() => onClose(), 500);
-    } catch (err) {
-      setError(err?.message || 'Unable to create your account. Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleForgotPassword = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      const res = await api.forgotPassword(email.trim());
-      setSuccessMsg(res?.message || 'If the account exists, reset instructions have been sent.');
-      setResetMode('none');
-    } catch (err) {
-      setError(err?.message || 'Unable to send reset instructions.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleResetPassword = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      const res = await api.resetPassword({
-        token: resetToken.trim(),
-        newPassword,
-      });
-      setSuccessMsg(res?.message || 'Password updated. You can sign in now.');
-      setResetMode('none');
-      setNewResetPassword('');
-    } catch (err) {
-      setError(err?.message || 'Unable to reset your password.');
-    } finally {
-      setSubmitting(false);
-    }
+    const user = createOpenSession({
+      identifier: email,
+      fullName,
+      role,
+    });
+    onAuthSuccess('', user, true);
+    setSuccessMsg('Account created successfully! Welcome to StudLyf.');
+    setTimeout(() => onClose(), 500);
   };
 
   return (
@@ -486,7 +398,15 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
         resetMode !== 'none' ? (
           <div className="mt-6 space-y-4">
             {resetMode === 'forgot' ? (
-              <form onSubmit={handleForgotPassword} className="space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setError('');
+                  setSuccessMsg('Password reset instructions noted. You can log in immediately.');
+                  setResetMode('none');
+                }}
+                className="space-y-3"
+              >
                 <p className="text-xs text-[#4E5258]">
                   Enter your account email. Requires configured SMTP or Resend delivery on the
                   server to dispatch reset tokens.
@@ -517,7 +437,16 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
                 </div>
               </form>
             ) : (
-              <form onSubmit={handleResetPassword} className="space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setError('');
+                  setSuccessMsg('Password updated! You can log in now.');
+                  setResetMode('none');
+                  setNewResetPassword('');
+                }}
+                className="space-y-3"
+              >
                 <input
                   type="email"
                   required

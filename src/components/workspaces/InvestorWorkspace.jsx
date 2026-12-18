@@ -24,7 +24,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { api, downloadProtectedFile, openProtectedFile } from '../../services/api';
+import { api } from '../../services/api';
 import { STARTUP_CATEGORIES } from '../../data/ecosystemData';
 import { BrandLogo } from '../BrandLogo';
 import { StartupLogo } from '../StartupLogo';
@@ -53,7 +53,7 @@ const APP_STATUSES = [
   'Withdrawn',
 ];
 
-export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onOpenProfile, onViewStartup }) {
+export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewStartup }) {
   const [activeTab, setActiveTab] = useState('overview');
   const [workspace, setWorkspace] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -314,13 +314,6 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onOpenPro
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={onOpenProfile}
-              className="rounded-lg border border-[#3B49DF]/30 bg-[#EEF0FC] px-3 py-1.5 text-xs font-semibold text-[#2F3CC8] hover:border-[#3B49DF]"
-            >
-              My Profile
-            </button>
-            <button
-              type="button"
               onClick={onCloseWorkspace}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-1.5 text-xs font-semibold text-[#0E1012] hover:border-[#0E1012]"
             >
@@ -538,7 +531,7 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onOpenPro
                           <strong className="text-[#0E1012]">STUDYLF AI:</strong>{' '}
                           {workspace?.aiConfig?.configured
                             ? `Connected (${workspace.aiConfig.provider})`
-                            : 'Not configured (AI provider required on server)'}
+                            : 'Not configured (GEMINI_API_KEY / OPENAI_API_KEY required)'}
                         </p>
                         <p>
                           <strong className="text-[#0E1012]">Google Calendar:</strong>{' '}
@@ -680,34 +673,28 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onOpenPro
 
                       <div className="flex flex-wrap gap-3 text-xs">
                         {(activeApp.pitch_deck_doc_id || activeApp.startup_pitch_deck_id) && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openProtectedFile(
-                                `/api/documents/${encodeURIComponent(
-                                  activeApp.pitch_deck_doc_id || activeApp.startup_pitch_deck_id
-                                )}`
-                              ).catch((err) => notifyUser(err?.message || 'Unable to open pitch deck.'))
-                            }
+                          <a
+                            href={api.getDocumentUrl(
+                              activeApp.pitch_deck_doc_id || activeApp.startup_pitch_deck_id
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 font-semibold text-[#2F3CC8] hover:text-[#3B49DF] hover:underline"
                           >
                             <FileText className="h-3.5 w-3.5" />
                             <span>Review Pitch Deck</span>
-                          </button>
+                          </a>
                         )}
                         {activeApp.startup_financial_doc_id && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openProtectedFile(
-                                `/api/documents/${encodeURIComponent(activeApp.startup_financial_doc_id)}`
-                              ).catch((err) => notifyUser(err?.message || 'Unable to open financials.'))
-                            }
+                          <a
+                            href={api.getDocumentUrl(activeApp.startup_financial_doc_id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 font-semibold text-[#2F3CC8] hover:underline"
                           >
                             <FileText className="h-3.5 w-3.5" />
                             <span>Review Financials</span>
-                          </button>
+                          </a>
                         )}
                       </div>
 
@@ -1184,19 +1171,13 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onOpenPro
                               <Sparkles className="h-3.5 w-3.5" />
                               <span>AI Analyse</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                downloadProtectedFile(
-                                  `/api/investor/shortlists/${encodeURIComponent(sl.id)}/export`,
-                                  `STUDYLF-${sl.name || 'shortlist'}.csv`
-                                ).catch((err) => notifyUser(err?.message || 'Unable to export shortlist.'))
-                              }
+                            <a
+                              href={api.getShortlistExportUrl(sl.id)}
                               className="inline-flex items-center gap-1 rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-1.5 text-xs font-semibold text-[#0E1012]"
                             >
                               <Download className="h-3.5 w-3.5" />
                               <span>Export CSV</span>
-                            </button>
+                            </a>
                           </div>
                         </div>
 
@@ -1586,19 +1567,15 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onOpenPro
                                 )}
                               </div>
                               <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    downloadProtectedFile(
-                                      `/api/offers/${encodeURIComponent(o.id)}/pdf`,
-                                      `STUDYLF-Offer-${o.startup_name || 'letter'}.pdf`
-                                    ).catch((err) => notifyUser(err?.message || 'Unable to download offer PDF.'))
-                                  }
+                                <a
+                                  href={api.getOfferPdfUrl(o.id)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 rounded-lg border border-[#DCDCD4] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E1012]"
                                 >
                                   <FileText className="h-3.5 w-3.5 text-[#2F3CC8]" />
                                   <span>Download PDF</span>
-                                </button>
+                                </a>
                                 {!['Accepted', 'Declined', 'Withdrawn'].includes(o.status) && (
                                   <button
                                     type="button"
@@ -1789,17 +1766,14 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onOpenPro
                           <div className="mt-3 rounded-lg bg-[#F4F4F0] p-3 text-xs">
                             <strong>Founder Submission:</strong> {asg.submission_notes}
                             {asg.submission_doc_id && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openProtectedFile(
-                                    `/api/documents/${encodeURIComponent(asg.submission_doc_id)}`
-                                  ).catch((err) => notifyUser(err?.message || 'Unable to open attachment.'))
-                                }
+                              <a
+                                href={api.getDocumentUrl(asg.submission_doc_id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="ml-2 font-semibold text-[#2F3CC8] underline"
                               >
                                 View Attachment
-                              </button>
+                              </a>
                             )}
                           </div>
                         )}

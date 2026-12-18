@@ -108,6 +108,7 @@ function buildCorridorPath(a, b, idx) {
   return `M ${a.x} ${a.y} Q ${(mx - dy * bend).toFixed(1)} ${(my + dx * bend).toFixed(1)} ${b.x} ${b.y}`;
 }
 
+// Precompute static geographical paths & bounding boxes once at module load
 const STATIC_STATE_LOCATIONS = indiaMap.locations.map((loc) => ({
   ...loc,
   bbox: getPathBBox(loc.path),
@@ -148,6 +149,9 @@ const CHAKRA_SPOKES = Array.from({ length: 24 }, (_, i) => {
   };
 });
 
+/**
+ * Memoized static base layer of India map: never re-renders on hover state changes!
+ */
 const StaticIndiaBaseLayer = memo(function StaticIndiaBaseLayer({
   countsByState,
   onStateEnter,
@@ -156,12 +160,14 @@ const StaticIndiaBaseLayer = memo(function StaticIndiaBaseLayer({
 }) {
   return (
     <>
+      {/* Extruded 3D depth silhouette (zero expensive SVG blur filter) */}
       <g transform="translate(3.5, 5.5)" opacity="0.48" pointerEvents="none" aria-hidden="true">
         {STATIC_STATE_LOCATIONS.map((loc) => (
           <path key={`depth-${loc.id}`} d={loc.path} fill="#DCDCD4" />
         ))}
       </g>
 
+      {/* Subtle architectural Chakra watermark */}
       <g opacity="0.035" pointerEvents="none" aria-hidden="true">
         <circle
           cx={CHAKRA_CENTER.x}
@@ -185,6 +191,7 @@ const StaticIndiaBaseLayer = memo(function StaticIndiaBaseLayer({
         ))}
       </g>
 
+      {/* 36 stable state paths with O(1) delegated-friendly handlers */}
       <g>
         {STATIC_STATE_LOCATIONS.map((loc) => {
           const count = countsByState[loc.id] || 0;
@@ -221,6 +228,9 @@ const StaticIndiaBaseLayer = memo(function StaticIndiaBaseLayer({
   );
 });
 
+/**
+ * Memoized static corridors & state hub markers (zero re-render on hover!)
+ */
 const StaticHubsAndCorridors = memo(function StaticHubsAndCorridors({
   countsByState,
   shouldReduceMotion,
@@ -252,6 +262,7 @@ const StaticHubsAndCorridors = memo(function StaticHubsAndCorridors({
 
   return (
     <>
+      {/* Connecting ecosystem corridor arcs */}
       <g fill="none" pointerEvents="none" aria-hidden="true">
         {corridorPaths.map((arc, idx) =>
           shouldReduceMotion ? (
@@ -305,6 +316,7 @@ const StaticHubsAndCorridors = memo(function StaticHubsAndCorridors({
           ))}
       </g>
 
+      {/* Geographic hub markers & readable state labels with leader lines */}
       <g>
         {Object.values(STATE_HUB_METADATA)
           .filter((meta) => (countsByState[meta.id] || 0) > 0)
@@ -411,11 +423,13 @@ export function InteractiveIndiaMap({
   const [cardTransform, setCardTransform] = useState({ x: 0, y: 0, visible: false });
   const [autoCardPos, setAutoCardPos] = useState({ x: 0, y: 0, ready: false });
 
+  // Panel filter state
   const [panelSearch, setPanelSearch] = useState('');
   const [panelCategory, setPanelCategory] = useState('All');
   const [panelStage, setPanelStage] = useState('All Stages');
   const [panelSort, setPanelSort] = useState('popular');
 
+  // Cache grouped startups & counts so hover never scans arrays
   const { startupsByState, countsByState } = useMemo(() => {
     const grouped = {};
     const counts = {};
@@ -563,6 +577,7 @@ export function InteractiveIndiaMap({
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedState]);
 
+  // Refine vertical clamp once actual floating card height renders
   useEffect(() => {
     if (!hoveredState || !floatingCardRef.current || selectedState) return;
     const h = floatingCardRef.current.offsetHeight;
@@ -614,7 +629,7 @@ export function InteractiveIndiaMap({
   const activeHighlightId = selectedState || hoveredState;
   const activeHighlightLoc = activeHighlightId ? STATE_BY_ID[activeHighlightId] : null;
   const activeHighlightAccent =
-    (activeHighlightId && STATE_HUB_METADATA[activeHighlightId]?.accent) || '#3B49DF';
+    (activeHighlightId && STATE_HUB_METADATA[activeHighlightId]?.accent) || '#281058';
 
   const isUserInteracting = Boolean(hoveredState || selectedState || isDetailOpen);
 
@@ -707,6 +722,7 @@ export function InteractiveIndiaMap({
           </linearGradient>
         </defs>
 
+        {/* Memoized static base states (never re-renders on hover!) */}
         <StaticIndiaBaseLayer
           countsByState={countsByState}
           onStateEnter={handleStateEnter}
@@ -714,6 +730,7 @@ export function InteractiveIndiaMap({
           onStateClick={handleStateClick}
         />
 
+        {/* Automated startup state tint & pulsing marker (yields to active user interaction) */}
         {autoStartup && autoPoint && !activeHighlightLoc && !isUserInteracting && (
           <g pointerEvents="none">
             {autoStateLoc && (
@@ -725,7 +742,7 @@ export function InteractiveIndiaMap({
                 transition={{ duration: shouldReduceMotion ? 0 : 0.45, ease: 'easeOut' }}
                 fill="#FFF5F0"
                 fillOpacity="0.85"
-                stroke="#3B49DF"
+                stroke="#E87048"
                 strokeWidth="1.2"
                 strokeOpacity="0.7"
                 strokeLinejoin="round"
@@ -739,7 +756,7 @@ export function InteractiveIndiaMap({
                 cy={autoPoint.y}
                 r={6}
                 fill="none"
-                stroke="#3B49DF"
+                stroke="#E87048"
                 strokeWidth="1.25"
                 initial={{ scale: 0.9, opacity: 0.45 }}
                 animate={{ scale: 2.9, opacity: 0 }}
@@ -764,14 +781,15 @@ export function InteractiveIndiaMap({
                 cy={autoPoint.y}
                 r="6.2"
                 fill="#FFFFFF"
-                stroke="#3B49DF"
+                stroke="#E87048"
                 strokeWidth="1.9"
               />
-              <circle cx={autoPoint.x} cy={autoPoint.y} r="2.6" fill="#3B49DF" />
+              <circle cx={autoPoint.x} cy={autoPoint.y} r="2.6" fill="#E87048" />
             </motion.g>
           </g>
         )}
 
+        {/* Lightweight GPU-friendly elevated highlight overlay (no SVG blur filter lag!) */}
         {activeHighlightLoc && (
           <g pointerEvents="none">
             <path
@@ -783,7 +801,7 @@ export function InteractiveIndiaMap({
             <path
               d={activeHighlightLoc.path}
               transform="translate(0, -2.5)"
-              fill="#EEF0FC"
+              fill={activeHighlightAccent === '#D83290' || activeHighlightAccent === '#E87048' ? '#FCECF5' : '#F3ECFB'}
               stroke={activeHighlightAccent}
               strokeWidth="1.6"
               strokeLinejoin="round"
@@ -810,6 +828,7 @@ export function InteractiveIndiaMap({
           </g>
         )}
 
+        {/* Memoized static corridor lines & hub markers */}
         <StaticHubsAndCorridors
           countsByState={countsByState}
           shouldReduceMotion={shouldReduceMotion}
@@ -820,6 +839,7 @@ export function InteractiveIndiaMap({
         />
       </svg>
 
+      {/* Automated discovery compact card: Desktop & Tablet (positioned near active marker) */}
       <AnimatePresence>
         {showAutoCard && autoCardPos.ready && (
           <motion.button
@@ -859,23 +879,23 @@ export function InteractiveIndiaMap({
               top: `${autoCardPos.y}px`,
             }}
             aria-label={`Inspect ${autoStartup.name} in ${autoStartup.headquarters}, ${autoStartup.stateName}`}
-            className="group absolute z-30 hidden w-[256px] cursor-pointer rounded-xl border border-[#E6E6E0] bg-white/95 p-3.5 text-left shadow-[0_14px_34px_-14px_rgba(14,16,18,0.2)] backdrop-blur-md transition-colors hover:border-[#3B49DF]/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3B49DF] sm:block lg:w-[276px] lg:p-4"
+            className="group absolute z-30 hidden w-[256px] cursor-pointer rounded-xl border border-[#EAEAEA] bg-white/95 p-3.5 text-left shadow-[0_14px_34px_-14px_rgba(22,20,15,0.2)] backdrop-blur-md transition-colors hover:border-[#E87048]/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E87048] sm:block lg:w-[276px] lg:p-4"
           >
             <div className="flex items-start gap-2.5">
               <StartupLogo startup={autoStartup} size="sm" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1.5">
-                  <p className="truncate font-sans text-[13.5px] font-bold text-[#16140F] transition-colors group-hover:text-[#2F3CC8]">
+                  <p className="truncate font-sans text-[13.5px] font-bold text-[#16140F] transition-colors group-hover:text-[#E87048]">
                     {autoStartup.name}
                   </p>
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#3B49DF]" aria-hidden="true" />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E87048]" aria-hidden="true" />
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#737373]">
-                  <span className="text-[#2F3CC8]">{autoStartup.industry}</span>
+                  <span className="text-[#281058]">{autoStartup.industry}</span>
                   {autoStartup.stage && autoStartup.stage !== 'Not Disclosed' && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="rounded border border-[#E6E6E0] bg-[#FAFAF8] px-1.5 py-0.25 text-[10px] font-semibold text-[#16140F]">
+                      <span className="rounded border border-[#EAEAEA] bg-[#FAFAF8] px-1.5 py-0.25 text-[10px] font-semibold text-[#16140F]">
                         {autoStartup.stage}
                       </span>
                     </>
@@ -884,7 +904,7 @@ export function InteractiveIndiaMap({
               </div>
             </div>
             <div className="mt-2 flex items-center gap-1 text-[11px] font-medium text-[#737373]">
-              <MapPin className="h-3 w-3 shrink-0 text-[#2F3CC8]" />
+              <MapPin className="h-3 w-3 shrink-0 text-[#E87048]" />
               <span className="truncate">
                 {autoStartup.headquarters}, {autoStartup.stateName}
               </span>
@@ -898,6 +918,7 @@ export function InteractiveIndiaMap({
         )}
       </AnimatePresence>
 
+      {/* Automated discovery compact card: Mobile (cleanly docked below map, zero overflow) */}
       <div className="mt-3 min-h-[96px] w-full max-w-[320px] px-1 sm:hidden">
         <AnimatePresence mode="wait">
           {showAutoCard && (
@@ -914,7 +935,7 @@ export function InteractiveIndiaMap({
               exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
               transition={{ duration: shouldReduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
               aria-label={`Inspect ${autoStartup.name} in ${autoStartup.headquarters}, ${autoStartup.stateName}`}
-              className="w-full rounded-xl border border-[#E6E6E0] bg-white p-3.5 text-left shadow-[0_12px_28px_-14px_rgba(14,16,18,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3B49DF]"
+              className="w-full rounded-xl border border-[#EAEAEA] bg-white p-3.5 text-left shadow-[0_12px_28px_-14px_rgba(22,20,15,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E87048]"
             >
               <div className="flex items-start gap-2.5">
                 <StartupLogo startup={autoStartup} size="sm" />
@@ -924,13 +945,13 @@ export function InteractiveIndiaMap({
                       {autoStartup.name}
                     </p>
                     {autoStartup.stage && autoStartup.stage !== 'Not Disclosed' && (
-                      <span className="shrink-0 rounded border border-[#E6E6E0] bg-[#FAFAF8] px-1.5 py-0.5 text-[10px] font-semibold text-[#16140F]">
+                      <span className="shrink-0 rounded border border-[#EAEAEA] bg-[#FAFAF8] px-1.5 py-0.5 text-[10px] font-semibold text-[#16140F]">
                         {autoStartup.stage}
                       </span>
                     )}
                   </div>
                   <p className="mt-0.5 truncate text-[11px] font-medium text-[#737373]">
-                    <span className="text-[#2F3CC8]">{autoStartup.industry}</span>
+                    <span className="text-[#281058]">{autoStartup.industry}</span>
                     <span aria-hidden="true"> · </span>
                     <span>
                       {autoStartup.headquarters}, {autoStartup.stateName}
@@ -948,6 +969,7 @@ export function InteractiveIndiaMap({
         </AnimatePresence>
       </div>
 
+      {/* Lightweight GPU-composited floating hover card (no AnimatePresence mount lag) */}
       {hoveredState && activeHoverLoc && cardTransform.visible && !selectedState && (
         <div
           ref={floatingCardRef}
@@ -970,7 +992,7 @@ export function InteractiveIndiaMap({
           className="hidden transition-transform duration-150 ease-out sm:block"
         >
           {topHoverStartups.length > 0 ? (
-            <div className="w-[336px] rounded-[12px] border border-[#DCDCD4] bg-white p-4 shadow-[0_18px_40px_-12px_rgba(14,16,18,0.2)]">
+            <div className="w-[336px] rounded-[12px] border border-[#DCDCD4] bg-white p-4 shadow-[0_18px_40px_-12px_rgba(22,20,15,0.2)]">
               <div className="flex items-start justify-between gap-2 border-b border-[#DCDCD4] pb-2.5">
                 <div>
                   <span className="text-[10.5px] font-semibold tracking-[0.12em] text-[#3B49DF] uppercase">
@@ -1041,7 +1063,7 @@ export function InteractiveIndiaMap({
               </button>
             </div>
           ) : (
-            <div className="w-[248px] rounded-[12px] border border-[#DCDCD4] bg-white p-3.5 shadow-[0_14px_34px_-12px_rgba(14,16,18,0.18)]">
+            <div className="w-[248px] rounded-[12px] border border-[#DCDCD4] bg-white p-3.5 shadow-[0_14px_34px_-12px_rgba(22,20,15,0.18)]">
               <div className="flex items-center gap-1.5">
                 <MapPin className="h-3.5 w-3.5 text-[#4E5258]" />
                 <h3 className="font-serif text-[18px] leading-tight text-[#0E1012]">
@@ -1056,6 +1078,7 @@ export function InteractiveIndiaMap({
         </div>
       )}
 
+      {/* Click / Tap Expanded Drawer: Desktop Side Panel & Mobile Bottom Sheet */}
       <AnimatePresence>
         {selectedLoc && (
           <div

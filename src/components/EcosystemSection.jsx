@@ -41,6 +41,23 @@ const CONNECTED_NODES = [
   },
 ];
 
+const STARTUPS_BY_SECTOR = [
+  { label: 'FinTech', count: 6, unit: 'startups' },
+  { label: 'E-commerce', count: 5, unit: 'startups' },
+  { label: 'SaaS', count: 3, unit: 'startups' },
+  { label: 'FoodTech', count: 2, unit: 'startups' },
+  { label: 'Consumer Technology', count: 1, unit: 'startup' },
+  { label: 'Mobility & EV', count: 1, unit: 'startup' },
+];
+
+const FUNDING_BY_TRACK = [
+  { label: 'Accelerator Funding', count: 2, unit: 'programs' },
+  { label: 'Government Grant', count: 1, unit: 'program' },
+  { label: 'Incubator Funding', count: 1, unit: 'program' },
+  { label: 'University Incubation', count: 1, unit: 'program' },
+  { label: 'Seed Funding', count: 1, unit: 'program' },
+];
+
 function NetworkVisualization({ onNavigate }) {
   return (
     <div className="relative flex min-h-[290px] w-full items-center justify-center overflow-hidden rounded-2xl border border-[#E5E6F0] bg-gradient-to-br from-[#F8F9FE] via-[#FFFFFF] to-[#F3F2FC] p-4 sm:min-h-[340px] sm:p-6">
@@ -83,7 +100,7 @@ function NetworkVisualization({ onNavigate }) {
             key={node.id}
             type="button"
             onClick={() => onNavigate(node.route)}
-            className={`group absolute z-10 inline-flex items-center gap-2 rounded-full border border-[#E2E4F0] bg-white px-3 py-2 text-xs font-semibold text-[#11162B] shadow-[0_10px_24px_-14px_rgba(17,22,43,0.22)] transition duration-200 hover:-translate-y-0.5 hover:border-[#4F46E5] hover:text-[#4F46E5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3B49DF] sm:px-3.5 sm:py-2.5 sm:text-[13px] ${node.positionClass}`}
+            className={`group absolute z-10 inline-flex items-center gap-2 rounded-full border border-[#E2E4F0] bg-white px-3 py-2 text-xs font-semibold text-[#11162B] shadow-[0_10px_24px_-14px_rgba(17,22,43,0.22)] transition duration-200 hover:-translate-y-0.5 hover:border-[#4F46E5] hover:text-[#4F46E5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] sm:px-3.5 sm:py-2.5 sm:text-[13px] ${node.positionClass}`}
           >
             <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#EEF2FF] text-[#4F46E5] transition-colors group-hover:bg-[#4F46E5] group-hover:text-white">
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -97,7 +114,7 @@ function NetworkVisualization({ onNavigate }) {
       <button
         type="button"
         onClick={() => onNavigate('/investors')}
-        className="group relative z-20 flex flex-col items-center justify-center rounded-2xl border border-[#4F46E5]/35 bg-[#3B49DF] px-5 py-3.5 text-white shadow-[0_20px_40px_-16px_rgba(59,73,223,0.4)] ring-4 ring-[#3B49DF]/12 transition duration-200 hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3B49DF] sm:px-6 sm:py-4"
+        className="group relative z-20 flex flex-col items-center justify-center rounded-2xl border border-[#4F46E5]/35 bg-gradient-to-br from-[#3B49DF] via-[#4F46E5] to-[#6D28D9] px-5 py-3.5 text-white shadow-[0_20px_40px_-16px_rgba(79,70,229,0.55)] ring-4 ring-[#4F46E5]/12 transition duration-200 hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4F46E5] sm:px-6 sm:py-4"
       >
         <Building2 className="h-5 w-5 text-white/95" aria-hidden="true" />
         <span className="mt-1.5 font-sans text-sm font-bold tracking-tight sm:text-base">
@@ -138,17 +155,12 @@ function ProgressRow({ label, count, unit, maxCount, delay, reduceMotion }) {
   );
 }
 
-export function EcosystemSection({ stats = null }) {
+export function EcosystemSection() {
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
 
-  // Only database-derived aggregates from GET /api/public/stats are rendered.
-  const startupsBySector = Array.isArray(stats?.startupsBySector) ? stats.startupsBySector : [];
-  const opportunitiesByType = Array.isArray(stats?.opportunitiesByType) ? stats.opportunitiesByType : [];
-  const startupTotal = Number(stats?.stats?.startups) || 0;
-  const opportunityTotal = Number(stats?.stats?.opportunities) || 0;
-  const maxSectorCount = Math.max(1, ...startupsBySector.map((s) => s.count || 0));
-  const maxTrackCount = Math.max(1, ...opportunitiesByType.map((t) => t.count || 0));
+  const maxSectorCount = Math.max(...STARTUPS_BY_SECTOR.map((s) => s.count));
+  const maxTrackCount = Math.max(...FUNDING_BY_TRACK.map((t) => t.count));
 
   return (
     <section
@@ -176,7 +188,7 @@ export function EcosystemSection({ stats = null }) {
         </motion.div>
 
         {/* Top Main Container: 2 Columns */}
-        <div className="mt-8 rounded-xl border border-[#E4E4EC] bg-white p-5 shadow-[0_20px_50px_-34px_rgba(17,22,43,0.16)] sm:p-7 lg:p-8">
+        <div className="mt-8 rounded-3xl border border-[#E4E4EC] bg-white p-5 shadow-[0_20px_50px_-34px_rgba(17,22,43,0.16)] sm:p-7 lg:p-8">
           <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-8">
             {/* LEFT SIDE — Ecosystem Network Diagram */}
             <div className="lg:col-span-7">
@@ -187,7 +199,7 @@ export function EcosystemSection({ stats = null }) {
             <div className="flex flex-col justify-between rounded-2xl border border-[#E7E7EE] bg-[#FCFCFE] p-6 lg:col-span-5 lg:p-7">
               <div>
                 <span className="inline-flex items-center rounded-full bg-[#EEF2FF] px-3 py-1 font-mono text-[11px] font-semibold tracking-[0.12em] text-[#4338CA] uppercase">
-                  {stats ? `${startupTotal} Startups` : 'Startup Network'}
+                  20 Featured Companies
                 </span>
                 <h3 className="mt-3.5 font-serif text-3xl leading-tight text-[#11162B]">
                   Startups
@@ -237,27 +249,23 @@ export function EcosystemSection({ stats = null }) {
             <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#4338CA] uppercase">
               Verified Directory Data
             </span>
-            <h3 className="mt-2 font-serif text-2xl text-[#11162B]">Startups by Sector</h3>
+            <h3 className="mt-2 font-serif text-2xl text-[#11162B]">
+              Startups by Sector (20 Listed)
+            </h3>
 
-            {startupsBySector.length === 0 ? (
-              <p className="mt-5 text-sm text-[#4E5258]">
-                No startups have been listed yet. Sector breakdown appears as profiles are published.
-              </p>
-            ) : (
-              <div className="mt-5 space-y-3.5">
-                {startupsBySector.map((item, idx) => (
-                  <ProgressRow
-                    key={item.label}
-                    label={item.label}
-                    count={item.count}
-                    unit={item.count === 1 ? 'startup' : 'startups'}
-                    maxCount={maxSectorCount}
-                    delay={idx * 0.04}
-                    reduceMotion={shouldReduceMotion}
-                  />
-                ))}
-              </div>
-            )}
+            <div className="mt-5 space-y-3.5">
+              {STARTUPS_BY_SECTOR.map((item, idx) => (
+                <ProgressRow
+                  key={item.label}
+                  label={item.label}
+                  count={item.count}
+                  unit={item.unit}
+                  maxCount={maxSectorCount}
+                  delay={idx * 0.04}
+                  reduceMotion={shouldReduceMotion}
+                />
+              ))}
+            </div>
           </div>
 
           {/* RIGHT CARD — Capital & Grants */}
@@ -266,28 +274,22 @@ export function EcosystemSection({ stats = null }) {
               Capital &amp; Grants
             </span>
             <h3 className="mt-2 font-serif text-2xl text-[#11162B]">
-              {opportunityTotal > 0 ? `Published Opportunities (${opportunityTotal})` : 'Published Opportunities'}
+              Funding Programs by Track (6 Verified)
             </h3>
 
-            {opportunitiesByType.length === 0 ? (
-              <p className="mt-5 text-sm text-[#4E5258]">
-                No opportunities are published yet. This breakdown appears as administrators publish records.
-              </p>
-            ) : (
-              <div className="mt-5 space-y-3.5">
-                {opportunitiesByType.map((item, idx) => (
-                  <ProgressRow
-                    key={item.label}
-                    label={item.label.replace(/_/g, ' ')}
-                    count={item.count}
-                    unit={item.count === 1 ? 'opportunity' : 'opportunities'}
-                    maxCount={maxTrackCount}
-                    delay={idx * 0.04}
-                    reduceMotion={shouldReduceMotion}
-                  />
-                ))}
-              </div>
-            )}
+            <div className="mt-5 space-y-3.5">
+              {FUNDING_BY_TRACK.map((item, idx) => (
+                <ProgressRow
+                  key={item.label}
+                  label={item.label}
+                  count={item.count}
+                  unit={item.unit}
+                  maxCount={maxTrackCount}
+                  delay={idx * 0.04}
+                  reduceMotion={shouldReduceMotion}
+                />
+              ))}
+            </div>
           </div>
         </div>
       </div>

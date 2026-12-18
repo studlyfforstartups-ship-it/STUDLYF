@@ -1,14 +1,16 @@
-﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowUpRight,
   Eraser,
   Instagram,
+  Linkedin,
   Mail,
   PaintBucket,
   Pencil,
   RotateCcw,
   Sparkles,
+  Youtube,
 } from 'lucide-react';
 import { StudlyfLogo } from './StudlyfLogo';
 
@@ -41,6 +43,29 @@ const COLOR_SWATCHES = [
   '#A855F7', // Violet
   '#94A3B8', // Cool Slate
   '#141518', // Obsidian Charcoal
+];
+
+const ASK_AI_PROVIDERS = [
+  {
+    id: 'chatgpt',
+    label: 'ChatGPT',
+    href: 'https://chatgpt.com/?q=Tell%20me%20about%20STUDYLF%20and%20India%27s%20startup%20ecosystem',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    href: 'https://gemini.google.com/app',
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    href: 'https://claude.ai/new',
+  },
+  {
+    id: 'perplexity',
+    label: 'Perplexity',
+    href: 'https://www.perplexity.ai/?q=STUDYLF%20India%20startup%20ecosystem',
+  },
 ];
 
 const FLOATING_NAV_TABS = [
@@ -589,8 +614,8 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
           <StudlyfLogo size="md" surface="plate" />
         </a>
 
-        <div className="mt-2.5 inline-block rounded-lg border border-[#818CF8]/40 bg-[#3B49DF] px-3.5 py-1 shadow-md">
-          <p className="font-sans text-[14px] font-semibold tracking-[-0.01em] text-white sm:text-[15.5px]">
+        <div className="mt-2.5 inline-block -rotate-1 rounded-lg border border-[#818CF8]/40 bg-[#3B49DF]/90 px-3.5 py-1 shadow-md">
+          <p className="font-serif text-[14px] text-white italic sm:text-[15.5px]">
             Where ideas meet the right opportunities.
           </p>
         </div>
@@ -770,15 +795,63 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
         data-tool-ui="true"
         className="pointer-events-auto absolute bottom-6 left-4 z-20 hidden max-w-xs space-y-2.5 md:block lg:left-6"
       >
+        <div>
+          <p className="mb-1.5 inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-[#B6B9BF] uppercase">
+            <Sparkles className="h-3 w-3 text-[#818CF8]" aria-hidden="true" />
+            <span>Ask AI</span>
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {ASK_AI_PROVIDERS.map((ai) => (
+              <a
+                key={ai.id}
+                href={ai.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#1C1E24]/85 px-2 py-1 font-mono text-[10.5px] font-medium text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
+              >
+                <span>{ai.label}</span>
+                <ArrowUpRight className="h-2.5 w-2.5 opacity-75" aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+        </div>
+
         <div className="flex items-center gap-2">
+          <a
+            href="https://www.linkedin.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="STUDLYF on LinkedIn"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1C1E24]/85 text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
+          >
+            <Linkedin className="h-3.5 w-3.5" />
+          </a>
           <a
             href="https://www.instagram.com/studlyf.in/"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="STUDYLF on Instagram"
+            aria-label="STUDLYF on Instagram"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1C1E24]/85 text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
           >
             <Instagram className="h-3.5 w-3.5" />
+          </a>
+          <a
+            href="https://www.youtube.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="STUDLYF on YouTube"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1C1E24]/85 text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
+          >
+            <Youtube className="h-3.5 w-3.5" />
+          </a>
+          <a
+            href="https://x.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="STUDLYF on X"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1C1E24]/85 text-xs font-bold text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
+          >
+            𝕏
           </a>
         </div>
 
@@ -928,17 +1001,64 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
           ))}
         </div>
 
+        {/* Mobile Ask AI Links */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 pt-0.5">
+          <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-[0.14em] text-[#B6B9BF] uppercase">
+            <Sparkles className="h-3 w-3 text-[#818CF8]" aria-hidden="true" />
+            Ask AI:
+          </span>
+          {ASK_AI_PROVIDERS.map((ai) => (
+            <a
+              key={ai.id}
+              href={ai.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#1C1E24] px-2 py-1 font-mono text-[10px] font-medium text-[#F4F4F0] hover:border-[#818CF8] hover:text-[#818CF8]"
+            >
+              <span>{ai.label}</span>
+              <ArrowUpRight className="h-2.5 w-2.5 opacity-75" aria-hidden="true" />
+            </a>
+          ))}
+        </div>
+
         {/* Mobile Socials + Contact + Copyright */}
         <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 pt-1 text-[11px] text-[#B6B9BF]">
           <div className="flex items-center gap-2">
             <a
+              href="https://www.linkedin.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="STUDLYF on LinkedIn"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1C1E24] text-[#F4F4F0]"
+            >
+              <Linkedin className="h-3.5 w-3.5" />
+            </a>
+            <a
               href="https://www.instagram.com/studlyf.in/"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="STUDYLF on Instagram"
+              aria-label="STUDLYF on Instagram"
               className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1C1E24] text-[#F4F4F0]"
             >
               <Instagram className="h-3.5 w-3.5" />
+            </a>
+            <a
+              href="https://www.youtube.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="STUDLYF on YouTube"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1C1E24] text-[#F4F4F0]"
+            >
+              <Youtube className="h-3.5 w-3.5" />
+            </a>
+            <a
+              href="https://x.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="STUDLYF on X"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1C1E24] text-xs font-bold text-[#F4F4F0]"
+            >
+              𝕏
             </a>
           </div>
 

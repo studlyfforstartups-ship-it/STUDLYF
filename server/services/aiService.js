@@ -1,16 +1,5 @@
-import { GoogleGenAI } from '@google/genai';
-import { find, findOne, insertOne, newId, now } from '../store.js';
-
-/**
- * STUDYLF AI — server-side Gemini integration.
- *
- * GEMINI_API_KEY is a server secret. It is never placed in a URL, response,
- * log line, error message, or VITE_* variable. The official Google GenAI SDK
- * sends it in request headers.
- */
-
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS || 25000);
+import crypto from 'node:crypto';
+import { db } from '../db.js';
 
 export class AiConfigurationError extends Error {
   constructor(message) {
@@ -21,222 +10,203 @@ export class AiConfigurationError extends Error {
   }
 }
 
-export class AiProviderError extends Error {
-  constructor(message, code = 'AI_PROVIDER_ERROR') {
-    super(message);
-    this.name = 'AiProviderError';
-    this.statusCode = 502;
-    this.code = code;
-  }
-}
-
-let client = null;
-
-function getClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-  if (!client) client = new GoogleGenAI({ apiKey });
-  return client;
-}
-
 export function getAiProviderStatus() {
+  if (process.env.GEMINI_API_KEY) {
+    return { configured: true, provider: 'gemini', model: 'gemini-2.5-flash' };
+  }
+  if (process.env.OPENAI_API_KEY) {
+    return { configured: true, provider: 'openai', model: 'gpt-4o-mini' };
+  }
   return {
-    configured: Boolean(process.env.GEMINI_API_KEY),
-    provider: process.env.GEMINI_API_KEY ? 'gemini' : null,
-    model: process.env.GEMINI_API_KEY ? MODEL : null,
+    configured: false,
+    provider: null,
+    requiredEnv: ['GEMINI_API_KEY', 'OPENAI_API_KEY'],
+    message:
+      'STUDYLF AI requires GEMINI_API_KEY or OPENAI_API_KEY configured on the backend server.',
   };
 }
 
-function isTransient(err) {
-  const message = String(err?.message || '');
-  return /429|500|502|503|504|timeout|temporarily|ECONNRESET|ETIMEDOUT/i.test(message);
-}
+async function callConfiguredModel(systemPrompt, userPrompt) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
 
-async function callGemini(systemPrompt, userPrompt) {
-  const ai = getClient();
-  if (!ai) {
-    throw new AiConfigurationError('STUDYLF AI is not configured on the server.');
-  }
-
-  let lastError = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    try {
-      const response = await ai.models.generateContent(
+  try {
+    if (process.env.GEMINI_API_KEY) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+          process.env.GEMINI_API_KEY
+        )}`,
         {
-          model: MODEL,
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          config: {
-            systemInstruction: systemPrompt,
-            responseMimeType: 'application/json',
-            temperature: 0.25,
-            abortSignal: controller.signal,
-          },
-        },
-        { timeout: TIMEOUT_MS }
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.25 },
+          }),
+          signal: controller.signal,
+        }
       );
-      clearTimeout(timer);
-      const text = typeof response?.text === 'function' ? response.text() : response?.text;
-      if (!text) throw new AiProviderError('AI returned an empty response.');
-      let parsed;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        throw new AiProviderError('AI returned an unstructured response.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error?.message || `Gemini API returned HTTP ${res.status}`);
       }
-      return { provider: 'gemini', model: MODEL, parsed };
-    } catch (err) {
-      clearTimeout(timer);
-      lastError = err;
-      // Never log provider internals that could contain credentials/prompts.
-      if (attempt === 0 && isTransient(err)) continue;
-      break;
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) throw new Error('Gemini returned an empty response.');
+      return { provider: 'gemini', model: 'gemini-2.5-flash', parsed: JSON.parse(text) };
     }
+
+    if (process.env.OPENAI_API_KEY) {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          response_format: { type: 'json_object' },
+          temperature: 0.25,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error?.message || `OpenAI API returned HTTP ${res.status}`);
+      }
+      const text = data.choices?.[0]?.message?.content;
+      if (!text) throw new Error('OpenAI returned an empty response.');
+      return { provider: 'openai', model: 'gpt-4o-mini', parsed: JSON.parse(text) };
+    }
+
+    throw new AiConfigurationError(
+      'STUDYLF AI is not configured. Set GEMINI_API_KEY or OPENAI_API_KEY in server environment variables.'
+    );
+  } finally {
+    clearTimeout(timer);
   }
-  if (lastError instanceof AiProviderError) throw lastError;
-  throw new AiProviderError('AI service is temporarily unavailable.');
 }
 
 /**
  * Gathers ONLY the workspace records that the authenticated user is authorized to view.
- * Reads go through store.js so the same authorization filters run against MongoDB
- * (and the in-memory MongoDB-compatible test store) with no SQLite dependency.
  */
-async function buildAuthorizedContext({ user, startupId, applicationId, shortlistId }) {
-  // Equivalent to SQL: is_verified = 1 OR owner_user_id IS NULL OR id IN (investor's applications).
-  const authorizedStartupFilter = (authorizedStartupIds) => ({
-    $or: [
-      { is_verified: { $in: [1, true] } },
-      { owner_user_id: null },
-      { owner_user_id: { $exists: false } },
-      { id: { $in: authorizedStartupIds } },
-    ],
-  });
-
+function buildAuthorizedContext({ user, startupId, applicationId, shortlistId }) {
   if (user.role === 'investor') {
-    const investorProfile = await findOne('investor_profiles', { user_id: user.id });
+    const investorProfile = db
+      .prepare('SELECT * FROM investor_profiles WHERE user_id = ?')
+      .get(user.id);
 
-    const investorStartupIds = (
-      await find('startup_applications', { investor_user_id: user.id }, { projection: { startup_id: 1 } })
-    ).map((row) => row.startup_id).filter((id) => id != null);
-
+    // Authorized startups: verified/public startups OR startups that applied to this investor
     const startup = startupId
-      ? await findOne('startup_profiles', {
-          id: startupId,
-          ...authorizedStartupFilter(investorStartupIds),
-        })
+      ? db
+          .prepare(`
+            SELECT * FROM startup_profiles
+            WHERE id = ?
+              AND (is_verified = 1 OR owner_user_id IS NULL OR id IN (
+                SELECT startup_id FROM startup_applications WHERE investor_user_id = ?
+              ))
+          `)
+          .get(startupId, user.id)
       : null;
 
     const application = applicationId
-      ? await findOne('startup_applications', { id: applicationId, investor_user_id: user.id })
+      ? db
+          .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
+          .get(applicationId, user.id)
       : null;
 
-    // Was: startup_applications a JOIN startup_profiles sp ON sp.id = a.startup_id
-    const myApplicationRows = await find('startup_applications', { investor_user_id: user.id });
-    const myApplications = (await Promise.all(myApplicationRows.map(async (a) => {
-      const sp = await findOne('startup_profiles', { id: a.startup_id });
-      if (!sp) return null;
-      return {
-        id: a.id,
-        status: a.status,
-        pitch_note: a.pitch_note,
-        created_at: a.created_at,
-        startup_id: sp.id,
-        startup_name: sp.name ?? null,
-        industry: sp.industry ?? null,
-        headquarters: sp.headquarters ?? null,
-        state_name: sp.state_name ?? null,
-        funding_stage: sp.funding_stage ?? null,
-        funding_requirements: sp.funding_requirements ?? null,
-      };
-    }))).filter(Boolean);
+    const myApplications = db
+      .prepare(`
+        SELECT a.id, a.status, a.pitch_note, a.created_at, sp.id AS startup_id, sp.name AS startup_name,
+               sp.industry, sp.headquarters, sp.state_name, sp.funding_stage, sp.funding_requirements
+        FROM startup_applications a
+        JOIN startup_profiles sp ON sp.id = a.startup_id
+        WHERE a.investor_user_id = ?
+      `)
+      .all(user.id);
 
     const shortlist = shortlistId
-      ? await findOne('shortlists', { id: shortlistId, investor_user_id: user.id })
+      ? db
+          .prepare('SELECT id, name FROM shortlists WHERE id = ? AND investor_user_id = ?')
+          .get(shortlistId, user.id)
       : null;
 
-    // Was: shortlist_items si JOIN startup_profiles sp ON sp.id = si.startup_id
     const shortlistStartups = shortlist
-      ? (await Promise.all(
-          (await find('shortlist_items', { shortlist_id: shortlist.id })).map(async (si) => {
-            const sp = await findOne('startup_profiles', { id: si.startup_id });
-            if (!sp) return null;
-            return {
-              id: sp.id,
-              name: sp.name,
-              industry: sp.industry ?? null,
-              headquarters: sp.headquarters ?? null,
-              state_name: sp.state_name ?? null,
-              funding_stage: sp.funding_stage ?? null,
-              description: sp.description ?? null,
-            };
-          })
-        )).filter(Boolean)
+      ? db
+          .prepare(`
+            SELECT sp.id, sp.name, sp.industry, sp.headquarters, sp.state_name, sp.funding_stage, sp.description
+            FROM shortlist_items si
+            JOIN startup_profiles sp ON sp.id = si.startup_id
+            WHERE si.shortlist_id = ?
+          `)
+          .all(shortlist.id)
       : [];
 
-    const catalogStartups = await find(
-      'startup_profiles',
-      authorizedStartupFilter(investorStartupIds),
-      {
-        limit: 60,
-        projection: {
-          id: 1, name: 1, industry: 1, sub_industry: 1, headquarters: 1,
-          state_name: 1, funding_stage: 1, funding_requirements: 1,
-          business_model: 1, b2b_b2c: 1, description: 1,
-          verification_status: 1, source_name: 1,
-        },
-      }
-    );
+    const catalogStartups = db
+      .prepare(`
+        SELECT id, name, industry, sub_industry, headquarters, state_name, funding_stage,
+               funding_requirements, business_model, b2b_b2c, description, verification_status, source_name
+        FROM startup_profiles
+        WHERE is_verified = 1 OR owner_user_id IS NULL OR id IN (
+          SELECT startup_id FROM startup_applications WHERE investor_user_id = ?
+        )
+        LIMIT 60
+      `)
+      .all(user.id);
 
-    return { role: 'investor', investorProfile, startup, application, myApplications, shortlist, shortlistStartups, catalogStartups };
+    return {
+      role: 'investor',
+      investorProfile,
+      startup,
+      application,
+      myApplications,
+      shortlist,
+      shortlistStartups,
+      catalogStartups,
+    };
   }
 
-  const startup = await findOne('startup_profiles', { owner_user_id: user.id });
+  // Founder context: strictly their own startup, applications, and public grants/investors
+  const startup = db
+    .prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? LIMIT 1')
+    .get(user.id);
 
-  // Was: startup_applications a JOIN users u ON u.id = a.investor_user_id
-  //      LEFT JOIN investor_profiles ip ON ip.user_id = a.investor_user_id
-  const founderApplicationRows = await find('startup_applications', { founder_user_id: user.id });
-  const myApplications = (await Promise.all(founderApplicationRows.map(async (a) => {
-    const investor = await findOne('users', { id: a.investor_user_id });
-    if (!investor) return null;
-    const investorProfile = await findOne('investor_profiles', { user_id: a.investor_user_id });
-    return {
-      id: a.id,
-      status: a.status,
-      pitch_note: a.pitch_note,
-      info_request_message: a.info_request_message,
-      created_at: a.created_at,
-      investor_name: investor.full_name ?? null,
-      investor_org: investorProfile?.organization ?? null,
-    };
-  }))).filter(Boolean);
+  const myApplications = db
+    .prepare(`
+      SELECT a.id, a.status, a.pitch_note, a.info_request_message, a.created_at,
+             u.full_name AS investor_name, ip.organization AS investor_org
+      FROM startup_applications a
+      JOIN users u ON u.id = a.investor_user_id
+      LEFT JOIN investor_profiles ip ON ip.user_id = a.investor_user_id
+      WHERE a.founder_user_id = ?
+    `)
+    .all(user.id);
 
-  // Was: users u JOIN investor_profiles ip ON ip.user_id = u.id WHERE u.role = 'investor'
-  const investorUsers = await find('users', { role: 'investor' });
-  const availableInvestors = (await Promise.all(investorUsers.map(async (u) => {
-    const ip = await findOne('investor_profiles', { user_id: u.id });
-    if (!ip) return null;
-    return {
-      id: u.id,
-      full_name: u.full_name,
-      organization: ip.organization ?? null,
-      investor_type: ip.investor_type ?? null,
-      location: ip.location ?? null,
-      preferred_industries_json: ip.preferred_industries_json ?? null,
-      investment_stages_json: ip.investment_stages_json ?? null,
-      investment_preferences: ip.investment_preferences ?? null,
-    };
-  }))).filter(Boolean);
+  const availableInvestors = db
+    .prepare(`
+      SELECT u.id, u.full_name, ip.organization, ip.investor_type, ip.location,
+             ip.preferred_industries_json, ip.investment_stages_json, ip.investment_preferences
+      FROM users u
+      JOIN investor_profiles ip ON ip.user_id = u.id
+      WHERE u.role = 'investor'
+    `)
+    .all();
 
-  const publicGrants = await find('grants', {}, {
-    projection: {
-      id: 1, title: 1, provider: 1, grant_type: 1, industry: 1,
-      startup_stage: 1, eligibility: 1, deadline: 1, source_url: 1,
-    },
-  });
+  const publicGrants = db
+    .prepare('SELECT id, title, provider, grant_type, industry, startup_stage, eligibility, deadline, source_url FROM grants')
+    .all();
 
-  return { role: 'founder', startup, myApplications, availableInvestors, publicGrants };
+  return {
+    role: 'founder',
+    startup,
+    myApplications,
+    availableInvestors,
+    publicGrants,
+  };
 }
 
 export async function executeStudylfAi({
@@ -247,13 +217,15 @@ export async function executeStudylfAi({
   applicationId = null,
   shortlistId = null,
 }) {
-  if (!getAiProviderStatus().configured) {
+  const status = getAiProviderStatus();
+  if (!status.configured) {
     throw new AiConfigurationError(
-      'STUDYLF AI is not configured on the server.'
+      'STUDYLF AI is not configured. Set GEMINI_API_KEY or OPENAI_API_KEY in your backend environment to run live AI analysis.'
     );
   }
 
-  const authorizedContext = await buildAuthorizedContext({ user, startupId, applicationId, shortlistId });
+  const authorizedContext = buildAuthorizedContext({ user, startupId, applicationId, shortlistId });
+
   const systemPrompt = `You are STUDYLF AI, a rigorous analytical assistant for India's startup and investment ecosystem.
 Rules:
 1. Use ONLY the authorized database records provided in the JSON context. Never invent startup records, funding numbers, valuations, revenue, customers, or grant deadlines.
@@ -261,24 +233,45 @@ Rules:
 3. Clearly separate: (a) "sourcedFacts" (verified public/source records), (b) "userProvidedInfo" (submitted by founder/investor), and (c) "aiSuggestions" (your analytical recommendations/questions).
 4. Support human decision-making only — never claim an application or investment is automatically approved or rejected.
 Return strictly valid JSON with schema:
-{ "headline": "string", "summary": "string", "sourcedFacts": ["string"], "userProvidedInfo": ["string"], "aiSuggestions": ["string"], "missingInformation": ["string"], "sections": [{"title": "string", "items": ["string"]}], "suggestedTags": ["string"], "matchedStartups": [{"id": "string", "name": "string", "reason": "string"}], "draftText": "string" }`;
+{
+  "headline": "string",
+  "summary": "string",
+  "sourcedFacts": ["string"],
+  "userProvidedInfo": ["string"],
+  "aiSuggestions": ["string"],
+  "missingInformation": ["string"],
+  "sections": [{"title": "string", "items": ["string"]}],
+  "suggestedTags": ["string"],
+  "matchedStartups": [{"id": "string", "name": "string", "reason": "string"}],
+  "draftText": "string"
+}`;
 
-  const llmPayload = JSON.stringify({ taskType, prompt, context: authorizedContext });
-  const llmRes = await callGemini(systemPrompt, llmPayload);
-
-  const convId = newId('aic');
-  await insertOne('ai_conversations', {
-    id: convId,
-    user_id: user.id,
-    role: user.role,
-    startup_id: startupId,
-    application_id: applicationId,
-    task_type: taskType,
-    prompt: prompt || taskType,
-    response_json: JSON.stringify(llmRes.parsed),
-    model_used: `${llmRes.provider}:${llmRes.model}`,
-    created_at: now(),
+  const llmPayload = JSON.stringify({
+    taskType,
+    prompt,
+    context: authorizedContext,
   });
+
+  const llmRes = await callConfiguredModel(systemPrompt, llmPayload);
+  const now = new Date().toISOString();
+
+  // Persist AI conversation & report in SQLite
+  const convId = `aic-${crypto.randomUUID()}`;
+  db.prepare(`
+    INSERT INTO ai_conversations (id, user_id, role, startup_id, application_id, task_type, prompt, response_json, model_used, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    convId,
+    user.id,
+    user.role,
+    startupId,
+    applicationId,
+    taskType,
+    prompt || taskType,
+    JSON.stringify(llmRes.parsed),
+    `${llmRes.provider}:${llmRes.model}`,
+    now
+  );
 
   return {
     configured: true,

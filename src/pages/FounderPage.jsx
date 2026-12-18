@@ -28,33 +28,19 @@ import {
 } from 'lucide-react';
 import { STARTUP_CATEGORIES } from '../data/ecosystemData';
 import {
+  INDIAN_GRANT_SCHEMES,
   INDIAN_STATES,
   INVESTMENT_RANGES,
   INVESTOR_TYPES,
+  SAMPLE_INVESTORS,
+  SAMPLE_MENTORS_EXPERTS,
   STAGE_OPTIONS,
   STARTUP_RESOURCES,
 } from '../data/pagesData';
-import { getPublishedOpportunities, normalizeOpportunity } from '../data/opportunitiesCatalog';
+import { ACCELERATORS_DATA, PROGRAMS_DATA } from '../data/opportunitiesCatalog';
 import { api } from '../services/api';
+import { createOpenSession } from '../services/localAuth';
 import { AnimatedCounter, SectionReveal } from '../components/PageWidgets';
-
-function matchesOpportunityType(opportunity, types) {
-  const value = String(opportunity?.type || opportunity?.category || '')
-    .toLowerCase()
-    .replace(/[\s_]+/g, '-');
-  return types.some((type) => value.includes(type));
-}
-
-function OpportunityEmptyState({ label }) {
-  return (
-    <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-10 text-center">
-      <p className="font-semibold text-[var(--text)]">No {label} available yet</p>
-      <p className="mt-1 text-sm text-[var(--text-muted)]">
-        {label.charAt(0).toUpperCase() + label.slice(1)} will appear here once published.
-      </p>
-    </div>
-  );
-}
 
 const FOUNDER_JOURNEY_STEPS = [
   {
@@ -64,7 +50,7 @@ const FOUNDER_JOURNEY_STEPS = [
     title: 'Surface grants, investors & programs built for your stage',
     summary:
       'Skip cold spreadsheets. Filter active Indian grants, thesis-matched angel syndicates, accelerators, and cloud credit programs by stage, sector, and city.',
-    metric: 'Curated Discovery',
+    metric: '4 Opportunity Tracks',
     deliverable: 'Curated shortlist matched to your sector & stage',
     icon: Compass,
   },
@@ -85,7 +71,7 @@ const FOUNDER_JOURNEY_STEPS = [
     label: 'CONNECT',
     title: 'Move directly from discovery to warm partner conversations',
     summary:
-      'Track interest signals, respond to diligence questions, and book founder-to-investor and mentor sessions directly.',
+      'Track interest signals, respond to diligence questions, and unlock direct founder-to-investor and mentor sessions without warm-intro gatekeeping.',
     metric: 'Direct Intro Flow',
     deliverable: 'Scheduled pitch & diligence threads',
     icon: Handshake,
@@ -119,6 +105,13 @@ const MENTOR_TABS = [
   'Legal and financial consultants',
 ];
 
+const FLOW_STAGES = [
+  { id: 'matched', label: 'Profile Matched', detail: 'Thesis, stage & location aligned' },
+  { id: 'submitted', label: 'Application Sent', detail: 'Structured startup brief shared' },
+  { id: 'review', label: 'Partner Review', detail: 'Committee / GP evaluating fit' },
+  { id: 'connected', label: 'Direct Connection', detail: 'Intro call & data room unlocked' },
+];
+
 export function FounderPage({
   opportunities,
   userSession,
@@ -138,6 +131,9 @@ export function FounderPage({
   // 4-Pillar Opportunities tab (Grants | Investors | Accelerators | Programs)
   const [activePillar, setActivePillar] = useState('grants');
 
+  // Application flow simulation state
+  const [selectedFlowOppId, setSelectedFlowOppId] = useState('');
+  const [flowStageIdx, setFlowStageIdx] = useState(1);
   const [appliedOppIds, setAppliedOppIds] = useState([]);
 
   // Discover Investors filters
@@ -196,16 +192,21 @@ export function FounderPage({
       .catch(() => {});
   }, [userSession]);
 
-  const allInvestors = useMemo(
-    () =>
-      (opportunities?.investors || []).map((inv) => ({
-        ...inv,
-        previousInvestments:
-          inv.portfolioInfo || inv.investmentPreferences || 'Active ecosystem investor',
-        linkedin: inv.linkedin || '',
-      })),
-    [opportunities]
-  );
+  // Combine DB investors with clearly marked sample investors
+  const allInvestors = useMemo(() => {
+    const live = (opportunities?.investors || []).map((inv) => ({
+      ...inv,
+      isSample: false,
+      previousInvestments:
+        inv.portfolioInfo || inv.investmentPreferences || 'Active ecosystem investor',
+      linkedin: inv.linkedin || '',
+    }));
+    const seen = new Set(live.map((i) => `${i.name}|${i.organization}`.toLowerCase()));
+    const extras = SAMPLE_INVESTORS.filter(
+      (s) => !seen.has(`${s.name}|${s.organization}`.toLowerCase())
+    );
+    return [...live, ...extras];
+  }, [opportunities]);
 
   const investorLocations = useMemo(() => {
     const set = new Set(allInvestors.map((i) => i.location).filter(Boolean));
@@ -250,37 +251,33 @@ export function FounderPage({
     invLocationFilter,
   ]);
 
-  // Curated ecosystem content comes only from published API records.
-  const publishedOpportunities = useMemo(
-    () => getPublishedOpportunities(opportunities),
-    [opportunities]
-  );
+  // Combine DB grants & verified public Indian schemes
+  const allGrants = useMemo(() => {
+    const rawGrants = Array.isArray(opportunities?.grants) ? opportunities.grants : [];
+    const liveGrants = rawGrants.map((g) => ({
+      id: g.id || `grant-${Math.random().toString(36).slice(2)}`,
+      name: g.title || g.name || 'Startup Grant Program',
+      organization: g.provider || g.organization || 'Public Program',
+      eligibility: g.eligibility || 'Refer to official scheme guidelines.',
+      fundingSupport:
+        g.funding_amount || g.support_summary || g.description || 'Check official guidelines.',
+      applicationProcess:
+        g.required_documents || 'Submit online application on official portal.',
+      officialWebsite:
+        g.website || g.source_url || g.application_link || 'https://www.startupindia.gov.in/',
+      deadline: g.deadline || null,
+      status: g.status || 'Open',
+      deadlineNote: g.deadline ? '' : 'Verify active cohort dates on official portal.',
+      isSample: false,
+    }));
+    const seen = new Set(liveGrants.map((g) => String(g.name || '').toLowerCase()));
+    const rest = INDIAN_GRANT_SCHEMES.filter(
+      (s) => !seen.has(String(s.name || '').toLowerCase())
+    );
+    return [...liveGrants, ...rest];
+  }, [opportunities]);
 
-  const allGrants = useMemo(
-    () =>
-      publishedOpportunities
-        .filter((o) => matchesOpportunityType(o, ['grant', 'scheme', 'government']))
-        .map(normalizeOpportunity),
-    [publishedOpportunities]
-  );
-
-  const allAccelerators = useMemo(
-    () =>
-      publishedOpportunities
-        .filter((o) => matchesOpportunityType(o, ['accelerator', 'incubator']))
-        .map(normalizeOpportunity),
-    [publishedOpportunities]
-  );
-
-  const allPrograms = useMemo(
-    () =>
-      publishedOpportunities
-        .filter((o) => matchesOpportunityType(o, ['program', 'competition', 'fellowship']))
-        .map(normalizeOpportunity),
-    [publishedOpportunities]
-  );
-
-  // Use real DB mentors/experts only
+  // Combine DB mentors/experts with sample profiles
   const allMentorsExperts = useMemo(() => {
     const rawMentors = Array.isArray(opportunities?.mentors) ? opportunities.mentors : [];
     const rawExperts = Array.isArray(opportunities?.experts) ? opportunities.experts : [];
@@ -292,6 +289,7 @@ export function FounderPage({
       expertise: m.expertise || m.industry || 'Startup Guidance',
       experience: m.experience_years || 'Experienced Operator',
       organization: m.organization || 'STUDYLF Network',
+      isSample: false,
     }));
     const liveExperts = rawExperts.map((ex) => ({
       id: ex.id,
@@ -301,8 +299,14 @@ export function FounderPage({
       expertise: ex.expertise || ex.industry || 'Advisory',
       experience: ex.experience_years || 'Specialist',
       organization: ex.organization || 'STUDYLF Network',
+      isSample: false,
     }));
-    return [...liveMentors, ...liveExperts];
+    const merged = [...liveMentors, ...liveExperts];
+    const seen = new Set(merged.map((m) => String(m.name || '').toLowerCase()));
+    const extras = SAMPLE_MENTORS_EXPERTS.filter(
+      (s) => !seen.has(String(s.name || '').toLowerCase())
+    );
+    return [...merged, ...extras];
   }, [opportunities]);
 
   const filteredMentors = useMemo(() => {
@@ -312,34 +316,101 @@ export function FounderPage({
     );
   }, [allMentorsExperts, mentorTab]);
 
-  // Hero discovery cards are driven only by published opportunities from the API.
+  // Hero animated discovery feed
   const heroDiscoveryItems = useMemo(
-    () =>
-      publishedOpportunities.slice(0, 4).map((item) => {
-        const card = normalizeOpportunity(item);
-        const rawType = card.type || 'opportunity';
-        return {
-          id: card.id,
-          category: rawType.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-          title: card.title || 'Untitled opportunity',
-          provider: card.organization || 'Organization not specified',
-          badge: card.deadline || rawType.replace(/-/g, ' '),
-          amount: card.fundingAmount || 'Not specified',
-          stage: card.stage || 'Open',
-          location: card.location || 'India',
-        };
-      }),
-    [publishedOpportunities]
+    () => [
+      {
+        category: 'Grant',
+        title: allGrants[1]?.name || 'NIDHI-PRAYAS Prototype Grant',
+        provider: allGrants[1]?.organization || 'DST, Govt. of India',
+        badge: 'Non-Dilutive',
+        amount: 'Up to ₹10L – ₹20L',
+        stage: 'Pre-Seed / Prototype',
+        location: 'Pan-India TBIs',
+      },
+      {
+        category: 'Investor',
+        title: allInvestors[0]?.organization || 'Deccan Seed Collective',
+        provider: `${allInvestors[0]?.name || 'Meera Nair'} · ${allInvestors[0]?.investorType || 'Angel'}`,
+        badge: 'Thesis Match 94%',
+        amount: allInvestors[0]?.investmentRange || '₹50L – ₹2Cr',
+        stage: (allInvestors[0]?.investmentStages || ['Pre-Seed', 'Seed']).join(', '),
+        location: allInvestors[0]?.location || 'Bengaluru',
+      },
+      {
+        category: 'Accelerator',
+        title: ACCELERATORS_DATA[0].title,
+        provider: ACCELERATORS_DATA[0].provider,
+        badge: ACCELERATORS_DATA[0].status,
+        amount: ACCELERATORS_DATA[0].fundingAmount,
+        stage: ACCELERATORS_DATA[0].stage,
+        location: ACCELERATORS_DATA[0].location,
+      },
+      {
+        category: 'Program',
+        title: PROGRAMS_DATA[1].title,
+        provider: PROGRAMS_DATA[1].provider,
+        badge: 'Equity-Free',
+        amount: PROGRAMS_DATA[1].fundingAmount,
+        stage: PROGRAMS_DATA[1].stage,
+        location: PROGRAMS_DATA[1].location,
+      },
+    ],
+    [allGrants, allInvestors]
   );
 
   // Auto-cycle hero discovery card gently unless reduced motion
   useEffect(() => {
-    if (shouldReduceMotion || heroDiscoveryItems.length < 2) return undefined;
+    if (shouldReduceMotion) return undefined;
     const timer = setInterval(() => {
       setHeroSlideIdx((prev) => (prev + 1) % heroDiscoveryItems.length);
     }, 4200);
     return () => clearInterval(timer);
   }, [heroDiscoveryItems.length, shouldReduceMotion]);
+
+  // Flow simulation opportunities
+  const flowOptions = useMemo(
+    () => [
+      {
+        id: 'flow-grant-1',
+        type: 'Grant',
+        title: allGrants[1]?.name || 'NIDHI-PRAYAS',
+        org: allGrants[1]?.organization || 'DST',
+        amount: 'Prototype Grant',
+      },
+      {
+        id: 'flow-inv-1',
+        type: 'Investor',
+        title: allInvestors[0]?.organization || 'Deccan Seed Collective',
+        org: allInvestors[0]?.name || 'Meera Nair',
+        amount: allInvestors[0]?.investmentRange || '₹50L – ₹2Cr',
+      },
+      {
+        id: 'flow-acc-1',
+        type: 'Accelerator',
+        title: ACCELERATORS_DATA[0].title,
+        org: ACCELERATORS_DATA[0].provider,
+        amount: 'Cohort Incubation',
+      },
+      {
+        id: 'flow-prog-1',
+        type: 'Program',
+        title: PROGRAMS_DATA[1].title,
+        org: PROGRAMS_DATA[1].provider,
+        amount: 'Up to $150K Credits',
+      },
+    ],
+    [allGrants, allInvestors]
+  );
+
+  useEffect(() => {
+    if (!selectedFlowOppId && flowOptions[0]?.id) {
+      setSelectedFlowOppId(flowOptions[0].id);
+    }
+  }, [flowOptions, selectedFlowOppId]);
+
+  const activeFlowOpp =
+    flowOptions.find((o) => o.id === selectedFlowOppId) || flowOptions[0];
 
   const scrollToEl = (id) => {
     document
@@ -354,14 +425,14 @@ export function FounderPage({
     try {
       const res = await api.uploadDocument(
         file,
-        kind === 'pitchDeck' ? 'pitch_deck' : 'startup_logo'
+        kind === 'pitchDeck' ? 'pitch_deck' : 'logo'
       );
-      if (res?.id) {
+      if (res?.document?.id) {
         if (kind === 'pitchDeck') {
-          setPitchDeckDocId(res.id);
+          setPitchDeckDocId(res.document.id);
           setPitchDeckName(file.name);
         } else {
-          setLogoDocId(res.id);
+          setLogoDocId(res.document.id);
           setLogoName(file.name);
         }
       }
@@ -386,44 +457,19 @@ export function FounderPage({
     }
   };
 
-  const handleRegisterStartup = async (e) => {
+  const handleRegisterStartup = (e) => {
     e.preventDefault();
     setRegError('');
     setRegSuccess('');
-    setRegSubmitting(true);
-    try {
-      const res = await api.register({
-        role: 'founder',
-        fullName: form.fullName.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        password: form.password,
-        startupName: form.startupName.trim(),
-        website: form.website.trim(),
-        industry: form.industry,
-        stateId: form.stateId,
-        stateName: INDIAN_STATES.find((s) => s.id === form.stateId)?.name || '',
-        headquarters: form.headquarters.trim(),
-        foundingYear: form.foundingYear,
-        fundingStage: form.fundingStage,
-        fundingRequirements: form.fundingRequirements.trim(),
-        startupDescription: form.startupDescription.trim(),
-        problemStatement: form.problemStatement.trim(),
-        solutionUvp: form.solutionUvp.trim(),
-        businessModel: form.businessModel.trim(),
-        traction: form.traction.trim(),
-        teamSize: form.teamSize,
-        logoDocId: logoDocId || null,
-        pitchDeckDocId: pitchDeckDocId || null,
-      });
-      setRegSuccess('Account created successfully! Welcome to STUDYLF.');
-      onStartupCreated?.();
-      onAuthSuccess?.(res.token, res.user, res.onboarding || null, true);
-    } catch (err) {
-      setRegError(err?.message || 'Unable to create your account. Please try again.');
-    } finally {
-      setRegSubmitting(false);
-    }
+
+    const user = createOpenSession({
+      identifier: form.email,
+      fullName: form.fullName,
+      role: 'founder',
+    });
+    setRegSuccess('Account created successfully! Welcome to StudLyf.');
+    onStartupCreated?.();
+    onAuthSuccess?.('', user, true);
   };
 
   const completionPct = useMemo(() => {
@@ -507,13 +553,13 @@ export function FounderPage({
             </div>
 
             <h1 className="mt-5 font-serif text-[clamp(2.5rem,4.6vw,4rem)] leading-[1.04] tracking-[-0.02em] text-[var(--text)]">
-              Build once. Reach every{' '}
-              <span className="text-[#3B49DF]">opportunity</span> across India.
+              Build Once. Unlock Every{' '}
+              <span className="italic text-[#3B49DF]">Opportunity</span> Across India.
             </h1>
 
-            <p className="mt-4 max-w-xl text-[16px] leading-[1.6] text-[var(--text-muted)]">
+            <p className="mt-4 max-w-xl text-[16px] leading-[1.68] text-[var(--text-muted)]">
               Discover non-dilutive government grants, thesis-matched angel &amp; VC investors,
-              top accelerators, and cloud programs, then connect directly with decision makers.
+              top accelerators, and cloud programs—then connect directly with decision makers.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -557,100 +603,87 @@ export function FounderPage({
                 </span>
               </div>
 
-              {heroDiscoveryItems.length === 0 ? (
-                <div className="mt-4 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-6 text-center">
-                  <p className="text-sm font-semibold text-[var(--text)]">
-                    No published opportunities yet
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    Grants, investors, and programs will appear here once they are published.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  {/* Category switcher driven by real published records */}
-                  <div className="mt-4 flex flex-wrap gap-1.5 rounded-xl bg-[var(--bg)] p-1">
-                    {heroDiscoveryItems.map((item, idx) => (
-                      <button
-                        key={item.id || idx}
-                        type="button"
-                        onClick={() => setHeroSlideIdx(idx)}
-                        className={`rounded-lg px-2 py-1.5 font-sans text-xs font-semibold transition-all ${
-                          heroSlideIdx === idx
-                            ? 'bg-[var(--bg-dark)] text-[var(--text-on-dark)] shadow-2xs'
-                            : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                        }`}
-                      >
-                        {item.category}
-                      </button>
-                    ))}
-                  </div>
+              {/* Interactive Category Switcher inside Visual */}
+              <div className="mt-4 grid grid-cols-4 gap-1.5 rounded-xl bg-[var(--bg)] p-1">
+                {heroDiscoveryItems.map((item, idx) => (
+                  <button
+                    key={item.category}
+                    type="button"
+                    onClick={() => setHeroSlideIdx(idx)}
+                    className={`rounded-lg px-2 py-1.5 font-sans text-xs font-semibold transition-all ${
+                      heroSlideIdx === idx
+                        ? 'bg-[var(--bg-dark)] text-[var(--text-on-dark)] shadow-2xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {item.category}
+                  </button>
+                ))}
+              </div>
 
-                  {/* Animated Card Preview */}
-                  <div className="mt-4 min-h-[198px]">
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        key={activeHeroItem?.id || 'empty'}
-                        initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={shouldReduceMotion ? undefined : { opacity: 0, y: -10 }}
-                        transition={{ duration: 0.25 }}
-                        className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <span className="rounded-md bg-[#EEF0FC] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#2F3CC8] uppercase">
-                              {activeHeroItem?.category}
-                            </span>
-                            <h2 className="mt-2 font-sans text-[17px] font-bold text-[var(--text)]">
-                              {activeHeroItem?.title}
-                            </h2>
-                            <p className="mt-0.5 text-xs font-medium text-[var(--text-muted)]">
-                              {activeHeroItem?.provider}
-                            </p>
-                          </div>
-                          <span className="shrink-0 rounded-full border border-[#3B49DF]/25 bg-white px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#2F3CC8]">
-                            {activeHeroItem?.badge}
-                          </span>
-                        </div>
+              {/* Animated Card Preview */}
+              <div className="mt-4 min-h-[198px]">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeHeroItem.category}
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={shouldReduceMotion ? undefined : { opacity: 0, y: -10 }}
+                    transition={{ duration: 0.25 }}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <span className="rounded-md bg-[#EEF0FC] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#2F3CC8] uppercase">
+                          {activeHeroItem.category}
+                        </span>
+                        <h2 className="mt-2 font-sans text-[17px] font-bold text-[var(--text)]">
+                          {activeHeroItem.title}
+                        </h2>
+                        <p className="mt-0.5 text-xs font-medium text-[var(--text-muted)]">
+                          {activeHeroItem.provider}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-[#3B49DF]/25 bg-white px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#2F3CC8]">
+                        {activeHeroItem.badge}
+                      </span>
+                    </div>
 
-                        <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3 text-xs">
-                          <div>
-                            <dt className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
-                              Support / Cheque
-                            </dt>
-                            <dd className="mt-0.5 font-semibold text-[var(--text)]">
-                              {activeHeroItem?.amount}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
-                              Stage Fit
-                            </dt>
-                            <dd className="mt-0.5 font-semibold text-[var(--text)]">
-                              {activeHeroItem?.stage}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
-                              Hub
-                            </dt>
-                            <dd className="mt-0.5 font-semibold text-[var(--text)]">
-                              {activeHeroItem?.location}
-                            </dd>
-                          </div>
-                        </dl>
-                      </motion.div>
-                    </AnimatePresence>
-                  </div>
-                </>
-              )}
+                    <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3 text-xs">
+                      <div>
+                        <dt className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
+                          Support / Cheque
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-[var(--text)]">
+                          {activeHeroItem.amount}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
+                          Stage Fit
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-[var(--text)]">
+                          {activeHeroItem.stage}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
+                          Hub
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-[var(--text)]">
+                          {activeHeroItem.location}
+                        </dd>
+                      </div>
+                    </dl>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
 
               <div className="mt-4 grid grid-cols-3 gap-2.5">
                 {[
                   { label: 'Active Investors', value: allInvestors.length },
                   { label: 'Grants & Schemes', value: allGrants.length },
-                  { label: 'Accelerators & Programs', value: allAccelerators.length + allPrograms.length },
+                  { label: 'Accelerators & Programs', value: ACCELERATORS_DATA.length + PROGRAMS_DATA.length },
                 ].map((tile) => (
                   <div
                     key={tile.label}
@@ -861,8 +894,8 @@ export function FounderPage({
                   : pillar.id === 'investors'
                     ? allInvestors.length
                     : pillar.id === 'accelerators'
-                      ? allAccelerators.length
-                      : allPrograms.length;
+                      ? ACCELERATORS_DATA.length
+                      : PROGRAMS_DATA.length;
               return (
                 <button
                   key={pillar.id}
@@ -902,10 +935,7 @@ export function FounderPage({
               transition={{ duration: 0.2 }}
               className="mt-6"
             >
-              {activePillar === 'grants' &&
-                (allGrants.length === 0 ? (
-                  <OpportunityEmptyState label="grants" />
-                ) : (
+              {activePillar === 'grants' && (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
                   {allGrants.slice(0, 6).map((grant) => (
                     <article
@@ -952,12 +982,9 @@ export function FounderPage({
                     </article>
                   ))}
                 </div>
-                ))}
+              )}
 
-              {activePillar === 'investors' &&
-                (allInvestors.length === 0 ? (
-                  <OpportunityEmptyState label="investors" />
-                ) : (
+              {activePillar === 'investors' && (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
                   {allInvestors.slice(0, 6).map((inv) => (
                     <article
@@ -1008,14 +1035,11 @@ export function FounderPage({
                     </article>
                   ))}
                 </div>
-                ))}
+              )}
 
-              {activePillar === 'accelerators' &&
-                (allAccelerators.length === 0 ? (
-                  <OpportunityEmptyState label="accelerators" />
-                ) : (
+              {activePillar === 'accelerators' && (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  {allAccelerators.slice(0, 6).map((acc) => (
+                  {ACCELERATORS_DATA.map((acc) => (
                     <article
                       key={acc.id}
                       className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-all hover:-translate-y-0.5 hover:border-[#3B49DF]/50 hover:shadow-sm"
@@ -1064,14 +1088,11 @@ export function FounderPage({
                     </article>
                   ))}
                 </div>
-                ))}
+              )}
 
-              {activePillar === 'programs' &&
-                (allPrograms.length === 0 ? (
-                  <OpportunityEmptyState label="programs" />
-                ) : (
+              {activePillar === 'programs' && (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  {allPrograms.slice(0, 6).map((prog) => (
+                  {PROGRAMS_DATA.map((prog) => (
                     <article
                       key={prog.id}
                       className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-all hover:-translate-y-0.5 hover:border-[#3B49DF]/50 hover:shadow-sm"
@@ -1120,7 +1141,7 @@ export function FounderPage({
                     </article>
                   ))}
                 </div>
-                ))}
+              )}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -1147,15 +1168,15 @@ export function FounderPage({
                 <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
                   <div className="flex items-center gap-3.5">
                     <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#3B49DF] font-mono text-sm font-bold text-white">
-                      {(form.startupName || 'SP').slice(0, 2).toUpperCase()}
+                      {(form.startupName || 'VS').slice(0, 2).toUpperCase()}
                     </div>
                     <div>
                       <h3 className="text-lg font-bold text-white">
-                        {form.startupName || 'Your startup'}
+                        {form.startupName || 'VaaniStack AI'}
                       </h3>
                       <p className="text-xs text-[#B6B9BF]">
                         {form.industry} · {form.fundingStage} ·{' '}
-                        {form.headquarters || 'City not set'}, {previewStateName}
+                        {form.headquarters || 'Bengaluru'}, {previewStateName}
                       </p>
                     </div>
                   </div>
@@ -1171,7 +1192,7 @@ export function FounderPage({
                     </p>
                     <p className="mt-1 text-[#F4F4F0]/90">
                       {form.problemStatement ||
-                        'Add a problem statement in the profile form to preview it here.'}
+                        'Regional SMEs lack low-latency vernacular voice automation for customer support and collections.'}
                     </p>
                   </div>
                   <div>
@@ -1181,7 +1202,7 @@ export function FounderPage({
                     <p className="mt-1 text-[#F4F4F0]/90">
                       {form.solutionUvp ||
                         form.startupDescription ||
-                        'Add your solution in the profile form to preview it here.'}
+                        'Fine-tuned Indic speech-to-action engine cutting enterprise support cost by 58%.'}
                     </p>
                   </div>
                 </div>
@@ -1190,95 +1211,134 @@ export function FounderPage({
                   <div className="rounded-lg bg-white/5 p-2.5">
                     <p className="font-mono text-[10px] text-[#B6B9BF] uppercase">Ask</p>
                     <p className="mt-0.5 font-semibold text-white">
-                      {form.fundingRequirements || '—'}
+                      {form.fundingRequirements || '₹2 Cr Seed'}
                     </p>
                   </div>
                   <div className="rounded-lg bg-white/5 p-2.5">
                     <p className="font-mono text-[10px] text-[#B6B9BF] uppercase">Traction</p>
                     <p className="mt-0.5 truncate font-semibold text-white">
-                      {form.traction || '—'}
+                      {form.traction || '14 B2B Pilots'}
                     </p>
                   </div>
                   <div className="rounded-lg bg-white/5 p-2.5">
                     <p className="font-mono text-[10px] text-[#B6B9BF] uppercase">Model</p>
                     <p className="mt-0.5 truncate font-semibold text-white">
-                      {form.businessModel || '—'}
+                      {form.businessModel || 'B2B SaaS'}
                     </p>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Right: Published opportunity pipeline (real API data only) */}
+            {/* Right: Interactive Founder → Opportunity → Connection Flow */}
             <div className="lg:col-span-6">
               <span className="inline-flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.18em] text-[#818CF8] uppercase">
-                <Send className="h-3.5 w-3.5" /> Opportunity Pipeline
+                <Send className="h-3.5 w-3.5" /> Application &amp; Connection Flow
               </span>
               <h2 className="mt-2 font-serif text-[clamp(1.9rem,3vw,2.6rem)] leading-[1.12] text-[var(--text-on-dark)]">
-                From Discovery to Direct Conversations
+                Founder → Opportunity → Connection
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[var(--muted-on-dark)]">
-                Explore published opportunities and track your applications from your founder
-                workspace.
+                Pick an opportunity below and step through how your application moves from thesis
+                match to a direct partner conversation.
               </p>
 
               <div className="mt-6 rounded-2xl border border-[var(--border-on-dark)] bg-[#1C1E24] p-6">
-                {publishedOpportunities.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/15 bg-white/5 p-8 text-center">
-                    <p className="text-sm font-semibold text-white">No opportunities published yet</p>
-                    <p className="mt-1 text-xs text-[#B6B9BF]">
-                      Grants, investors, and programs will appear here once published.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="space-y-2.5">
-                      {publishedOpportunities.slice(0, 4).map((item) => {
-                        const card = normalizeOpportunity(item);
-                        return (
-                          <div
-                            key={card.id || card.title}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-mono text-[10px] font-semibold text-[#818CF8] uppercase">
-                                {card.type || 'Opportunity'}
-                              </p>
-                              <p className="mt-0.5 truncate text-xs font-semibold text-white">
-                                {card.title}
-                              </p>
-                              <p className="truncate text-[11px] text-[#B6B9BF]">
-                                {card.organization || 'Organization not specified'}
-                              </p>
-                            </div>
-                            {card.officialWebsite && (
-                              <a
-                                href={card.officialWebsite}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-white/20"
-                              >
-                                View <ExternalLink className="h-3 w-3" />
-                              </a>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-                      <span className="text-xs text-[#B6B9BF]">
-                        {publishedOpportunities.length} published opportunities
-                      </span>
+                <label className="block font-mono text-[10.5px] font-semibold tracking-wider text-[#B6B9BF] uppercase">
+                  Select Target Opportunity
+                </label>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {flowOptions.map((opt) => {
+                    const active = activeFlowOpp?.id === opt.id;
+                    return (
                       <button
+                        key={opt.id}
                         type="button"
-                        onClick={() => handleConnectAction('Opportunity')}
-                        className="rounded-lg bg-[#3B49DF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2F3CC8]"
+                        onClick={() => {
+                          setSelectedFlowOppId(opt.id);
+                          setFlowStageIdx(1);
+                        }}
+                        className={`rounded-xl border p-3 text-left transition-all ${
+                          active
+                            ? 'border-[#818CF8] bg-[#3B49DF]/20 text-white'
+                            : 'border-white/10 bg-white/5 text-[#B6B9BF] hover:border-white/25'
+                        }`}
                       >
-                        {userSession?.role === 'founder' ? 'Open Workspace' : 'Get Started'}
+                        <span className="font-mono text-[10px] font-semibold text-[#818CF8] uppercase">
+                          {opt.type} · {opt.amount}
+                        </span>
+                        <p className="mt-0.5 truncate text-xs font-semibold text-white">
+                          {opt.title}
+                        </p>
                       </button>
-                    </div>
-                  </>
-                )}
+                    );
+                  })}
+                </div>
+
+                {/* 4-stage pipeline visualization */}
+                <div className="mt-5 space-y-2.5">
+                  {FLOW_STAGES.map((stage, idx) => {
+                    const done = idx <= flowStageIdx;
+                    const current = idx === flowStageIdx;
+                    return (
+                      <button
+                        key={stage.id}
+                        type="button"
+                        onClick={() => setFlowStageIdx(idx)}
+                        className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left transition-all ${
+                          current
+                            ? 'border-[#818CF8] bg-[#3B49DF]/25 text-white'
+                            : done
+                              ? 'border-white/15 bg-white/8 text-white'
+                              : 'border-white/10 bg-transparent text-[#B6B9BF]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-bold ${
+                              done
+                                ? 'bg-[#3B49DF] text-white'
+                                : 'border border-white/25 text-[#B6B9BF]'
+                            }`}
+                          >
+                            {done ? '✓' : idx + 1}
+                          </span>
+                          <div>
+                            <p className="text-xs font-semibold">{stage.label}</p>
+                            <p className="text-[11px] text-[#B6B9BF]">{stage.detail}</p>
+                          </div>
+                        </div>
+                        {current && (
+                          <span className="rounded-full bg-[#818CF8]/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#818CF8]">
+                            Active
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                  <span className="text-xs text-[#B6B9BF]">
+                    Target: <strong className="text-white">{activeFlowOpp?.title}</strong>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFlowStageIdx((prev) => (prev + 1) % FLOW_STAGES.length)}
+                      className="rounded-lg border border-white/20 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
+                    >
+                      Simulate Next Stage
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleConnectAction(activeFlowOpp?.title || 'Opportunity')}
+                      className="rounded-lg bg-[#3B49DF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2F3CC8]"
+                    >
+                      {userSession?.role === 'founder' ? 'Open Workspace' : 'Apply Now'}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1297,7 +1357,8 @@ export function FounderPage({
               Discover Aligned Indian Investors
             </h2>
             <p className="mt-2 max-w-2xl text-sm text-[var(--text-muted)]">
-              Verified investor accounts appear here when they are available. No sample profiles are shown.
+              Verified investor accounts appear alongside clearly marked sample profiles for layout
+              demonstration.
             </p>
           </SectionReveal>
 
@@ -1429,8 +1490,14 @@ export function FounderPage({
                           </p>
                         </div>
                       </div>
-                      <span className="rounded-full bg-[#EEF0FC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#2F3CC8]">
-                        {inv.investorType || 'Investor'}
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                          inv.isSample
+                            ? 'bg-[var(--bg)] text-[var(--text-muted)]'
+                            : 'bg-[#EEF0FC] text-[#2F3CC8]'
+                        }`}
+                      >
+                        {inv.isSample ? 'Sample' : inv.investorType || 'Investor'}
                       </span>
                     </div>
 
@@ -1539,14 +1606,6 @@ export function FounderPage({
             ))}
           </div>
 
-          {filteredMentors.length === 0 ? (
-            <div className="mt-6 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-10 text-center">
-              <p className="font-semibold text-[var(--text)]">No mentors available yet</p>
-              <p className="mt-1 text-sm text-[var(--text-muted)]">
-                Mentors and experts will appear here once they join the ecosystem.
-              </p>
-            </div>
-          ) : (
           <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
             {filteredMentors.slice(0, 6).map((person) => (
               <div
@@ -1558,6 +1617,11 @@ export function FounderPage({
                     <span className="rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[#2F3CC8]">
                       {person.category}
                     </span>
+                    {person.isSample && (
+                      <span className="text-[10.5px] font-medium text-[var(--text-muted)]">
+                        Sample profile
+                      </span>
+                    )}
                   </div>
                   <h3 className="mt-3 text-base font-semibold text-[var(--text)]">
                     {person.name}
@@ -1583,7 +1647,6 @@ export function FounderPage({
               </div>
             ))}
           </div>
-          )}
 
           <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {STARTUP_RESOURCES.map((res) => (
@@ -1631,7 +1694,7 @@ export function FounderPage({
                     required
                     value={form.startupName}
                     onChange={(e) => setForm((p) => ({ ...p, startupName: e.target.value }))}
-                    placeholder="Your startup name"
+                    placeholder="VaaniStack AI"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1642,7 +1705,7 @@ export function FounderPage({
                     required
                     value={form.fullName}
                     onChange={(e) => setForm((p) => ({ ...p, fullName: e.target.value }))}
-                    placeholder="Your full name"
+                    placeholder="Aarav Kulkarni"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1653,7 +1716,7 @@ export function FounderPage({
                     required
                     value={form.email}
                     onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                    placeholder="you@example.com"
+                    placeholder="aarav@vaanistack.in"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1685,7 +1748,7 @@ export function FounderPage({
                     type="url"
                     value={form.website}
                     onChange={(e) => setForm((p) => ({ ...p, website: e.target.value }))}
-                    placeholder="https://example.com"
+                    placeholder="https://vaanistack.in"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1763,7 +1826,7 @@ export function FounderPage({
                     onChange={(e) =>
                       setForm((p) => ({ ...p, fundingRequirements: e.target.value }))
                     }
-                    placeholder="e.g., target raise and stage"
+                    placeholder="e.g., ₹2 Cr Seed"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1773,7 +1836,7 @@ export function FounderPage({
                     type="text"
                     value={form.traction}
                     onChange={(e) => setForm((p) => ({ ...p, traction: e.target.value }))}
-                    placeholder="e.g., monthly revenue and active customers"
+                    placeholder="e.g., ₹18L ARR, 14 enterprise pilots"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1832,7 +1895,7 @@ export function FounderPage({
                     rows={2}
                     value={form.solutionUvp}
                     onChange={(e) => setForm((p) => ({ ...p, solutionUvp: e.target.value }))}
-                    placeholder="How your product solves it better."
+                    placeholder="How your product solves it 10x better."
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-sm"
                   />
                 </div>
@@ -1896,7 +1959,7 @@ export function FounderPage({
       {/* 8. Strong Final Founder CTA */}
       <section className="bg-[var(--bg)] py-16">
         <div className="studylf-container">
-          <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-[var(--text-on-dark)] sm:px-12 sm:py-16">
+          <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-[var(--text-on-dark)] sm:px-12 sm:py-16">
             <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-[#818CF8] uppercase">
               Ready to Build?
             </span>
@@ -1904,7 +1967,7 @@ export function FounderPage({
               Your Next Investor, Grant, or Mentor Is One Profile Away.
             </h2>
             <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[var(--muted-on-dark)] sm:text-base">
-              Launch your structured startup profile on STUDYLF and find curated opportunities
+              Launch your structured startup profile on STUDYLF and unlock curated opportunities
               across India&apos;s innovation hubs.
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">

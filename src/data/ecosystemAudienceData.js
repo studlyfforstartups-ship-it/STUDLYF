@@ -4,6 +4,49 @@ export const AUDIENCE_TABS = [
   { id: 'mentors', label: 'FOR MENTORS' },
 ];
 
+export const FUNDING_PROGRAMMES_FOR_FOUNDERS = [
+  {
+    id: 'sisfs',
+    name: 'Startup India Seed Fund Scheme (SISFS)',
+    provider: 'DPIIT, Ministry of Commerce & Industry',
+    support: 'Proof-of-concept grants up to ₹20L & debt/convertible support up to ₹50L',
+    eligibility:
+      'DPIIT-recognized startups applying via approved incubators. Closed to new startup applications on 31 May 2026 — check official portal for future cycles.',
+    status: 'Check Official Portal',
+    officialWebsite: 'https://seedfund.startupindia.gov.in/',
+  },
+  {
+    id: 'iitm-ic',
+    name: 'IIT Madras Incubation Cell',
+    provider: 'IIT Madras DeepTech Incubation Program · Chennai',
+    support: 'Up to ₹50L seed & R&D lab access',
+    eligibility:
+      'IP-led DeepTech, hardware, robotics, clean energy, and R&D spinouts registered in India.',
+    status: 'Quarterly Screening',
+    officialWebsite: 'https://www.incubation.iitm.ac.in/',
+  },
+  {
+    id: 'thub-lab32',
+    name: 'T-Hub Lab32 & Acceleration',
+    provider: 'T-Hub Hyderabad',
+    support: 'Investor & enterprise connect',
+    eligibility:
+      'Tech startups with a live product and early enterprise or B2B revenue seeking GTM scale.',
+    status: 'Rolling Review',
+    officialWebsite: 'https://t-hub.co/',
+  },
+  {
+    id: 'nsrcel',
+    name: 'NSRCEL Launchpad & Women Startup Programme',
+    provider: 'IIM Bangalore (NSRCEL) · Bengaluru',
+    support: 'Cohort incubation + grant pathways',
+    eligibility:
+      'Early-stage Indian ventures with MVP or initial customer pilots across sector & women-led cohorts.',
+    status: 'Cohort Intake',
+    officialWebsite: 'https://nsrcel.org/',
+  },
+];
+
 export const GOLDEN_STARTUP_FUND_PILLARS = [
   'Pre-seed, seed & early-stage funding pathways',
   'Government grants & institutional funding',

@@ -24,11 +24,7 @@ export function setLocalSession(user, remember = true) {
       id: user.id,
       full_name: user.full_name,
       email: user.email,
-      phone: user.phone,
       role: user.role,
-      avatar_url: user.avatar_url || user.profileImage || '',
-      auth_provider: user.auth_provider || 'email',
-      onboarding_completed: Boolean(user.onboarding_completed),
       created_at: user.created_at,
     };
     const serialized = JSON.stringify(safeUser);
@@ -46,4 +42,21 @@ export function setLocalSession(user, remember = true) {
 
 export function clearLocalSession() {
   setLocalSession(null);
+}
+
+export function createOpenSession({ identifier = '', fullName = '', role = 'founder' } = {}) {
+  const cleanIdentifier = typeof identifier === 'string' ? identifier.trim() : '';
+  const displayEmail = cleanIdentifier || 'member@studylf.in';
+  const inferredName =
+    (typeof fullName === 'string' && fullName.trim()) ||
+    (cleanIdentifier.includes('@') ? cleanIdentifier.split('@')[0] : cleanIdentifier) ||
+    'StudLyf Member';
+
+  return {
+    id: `local-${Date.now()}`,
+    full_name: inferredName,
+    email: displayEmail,
+    role: role || 'founder',
+    created_at: new Date().toISOString(),
+  };
 }

@@ -20,9 +20,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   AUDIENCE_CONTENT,
   AUDIENCE_TABS,
+  FUNDING_PROGRAMMES_FOR_FOUNDERS,
   GOLDEN_STARTUP_FUND_PILLARS,
 } from '../data/ecosystemAudienceData';
-import { getPublishedOpportunities, normalizeOpportunity } from '../data/opportunitiesCatalog';
 import './EcosystemAudienceSection.css';
 
 const TAB_ICONS = {
@@ -48,47 +48,24 @@ const HIGHLIGHT_ICONS = {
 export function EcosystemAudienceSection({
   requestedTab,
   onJoinMentor,
-  opportunities = {},
 }) {
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
 
-  // Real, admin-published programmes only. No hardcoded catalogue.
-  const fundingProgrammes = useMemo(
-    () =>
-      getPublishedOpportunities(opportunities)
-        .map(normalizeOpportunity)
-        .filter((o) => ['grant', 'government_scheme', 'scheme', 'accelerator', 'incubator', 'program', 'competition', 'fellowship'].includes(String(o.type || '').toLowerCase()))
-        .slice(0, 4)
-        .map((o) => ({
-          id: o.id,
-          name: o.title || 'Untitled programme',
-          provider: o.organization || 'Organization not specified',
-          support: o.fundingSupport || 'Details on official portal',
-          eligibility: o.eligibility || 'See official programme guidelines.',
-          status: o.deadline || 'Published',
-          officialWebsite: o.officialWebsite || '',
-        })),
-    [opportunities]
-  );
-
   const [activeTab, setActiveTab] = useState('founders');
   const [direction, setDirection] = useState(1);
   const tabRefs = useRef([]);
-  const activeTabRef = useRef(activeTab);
-  activeTabRef.current = activeTab;
 
-  // Only react when the requested tab actually changes, so manual clicks are not overwritten.
   useEffect(() => {
     if (requestedTab && AUDIENCE_TABS.some((t) => t.id === requestedTab)) {
-      const currentIdx = AUDIENCE_TABS.findIndex((t) => t.id === activeTabRef.current);
+      const currentIdx = AUDIENCE_TABS.findIndex((t) => t.id === activeTab);
       const nextIdx = AUDIENCE_TABS.findIndex((t) => t.id === requestedTab);
       if (nextIdx !== -1 && nextIdx !== currentIdx) {
         setDirection(nextIdx > currentIdx ? 1 : -1);
         setActiveTab(requestedTab);
       }
     }
-  }, [requestedTab]);
+  }, [requestedTab, activeTab]);
 
   const selectTab = useCallback(
     (nextId) => {
@@ -188,7 +165,7 @@ export function EcosystemAudienceSection({
           {/* C. Three prominent audience selection buttons */}
           <div
             role="tablist"
-            aria-label="Choose your STUDLYF ecosystem role"
+            aria-label="Choose your StudLyf ecosystem role"
             className="mt-7 inline-flex w-full max-w-xl flex-wrap items-center justify-center gap-2 rounded-2xl border border-[#DCDCD4] bg-[#F4F4F0] p-1.5 sm:flex-nowrap"
           >
             {AUDIENCE_TABS.map((tab, idx) => {
@@ -237,7 +214,7 @@ export function EcosystemAudienceSection({
 
         {/* D. Dynamic Content Panel */}
         <div className="mt-8 sm:mt-10">
-          <div className="eas-panel-shell overflow-hidden rounded-xl p-5 sm:p-8 lg:p-10">
+          <div className="eas-panel-shell overflow-hidden rounded-3xl p-5 sm:p-8 lg:p-10">
             <AnimatePresence mode="wait" custom={direction}>
               <motion.div
                 key={activeTab}
@@ -279,19 +256,8 @@ export function EcosystemAudienceSection({
                         </span>
                       </div>
 
-                      {fundingProgrammes.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-[#DCDCD4] bg-[#FCFCFA] px-5 py-8 text-center">
-                          <p className="text-sm font-semibold text-[#11162B]">No programmes published yet</p>
-                          <p className="mt-1 text-xs text-[#6B7280]">
-                            New grants and programmes will appear here as soon as STUDYLF publishes them.
-                          </p>
-                          <button type="button" onClick={() => navigate('/opportunities')} className="mt-3 text-xs font-semibold text-[#3B49DF] hover:underline">
-                            Explore opportunities →
-                          </button>
-                        </div>
-                      ) : (
                       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                        {fundingProgrammes.map((prog, idx) => (
+                        {FUNDING_PROGRAMMES_FOR_FOUNDERS.map((prog, idx) => (
                           <motion.div
                             key={prog.id}
                             initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
@@ -323,21 +289,18 @@ export function EcosystemAudienceSection({
                               </p>
                             </div>
 
-                            {prog.officialWebsite && (
-                              <a
-                                href={prog.officialWebsite}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="mt-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#11162B] hover:text-[#4F46E5]"
-                              >
-                                <span>Official Portal</span>
-                                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                              </a>
-                            )}
+                            <a
+                              href={prog.officialWebsite}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#11162B] hover:text-[#4F46E5]"
+                            >
+                              <span>Official Portal</span>
+                              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                            </a>
                           </motion.div>
                         ))}
                       </div>
-                      )}
                     </div>
 
                     {/* Golden Startup Fund – Proposed Programme & Resource Framework */}
@@ -353,15 +316,16 @@ export function EcosystemAudienceSection({
                         <div>
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EDE9FE] px-3 py-1 font-mono text-[10px] font-semibold tracking-[0.12em] text-[#5B21B6] uppercase">
                             <Sparkles className="h-3 w-3" aria-hidden="true" />
-                            STUDLYF Programme &amp; Resource Framework
+                            Proposed StudLyf Programme &amp; Resource Framework
                           </span>
 
                           <h4 className="mt-3 font-serif text-2xl leading-tight text-[#11162B]">
                             Golden Startup Fund
                           </h4>
                           <p className="mt-2 text-sm leading-relaxed text-[#4E5258]">
-                            A programme and resource framework to help early founders navigate
-                            capital readiness, grants, and investor discovery—not a direct funding provider.
+                            A proposed StudLyf programme and resource hub designed to help early
+                            founders navigate capital readiness, grants, and investor discovery—not
+                            an established direct funding provider.
                           </p>
 
                           <ul className="mt-4 space-y-2.5">

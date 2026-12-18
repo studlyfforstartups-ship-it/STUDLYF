@@ -1,4 +1,4 @@
-﻿export const STARTUP_CATEGORIES = [
+export const STARTUP_CATEGORIES = [
   'AI',
   'FinTech',
   'SaaS',
@@ -32,6 +32,517 @@ export function projectIndiaCoords(lat, lon) {
   };
 }
 
+const faviconLogo = (domain) =>
+  `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+
+/**
+ * Structured startup dataset grouped by verified headquarters state.
+ * Keyed by official Indian state name (matching @svg-maps/india `location.name`).
+ */
+export const STARTUP_DATABASE_BY_STATE = {
+  Karnataka: [
+    {
+      id: 'razorpay',
+      name: 'Razorpay',
+      industry: 'FinTech',
+      logo: faviconLogo('razorpay.com'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://razorpay.com',
+      shortDescription:
+        'Full-stack payments, business banking, and payroll infrastructure powering digital commerce across India.',
+      founders: 'Harshil Mathur & Shashank Kumar',
+      popularityScore: 98,
+    },
+    {
+      id: 'zerodha',
+      name: 'Zerodha',
+      industry: 'FinTech',
+      logo: faviconLogo('zerodha.com'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://zerodha.com',
+      shortDescription:
+        'Technology-driven retail stockbroking and capital-markets investment platform built in Bengaluru.',
+      founders: 'Nithin Kamath & Nikhil Kamath',
+      popularityScore: 97,
+    },
+    {
+      id: 'flipkart',
+      name: 'Flipkart',
+      industry: 'E-commerce',
+      logo: faviconLogo('flipkart.com'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://www.flipkart.com',
+      shortDescription:
+        'Leading pan-India digital commerce marketplace connecting millions of consumers and MSME sellers.',
+      founders: 'Sachin Bansal & Binny Bansal',
+      popularityScore: 96,
+    },
+    {
+      id: 'swiggy',
+      name: 'Swiggy',
+      industry: 'E-commerce',
+      logo: faviconLogo('swiggy.com'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://www.swiggy.com',
+      shortDescription:
+        'On-demand food delivery and quick-commerce urban convenience platform.',
+      founders: 'Sriharsha Majety, Nandan Reddy & Rahul Jaimini',
+      popularityScore: 93,
+    },
+    {
+      id: 'ather-energy',
+      name: 'Ather Energy',
+      industry: 'CleanTech',
+      logo: faviconLogo('atherenergy.com'),
+      headquarters: 'Bengaluru',
+      stateName: 'Karnataka',
+      stateId: 'ka',
+      stage: 'Growth / Public',
+      website: 'https://www.atherenergy.com',
+      shortDescription:
+        'Electric two-wheeler engineering and fast-charging energy grid network designed in India.',
+      founders: 'Tarun Mehta & Swapnil Jain',
+      popularityScore: 90,
+    },
+  ],
+  Telangana: [
+    {
+      id: 'darwinbox',
+      name: 'Darwinbox',
+      industry: 'SaaS',
+      logo: faviconLogo('darwinbox.com'),
+      headquarters: 'Hyderabad',
+      stateName: 'Telangana',
+      stateId: 'tg',
+      stage: 'Growth / Public',
+      website: 'https://darwinbox.com',
+      shortDescription:
+        'Enterprise human-capital management cloud platform serving global workforces from Hyderabad.',
+      founders: 'Chaitanya Peddi, Jayant Paleti & Rohit Chennamaneni',
+      popularityScore: 94,
+    },
+    {
+      id: 'skyroot-aerospace',
+      name: 'Skyroot Aerospace',
+      industry: 'DeepTech',
+      logo: faviconLogo('skyroot.in'),
+      headquarters: 'Hyderabad',
+      stateName: 'Telangana',
+      stateId: 'tg',
+      stage: 'Series A',
+      website: 'https://skyroot.in',
+      shortDescription:
+        'Private aerospace manufacturer building Vikram small-satellite launch vehicles in Hyderabad.',
+      founders: 'Pawan Kumar Chandana & Naga Bharath Daka',
+      popularityScore: 93,
+    },
+    {
+      id: 'dhruva-space',
+      name: 'Dhruva Space',
+      industry: 'DeepTech',
+      logo: faviconLogo('dhruvaspace.com'),
+      headquarters: 'Hyderabad',
+      stateName: 'Telangana',
+      stateId: 'tg',
+      stage: 'Series A',
+      website: 'https://www.dhruvaspace.com',
+      shortDescription:
+        'Full-stack space engineering company delivering satellite platforms, orbital deployers, and ground stations.',
+      founders: 'Sanjay Nekkanti, Chaitanya Dora Surapureddy, Abhay Egoor & Krishna Teja Penamakuru',
+      popularityScore: 88,
+    },
+  ],
+  Maharashtra: [
+    {
+      id: 'nykaa',
+      name: 'Nykaa',
+      industry: 'E-commerce',
+      logo: faviconLogo('nykaa.com'),
+      headquarters: 'Mumbai',
+      stateName: 'Maharashtra',
+      stateId: 'mh',
+      stage: 'Growth / Public',
+      website: 'https://www.nykaa.com',
+      shortDescription:
+        'Omnichannel beauty, wellness, and fashion retail platform headquartered in Mumbai.',
+      founders: 'Falguni Nayar',
+      popularityScore: 95,
+    },
+    {
+      id: 'browserstack',
+      name: 'BrowserStack',
+      industry: 'SaaS',
+      logo: faviconLogo('browserstack.com'),
+      headquarters: 'Mumbai',
+      stateName: 'Maharashtra',
+      stateId: 'mh',
+      stage: 'Growth / Public',
+      website: 'https://www.browserstack.com',
+      shortDescription:
+        'Cloud web and mobile testing platform trusted by software engineering teams worldwide.',
+      founders: 'Ritesh Arora & Nakul Aggarwal',
+      popularityScore: 94,
+    },
+    {
+      id: 'dream11',
+      name: 'Dream11',
+      industry: 'E-commerce',
+      logo: faviconLogo('dream11.com'),
+      headquarters: 'Mumbai',
+      stateName: 'Maharashtra',
+      stateId: 'mh',
+      stage: 'Growth / Public',
+      website: 'https://www.dream11.com',
+      shortDescription:
+        'Sports technology and digital fan-engagement platform operating at massive concurrent scale.',
+      founders: 'Harsh Jain & Bhavit Sheth',
+      popularityScore: 91,
+    },
+    {
+      id: 'firstcry',
+      name: 'FirstCry',
+      industry: 'E-commerce',
+      logo: faviconLogo('firstcry.com'),
+      headquarters: 'Pune',
+      stateName: 'Maharashtra',
+      stateId: 'mh',
+      stage: 'Growth / Public',
+      website: 'https://www.firstcry.com',
+      shortDescription:
+        'Omnichannel baby, maternity, and kids products platform headquartered in Pune.',
+      founders: 'Supam Maheshwari & Amitava Saha',
+      popularityScore: 89,
+    },
+  ],
+  Haryana: [
+    {
+      id: 'zomato',
+      name: 'Zomato',
+      industry: 'E-commerce',
+      logo: faviconLogo('zomato.com'),
+      headquarters: 'Gurugram',
+      stateName: 'Haryana',
+      stateId: 'hr',
+      stage: 'Growth / Public',
+      website: 'https://www.zomato.com',
+      shortDescription:
+        'Food delivery, dining discovery, and quick-commerce logistics platform headquartered in Gurugram.',
+      founders: 'Deepinder Goyal & Pankaj Chaddah',
+      popularityScore: 96,
+    },
+    {
+      id: 'urban-company',
+      name: 'Urban Company',
+      industry: 'E-commerce',
+      logo: faviconLogo('urbancompany.com'),
+      headquarters: 'Gurugram',
+      stateName: 'Haryana',
+      stateId: 'hr',
+      stage: 'Growth / Public',
+      website: 'https://www.urbancompany.com',
+      shortDescription:
+        'App-based home services marketplace connecting trained professionals with urban households.',
+      founders: 'Abhiraj Singh Bhal, Varun Khaitan & Raghav Chandra',
+      popularityScore: 94,
+    },
+    {
+      id: 'ofbusiness',
+      name: 'OfBusiness',
+      industry: 'FinTech',
+      logo: faviconLogo('ofbusiness.in'),
+      headquarters: 'Gurugram',
+      stateName: 'Haryana',
+      stateId: 'hr',
+      stage: 'Growth / Public',
+      website: 'https://www.ofbusiness.in',
+      shortDescription:
+        'B2B raw-material procurement and cash-flow financing platform serving manufacturing SMEs.',
+      founders: 'Asish Mohapatra, Ruchi Kalra, Bhuvan Gupta, Chandranshu Sinha & Nitin Jain',
+      popularityScore: 93,
+    },
+    {
+      id: 'delhivery',
+      name: 'Delhivery',
+      industry: 'SaaS',
+      logo: faviconLogo('delhivery.com'),
+      headquarters: 'Gurugram',
+      stateName: 'Haryana',
+      stateId: 'hr',
+      stage: 'Growth / Public',
+      website: 'https://www.delhivery.com',
+      shortDescription:
+        'Integrated express parcel, freight, and supply-chain logistics technology platform.',
+      founders: 'Sahil Barua, Mohit Tandon, Bhavesh Manglani, Suraj Saharan & Kapil Bharati',
+      popularityScore: 92,
+    },
+    {
+      id: 'policybazaar',
+      name: 'Policybazaar',
+      industry: 'FinTech',
+      logo: faviconLogo('policybazaar.com'),
+      headquarters: 'Gurugram',
+      stateName: 'Haryana',
+      stateId: 'hr',
+      stage: 'Growth / Public',
+      website: 'https://www.policybazaar.com',
+      shortDescription:
+        'Digital insurance marketplace simplifying health, life, and motor protection across India.',
+      founders: 'Yashish Dahiya, Alok Bansal & Avaneesh Nirjar',
+      popularityScore: 90,
+    },
+  ],
+  Delhi: [
+    {
+      id: 'bharatpe',
+      name: 'BharatPe',
+      industry: 'FinTech',
+      logo: faviconLogo('bharatpe.com'),
+      headquarters: 'New Delhi',
+      stateName: 'Delhi',
+      stateId: 'dl',
+      stage: 'Growth / Public',
+      website: 'https://bharatpe.com',
+      shortDescription:
+        'Interoperable QR payments and merchant credit infrastructure serving offline shopkeepers across India.',
+      founders: 'Ashneer Grover, Shashvat Nakrani & Bhavik Koladiya',
+      popularityScore: 92,
+    },
+    {
+      id: 'shiprocket',
+      name: 'Shiprocket',
+      industry: 'SaaS',
+      logo: faviconLogo('shiprocket.in'),
+      headquarters: 'New Delhi',
+      stateName: 'Delhi',
+      stateId: 'dl',
+      stage: 'Growth / Public',
+      website: 'https://www.shiprocket.in',
+      shortDescription:
+        'AI-enabled shipping aggregation, fulfillment, and checkout software for D2C merchants.',
+      founders: 'Saahil Goel, Gautam Kapoor & Vishesh Khurana',
+      popularityScore: 90,
+    },
+  ],
+  'Uttar Pradesh': [
+    {
+      id: 'paytm',
+      name: 'Paytm',
+      industry: 'FinTech',
+      logo: faviconLogo('paytm.com'),
+      headquarters: 'Noida',
+      stateName: 'Uttar Pradesh',
+      stateId: 'up',
+      stage: 'Growth / Public',
+      website: 'https://paytm.com',
+      shortDescription:
+        'Digital payments, Soundbox merchant acceptance, and financial distribution platform based in Noida.',
+      founders: 'Vijay Shekhar Sharma',
+      popularityScore: 94,
+    },
+    {
+      id: 'physicswallah',
+      name: 'PhysicsWallah',
+      industry: 'EdTech',
+      logo: faviconLogo('pw.live'),
+      headquarters: 'Noida',
+      stateName: 'Uttar Pradesh',
+      stateId: 'up',
+      stage: 'Growth / Public',
+      website: 'https://www.pw.live',
+      shortDescription:
+        'Accessible test-preparation and hybrid skilling platform serving students across India from Noida.',
+      founders: 'Alakh Pandey & Prateek Maheshwari',
+      popularityScore: 93,
+    },
+    {
+      id: 'indiamart',
+      name: 'IndiaMART',
+      industry: 'E-commerce',
+      logo: faviconLogo('indiamart.com'),
+      headquarters: 'Noida',
+      stateName: 'Uttar Pradesh',
+      stateId: 'up',
+      stage: 'Growth / Public',
+      website: 'https://www.indiamart.com',
+      shortDescription:
+        'India’s largest online B2B marketplace connecting manufacturers, wholesalers, and SME buyers.',
+      founders: 'Dinesh Agarwal & Brijesh Agrawal',
+      popularityScore: 89,
+    },
+  ],
+  'Tamil Nadu': [
+    {
+      id: 'zoho',
+      name: 'Zoho',
+      industry: 'SaaS',
+      logo: faviconLogo('zoho.com'),
+      headquarters: 'Chennai',
+      stateName: 'Tamil Nadu',
+      stateId: 'tn',
+      stage: 'Growth / Public',
+      website: 'https://www.zoho.com',
+      shortDescription:
+        'Global suite of cloud CRM, finance, workplace, and developer software built from Chennai.',
+      founders: 'Sridhar Vembu & Tony Thomas',
+      popularityScore: 97,
+    },
+    {
+      id: 'agnikul-cosmos',
+      name: 'Agnikul Cosmos',
+      industry: 'DeepTech',
+      logo: faviconLogo('agnikul.in'),
+      headquarters: 'Chennai',
+      stateName: 'Tamil Nadu',
+      stateId: 'tn',
+      stage: 'Series A',
+      website: 'https://agnikul.in',
+      shortDescription:
+        'Space-tech company building 3D-printed semi-cryogenic orbital rockets incubated at IIT Madras.',
+      founders: 'Srinath Ravichandran & Moin SPM',
+      popularityScore: 92,
+    },
+    {
+      id: 'kissflow',
+      name: 'Kissflow',
+      industry: 'SaaS',
+      logo: faviconLogo('kissflow.com'),
+      headquarters: 'Chennai',
+      stateName: 'Tamil Nadu',
+      stateId: 'tn',
+      stage: 'Growth / Public',
+      website: 'https://kissflow.com',
+      shortDescription:
+        'Low-code and no-code enterprise workflow automation platform headquartered in Chennai.',
+      founders: 'Suresh Sambandam',
+      popularityScore: 87,
+    },
+  ],
+  Gujarat: [
+    {
+      id: 'lendingkart',
+      name: 'Lendingkart',
+      industry: 'FinTech',
+      logo: faviconLogo('lendingkart.com'),
+      headquarters: 'Ahmedabad',
+      stateName: 'Gujarat',
+      stateId: 'gj',
+      stage: 'Growth / Public',
+      website: 'https://www.lendingkart.com',
+      shortDescription:
+        'Digital MSME lending and credit-underwriting platform headquartered in Ahmedabad.',
+      founders: 'Harshvardhan Lunia & Mukul Sachan',
+      popularityScore: 89,
+    },
+    {
+      id: 'matter-motor',
+      name: 'Matter Motor',
+      industry: 'CleanTech',
+      logo: faviconLogo('matter.in'),
+      headquarters: 'Ahmedabad',
+      stateName: 'Gujarat',
+      stateId: 'gj',
+      stage: 'Series A',
+      website: 'https://www.matter.in',
+      shortDescription:
+        'Electric mobility and power-electronics company engineering geared electric motorcycles in Ahmedabad.',
+      founders: 'Mohal Lalbhai, Kumar Prasad Telikepalli, Saran Babu & Arun Pratap Singh',
+      popularityScore: 87,
+    },
+  ],
+  Rajasthan: [
+    {
+      id: 'cardekho',
+      name: 'CarDekho',
+      industry: 'E-commerce',
+      logo: faviconLogo('cardekho.com'),
+      headquarters: 'Jaipur',
+      stateName: 'Rajasthan',
+      stateId: 'rj',
+      stage: 'Growth / Public',
+      website: 'https://www.cardekho.com',
+      shortDescription:
+        'Automotive discovery, financing, and insurance technology group headquartered in Jaipur.',
+      founders: 'Amit Jain & Anurag Jain',
+      popularityScore: 91,
+    },
+  ],
+  Kerala: [
+    {
+      id: 'genrobotics',
+      name: 'Genrobotics',
+      industry: 'DeepTech',
+      logo: faviconLogo('genrobotics.org'),
+      headquarters: 'Thiruvananthapuram',
+      stateName: 'Kerala',
+      stateId: 'kl',
+      stage: 'Seed',
+      website: 'https://www.genrobotics.org',
+      shortDescription:
+        'Robotics engineering company creating Bandicoot robotic systems to eliminate manual scavenging.',
+      founders: 'Vimal Govind MK, Arun George, Nikhil NP & Rashid Bin Abdulla Khan',
+      popularityScore: 88,
+    },
+    {
+      id: 'entri',
+      name: 'Entri',
+      industry: 'EdTech',
+      logo: faviconLogo('entri.app'),
+      headquarters: 'Kochi',
+      stateName: 'Kerala',
+      stateId: 'kl',
+      stage: 'Series A',
+      website: 'https://entri.app',
+      shortDescription:
+        'Vernacular skilling and job-readiness learning platform headquartered in Kochi.',
+      founders: 'Mohammed Hisamuddin & Rahul Ramesh',
+      popularityScore: 85,
+    },
+  ],
+  'West Bengal': [
+    {
+      id: 'wow-momo',
+      name: 'Wow! Momo',
+      industry: 'E-commerce',
+      logo: faviconLogo('wowmomo.com'),
+      headquarters: 'Kolkata',
+      stateName: 'West Bengal',
+      stateId: 'wb',
+      stage: 'Growth / Public',
+      website: 'https://www.wowmomo.com',
+      shortDescription:
+        'Homegrown quick-service food and FMCG brand scaled across India from Kolkata.',
+      founders: 'Sagar Daryani & Binod Homagai',
+      popularityScore: 90,
+    },
+    {
+      id: 'mihup',
+      name: 'Mihup',
+      industry: 'AI',
+      logo: faviconLogo('mihup.com'),
+      headquarters: 'Kolkata',
+      stateName: 'West Bengal',
+      stateId: 'wb',
+      stage: 'Series A',
+      website: 'https://mihup.com',
+      shortDescription:
+        'Conversational voice AI and multilingual speech-analytics platform built in Kolkata.',
+      founders: 'Tapan Barman & Biplab Chakraborty',
+      popularityScore: 85,
+    },
+  ],
+};
 
 /**
  * Geographic anchor coordinates for states with verified startup records.
@@ -176,4 +687,32 @@ export function computePopularityScore(startup, savedIds = [], viewCounts = {}) 
   return base + saveBonus + viewBonus;
 }
 
+/**
+ * Flattened startup array normalized for directory cards, search, and modals.
+ */
+export const VERIFIED_STARTUPS = Object.values(STARTUP_DATABASE_BY_STATE)
+  .flat()
+  .map((item, idx) => ({
+    ...item,
+    category: item.industry,
+    city: item.headquarters,
+    location: `${item.headquarters}, ${item.stateName}`,
+    monogram: item.name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0])
+      .join('')
+      .toUpperCase(),
+    accent: STATE_HUB_METADATA[item.stateId]?.accent || '#281058',
+    fundingAsk: item.stage,
+    featuredRank: idx + 1,
+    problem: `Addressing large-scale market inefficiencies from its ${item.headquarters}, ${item.stateName} headquarters.`,
+    solution: item.shortDescription,
+    highlights: [
+      `Headquartered in ${item.headquarters}, ${item.stateName}`,
+      `Primary Sector: ${item.industry} · Stage: ${item.stage}`,
+      `Official Website: ${item.website.replace(/^https?:\/\//, '')}`,
+    ],
+  }));
 
+export const SAMPLE_STARTUPS = VERIFIED_STARTUPS;

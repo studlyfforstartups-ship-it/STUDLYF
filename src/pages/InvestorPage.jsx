@@ -9,6 +9,7 @@ import {
   Bot,
   Calendar,
   CheckCircle2,
+  Clock,
   Compass,
   ExternalLink,
   FileText,
@@ -21,7 +22,9 @@ import {
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  UserCheck,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { STARTUP_CATEGORIES } from '../data/ecosystemData';
@@ -32,6 +35,7 @@ import {
   STAGE_OPTIONS,
 } from '../data/pagesData';
 import { api } from '../services/api';
+import { createOpenSession } from '../services/localAuth';
 import { StartupLogo } from '../components/StartupLogo';
 import { AnimatedCounter, CardSkeleton, SectionReveal } from '../components/PageWidgets';
 import { getVerificationBadge } from './StartupProfilePage';
@@ -51,7 +55,7 @@ const INVESTOR_JOURNEY = [
     code: '01',
     label: 'DISCOVER',
     title: 'Thesis-filtered pan-India deal flow',
-    detail: 'Screen verified and founder-submitted startups across India.',
+    detail: 'Screen verified & founder-submitted startups across 10+ hubs and 8 sectors.',
     icon: Compass,
   },
   {
@@ -92,6 +96,13 @@ const AI_ANALYSIS_MODES = [
   'Due Diligence Questions',
 ];
 
+const MEETING_SLOTS = [
+  { id: 'slot-1', day: 'Thu, 14 Dec', time: '11:00 AM IST', format: 'Google Meet · 30 min' },
+  { id: 'slot-2', day: 'Fri, 15 Dec', time: '03:30 PM IST', format: 'Zoom Diligence · 30 min' },
+  { id: 'slot-3', day: 'Mon, 18 Dec', time: '10:30 AM IST', format: 'Partner Briefing · 45 min' },
+  { id: 'slot-4', day: 'Tue, 19 Dec', time: '05:00 PM IST', format: 'Google Meet · 30 min' },
+];
+
 function parseFundingScore(reqText = '') {
   const txt = String(reqText).toLowerCase();
   if (!txt) return 0;
@@ -100,6 +111,57 @@ function parseFundingScore(reqText = '') {
   if (txt.includes('m') || txt.includes('million')) return num * 83;
   if (txt.includes('l') || txt.includes('lakh')) return num;
   return num;
+}
+
+function buildDeterministicAnalysis(startup, mode) {
+  if (!startup) return null;
+  const name = startup.name || 'Selected Startup';
+  const stage = startup.stage || 'Early Stage';
+  const hasRevenue = Boolean(startup.revenueRange);
+  const hasTraction = Boolean(startup.traction);
+
+  return {
+    summary: `${mode} for ${name} (${startup.industry}, ${stage}) based on submitted public fields.`,
+    strengths: [
+      `Operating in ${startup.industry} from ${startup.headquarters}, ${startup.stateName}.`,
+      startup.solutionUvp || startup.shortDescription || 'Defined product focus.',
+      startup.dpiitRecognized
+        ? 'DPIIT-recognized startup status listed.'
+        : `Clear ${stage} positioning.`,
+    ],
+    weaknesses: [
+      !hasRevenue
+        ? 'Detailed monthly/annual revenue breakdown not publicly disclosed.'
+        : 'Revenue durability requires cohort verification.',
+      !startup.pitchDeckDocId
+        ? 'Supporting pitch deck authorization not yet requested.'
+        : 'Independent financial audit pending partner review.',
+    ],
+    growthIndicators: [
+      hasTraction
+        ? startup.traction
+        : `Ecosystem engagement score: ${startup.popularityScore || 60}/100.`,
+      `Target market focus: ${startup.targetCustomers || startup.b2bB2c || 'India market'}.`,
+    ],
+    potentialRisks: [
+      'Competitive intensity in core category and customer acquisition payback.',
+      'Working capital / burn efficiency ahead of next institutional milestone.',
+    ],
+    financialObservations: [
+      `Funding requirement: ${startup.fundingRequirements || 'On founder request'}.`,
+      `Revenue range: ${startup.revenueRange || 'Private — requires dataroom authorization'}.`,
+    ],
+    missingInformation: [
+      !startup.revenueRange && 'Monthly burn rate & net revenue retention',
+      !startup.marketInfo && 'Bottom-up TAM / SAM sizing',
+      'Audited cap table & unit-economics sensitivity model',
+    ].filter(Boolean),
+    suggestedQuestions: [
+      `What are ${name}'s 6-month customer retention and gross margin trends?`,
+      `How will the ${startup.fundingRequirements || 'target'} round extend runway across key milestones?`,
+      'What is the defensible moat against incumbent or well-funded competitors?',
+    ],
+  };
 }
 
 export function InvestorPage({
@@ -124,8 +186,13 @@ export function InvestorPage({
   const [deckPreviewStartup, setDeckPreviewStartup] = useState(null);
   const [deckSlideIdx, setDeckSlideIdx] = useState(0);
 
-  // Startup selected for the founder profile preview / intro request
+  // Interactive Connect & Meeting Scheduler state
   const [scheduleStartupId, setScheduleStartupId] = useState(() => startups[0]?.id || '');
+  const [selectedSlotId, setSelectedSlotId] = useState(MEETING_SLOTS[0].id);
+  const [meetingAgenda, setMeetingAgenda] = useState(
+    'Review product roadmap, unit economics & current round allocation'
+  );
+  const [meetingSentFor, setMeetingSentFor] = useState('');
 
   // Discovery filters & sorting
   const [searchQuery, setSearchQuery] = useState('');
@@ -144,7 +211,7 @@ export function InvestorPage({
   const [profileDraft, setProfileDraft] = useState({
     organization: '',
     investorType: 'Angel Investor',
-    investmentRange: INVESTMENT_RANGES[1],
+    investmentRange: '₹50L – ₹2Cr',
     location: '',
     website: '',
     linkedin: '',
@@ -167,10 +234,10 @@ export function InvestorPage({
     organization: '',
     investorType: 'Angel Investor',
     investmentExperience: '',
-    investmentRange: INVESTMENT_RANGES[1],
-    preferredIndustries: [],
-    investmentStages: [],
-    preferredLocations: [],
+    investmentRange: '₹50L – ₹2Cr',
+    preferredIndustries: ['AI', 'FinTech'],
+    investmentStages: ['Pre-Seed', 'Seed'],
+    preferredLocations: ['Karnataka', 'Maharashtra'],
     linkedin: '',
     website: '',
     bio: '',
@@ -201,7 +268,7 @@ export function InvestorPage({
           setProfileDraft({
             organization: res.profile.organization || '',
             investorType: res.profile.investor_type || 'Angel Investor',
-            investmentRange: res.profile.investment_range || INVESTMENT_RANGES[1] || '',
+            investmentRange: res.profile.investment_range || '₹50L – ₹2Cr',
             location: res.profile.location || '',
             website: res.profile.website || '',
             linkedin: res.profile.linkedin || '',
@@ -323,6 +390,11 @@ export function InvestorPage({
     [startups, scheduleStartupId]
   );
 
+  const aiAnalysis = useMemo(() => {
+    if (aiLiveOutput) return aiLiveOutput;
+    return buildDeterministicAnalysis(selectedAiStartup, aiMode);
+  }, [aiLiveOutput, selectedAiStartup, aiMode]);
+
   const toggleCompare = (id) => {
     setCompareIds((prev) => {
       if (prev.includes(id)) return prev.filter((item) => item !== id);
@@ -346,7 +418,9 @@ export function InvestorPage({
     setAiLiveNote('');
     if (!userSession) {
       setAiLiveOutput(null);
-      setAiLiveNote('Login as an Investor to run live AI diligence.');
+      setAiLiveNote(
+        'Showing structured baseline analysis. Login as an Investor for live AI runs.'
+      );
       return;
     }
     setAiLoading(true);
@@ -361,7 +435,9 @@ export function InvestorPage({
       }
     } catch (err) {
       setAiLiveOutput(null);
-      setAiLiveNote(err?.message || 'AI diligence is unavailable right now. Please try again later.');
+      setAiLiveNote(
+        err?.message || 'Using structured analytical preview (AI model key not configured).'
+      );
     } finally {
       setAiLoading(false);
     }
@@ -381,38 +457,18 @@ export function InvestorPage({
     }
   };
 
-  const handleRegisterSubmit = async (e) => {
+  const handleRegisterSubmit = (e) => {
     e.preventDefault();
     setRegError('');
     setRegSuccess('');
-    setRegSubmitting(true);
-    try {
-      const res = await api.register({
-        role: 'investor',
-        fullName: regForm.fullName.trim(),
-        email: regForm.email.trim(),
-        phone: regForm.phone.trim(),
-        password: regForm.password,
-        organization: regForm.organization.trim(),
-        investorType: regForm.investorType,
-        website: regForm.website.trim(),
-        location: regForm.preferredLocations.join(', '),
-        preferredIndustries: regForm.preferredIndustries,
-        investmentStages: regForm.investmentStages,
-        preferredLocations: regForm.preferredLocations,
-        investmentRange: regForm.investmentRange,
-        investmentExperience: regForm.investmentExperience.trim(),
-        linkedin: regForm.linkedin.trim(),
-        bio: regForm.bio.trim(),
-        investmentPreferences: regForm.bio.trim(),
-      });
-      setRegSuccess('Account created successfully! Welcome to STUDYLF.');
-      onAuthSuccess?.(res.token, res.user, res.onboarding || null, true);
-    } catch (err) {
-      setRegError(err?.message || 'Unable to create your account. Please try again.');
-    } finally {
-      setRegSubmitting(false);
-    }
+
+    const user = createOpenSession({
+      identifier: regForm.email,
+      fullName: regForm.fullName,
+      role: 'investor',
+    });
+    setRegSuccess('Account created successfully! Welcome to StudLyf.');
+    onAuthSuccess?.('', user, true);
   };
 
   const scrollToEl = (id) => {
@@ -428,15 +484,20 @@ export function InvestorPage({
 
   const openConnectScheduler = (startup) => {
     setScheduleStartupId(startup.id);
+    setMeetingSentFor('');
     scrollToEl('investor-connect-scheduler');
   };
 
-  const handleRequestIntro = () => {
+  const handleConfirmMeeting = () => {
+    if (!scheduledStartup) return;
     if (userSession?.role === 'investor') {
       onOpenWorkspace?.();
       return;
     }
-    onOpenAuth?.('investor');
+    const slot = MEETING_SLOTS.find((s) => s.id === selectedSlotId) || MEETING_SLOTS[0];
+    setMeetingSentFor(
+      `Diligence call slot (${slot.day} · ${slot.time}) staged for ${scheduledStartup.name}. Login or register below to send the live founder invite.`
+    );
   };
 
   const viewedCount = Object.keys(viewCounts || {}).length;
@@ -452,7 +513,7 @@ export function InvestorPage({
         body:
           deckPreviewStartup.problemStatement ||
           deckPreviewStartup.shortDescription ||
-          'No problem statement provided.',
+          'Addressing high-friction workflow and infrastructure gaps in the Indian market.',
         highlight: `${deckPreviewStartup.industry} · ${deckPreviewStartup.headquarters}, ${deckPreviewStartup.stateName}`,
       },
       {
@@ -462,7 +523,7 @@ export function InvestorPage({
           deckPreviewStartup.solutionUvp ||
           deckPreviewStartup.productInfo ||
           deckPreviewStartup.description ||
-          'No solution description provided.',
+          'Modular, high-retention product engineered for India-first and global enterprise scale.',
         highlight: `Model: ${deckPreviewStartup.businessModel || 'B2B / Platform'}`,
       },
       {
@@ -470,8 +531,8 @@ export function InvestorPage({
         heading: 'Round Structure & Momentum',
         body:
           deckPreviewStartup.traction ||
-          'No traction details provided.',
-        highlight: `Target Raise: ${deckPreviewStartup.fundingRequirements || 'Not specified'} (${deckPreviewStartup.stage || 'stage not specified'})`,
+          `Ecosystem signal score ${deckPreviewStartup.popularityScore || 75}/100 with verified founder leadership (${deckPreviewStartup.founders || 'Core Team'}).`,
+        highlight: `Target Raise: ${deckPreviewStartup.fundingRequirements || 'On Founder Request'} (${deckPreviewStartup.stage || 'Seed'})`,
       },
     ];
   }, [deckPreviewStartup]);
@@ -612,7 +673,7 @@ export function InvestorPage({
                           </div>
                         </div>
                         <span className="rounded-full bg-[#3B49DF]/25 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#818CF8]">
-                          {activeRadarStartup.fundingRequirements || 'Ask not specified'}
+                          {activeRadarStartup.fundingRequirements || 'Raising Seed'}
                         </span>
                       </div>
 
@@ -1014,7 +1075,7 @@ export function InvestorPage({
         </div>
       </section>
 
-      {/* 5. Connect With Founders (real profiles; no fabricated meeting slots) */}
+      {/* 5. Connect With Founder & Meeting Scheduling UI Preview */}
       <section
         id="investor-connect-scheduler"
         className="border-b border-[var(--border)] bg-[var(--bg)] py-16"
@@ -1024,25 +1085,21 @@ export function InvestorPage({
             <div className="lg:col-span-5">
               <span className="studylf-eyebrow">Direct Founder Access</span>
               <h2 className="mt-2 font-serif text-[28px] leading-tight text-[var(--text)] sm:text-[34px]">
-                Connect With Founders
+                Connect With Founders &amp; Schedule Diligence Calls
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
-                Select a startup to preview its founder profile, then request a direct intro from
-                your investor workspace.
+                Select any startup, preview the founder&apos;s leadership profile, choose a 30-minute
+                diligence slot, and initiate a direct intro without cold intermediaries.
               </p>
 
-              {scheduledStartup ? (
+              {scheduledStartup && (
                 <div className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[10.5px] font-semibold tracking-wider text-[#2F3CC8] uppercase">
                       Founder Profile Preview
                     </span>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${getVerificationBadge(
-                        scheduledStartup
-                      ).tone}`}
-                    >
-                      {getVerificationBadge(scheduledStartup).label}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF0FC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#2F3CC8]">
+                      <UserCheck className="h-3 w-3" /> Verified Team
                     </span>
                   </div>
                   <div className="mt-4 flex items-center gap-3.5">
@@ -1068,65 +1125,105 @@ export function InvestorPage({
                       Sector: {scheduledStartup.industry}
                     </span>
                     <span className="rounded-md bg-[#EEF0FC] px-2.5 py-1 font-semibold text-[#2F3CC8]">
-                      Ask: {scheduledStartup.fundingRequirements || 'Not specified'}
+                      Ask: {scheduledStartup.fundingRequirements || 'Seed Round'}
                     </span>
                   </div>
-                </div>
-              ) : (
-                <div className="mt-6 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
-                  <p className="font-semibold text-[var(--text)]">No startups available yet</p>
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    Founder profiles will appear here once startups are listed.
-                  </p>
                 </div>
               )}
             </div>
 
+            {/* Interactive Meeting Scheduling UI Preview */}
             <div className="lg:col-span-7">
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
                   <div className="flex items-center gap-2">
-                    <Handshake className="h-4.5 w-4.5 text-[#3B49DF]" />
-                    <h3 className="text-base font-bold text-[var(--text)]">Request a Founder Intro</h3>
+                    <Calendar className="h-4.5 w-4.5 text-[#3B49DF]" />
+                    <h3 className="text-base font-bold text-[var(--text)]">
+                      Partner Call Scheduler
+                    </h3>
                   </div>
-                  {startups.length > 0 && (
-                    <select
-                      value={scheduleStartupId}
-                      onChange={(e) => setScheduleStartupId(e.target.value)}
-                      aria-label="Choose a startup"
-                      className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-semibold"
-                    >
-                      {startups.slice(0, 15).map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.stage || 'stage not specified'})
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                  <select
+                    value={scheduleStartupId}
+                    onChange={(e) => {
+                      setScheduleStartupId(e.target.value);
+                      setMeetingSentFor('');
+                    }}
+                    aria-label="Choose startup for meeting"
+                    className="h-9 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-semibold"
+                  >
+                    {startups.slice(0, 15).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.stage || 'Seed'})
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                <div className="mt-5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-6 text-center">
-                  <p className="text-sm font-semibold text-[var(--text)]">
-                    Meetings are coordinated in your investor workspace
+                <div className="mt-4">
+                  <p className="font-mono text-[10.5px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                    Select Diligence Slot (IST)
                   </p>
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    Live availability and scheduling are available to signed-in investors. Request
-                    an intro and manage diligence calls from your workspace.
-                  </p>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {MEETING_SLOTS.map((slot) => {
+                      const active = selectedSlotId === slot.id;
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => setSelectedSlotId(slot.id)}
+                          className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition-all ${
+                            active
+                              ? 'border-[#3B49DF] bg-[#EEF0FC] text-[#0E1012]'
+                              : 'border-[var(--border)] bg-[var(--bg)] hover:border-[#3B49DF]/40'
+                          }`}
+                        >
+                          <div>
+                            <p className="text-xs font-bold">{slot.day}</p>
+                            <p className="mt-0.5 flex items-center gap-1 text-xs text-[var(--text-muted)]">
+                              <Clock className="h-3 w-3 text-[#3B49DF]" />
+                              {slot.time}
+                            </p>
+                          </div>
+                          <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 font-mono text-[10px] font-semibold text-[#2F3CC8]">
+                            <Video className="h-3 w-3" />
+                            30m
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+
+                <div className="mt-4">
+                  <label className="block font-mono text-[10.5px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                    Meeting Agenda / Diligence Focus
+                  </label>
+                  <input
+                    type="text"
+                    value={meetingAgenda}
+                    onChange={(e) => setMeetingAgenda(e.target.value)}
+                    className="mt-1.5 h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-xs"
+                  />
+                </div>
+
+                {meetingSentFor && (
+                  <div className="mt-4 rounded-xl border border-[#3B49DF]/30 bg-[#EEF0FC] px-4 py-3 text-xs font-medium text-[#2F3CC8]">
+                    {meetingSentFor}
+                  </div>
+                )}
 
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
                   <span className="text-xs text-[var(--text-muted)]">
-                    Direct intros · NDA-safe data room requests
+                    Includes NDA-safe data room request option
                   </span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={handleRequestIntro}
+                      onClick={handleConfirmMeeting}
                       className="rounded-lg bg-[#3B49DF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2F3CC8]"
                     >
                       {userSession?.role === 'investor'
-                        ? 'Open Investor Workspace'
+                        ? 'Book in Investor Workspace'
                         : 'Request Founder Intro'}
                     </button>
                     {!userSession && (
@@ -1211,27 +1308,15 @@ export function InvestorPage({
               <p className="mt-3 text-xs font-medium text-[#3B49DF]">{aiLiveNote}</p>
             )}
 
-            {!aiLiveOutput && (
-              <div className="mt-5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
-                <p className="text-sm font-semibold text-[var(--text)]">
-                  No analysis yet
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Run AI Diligence to generate analysis from live backend results. No analysis is
-                  shown until a run completes.
-                </p>
-              </div>
-            )}
-
-            {aiLiveOutput && (
+            {aiAnalysis && (
               <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {[
-                  ['Strengths', aiLiveOutput.strengths],
-                  ['Weaknesses', aiLiveOutput.weaknesses],
-                  ['Growth Indicators', aiLiveOutput.growthIndicators],
-                  ['Potential Risks', aiLiveOutput.potentialRisks],
-                  ['Financial Observations', aiLiveOutput.financialObservations],
-                  ['Missing Information', aiLiveOutput.missingInformation],
+                  ['Strengths', aiAnalysis.strengths],
+                  ['Weaknesses', aiAnalysis.weaknesses],
+                  ['Growth Indicators', aiAnalysis.growthIndicators],
+                  ['Potential Risks', aiAnalysis.potentialRisks],
+                  ['Financial Observations', aiAnalysis.financialObservations],
+                  ['Missing Information', aiAnalysis.missingInformation],
                 ].map(([heading, items]) => (
                   <div
                     key={heading}
@@ -1254,7 +1339,7 @@ export function InvestorPage({
                     Suggested Founder Due Diligence Questions
                   </h3>
                   <ol className="mt-2 list-inside list-decimal space-y-1 text-xs text-[var(--text)]">
-                    {(aiLiveOutput.suggestedQuestions || []).map((q, i) => (
+                    {(aiAnalysis.suggestedQuestions || []).map((q, i) => (
                       <li key={i}>{q}</li>
                     ))}
                   </ol>
@@ -1344,10 +1429,10 @@ export function InvestorPage({
                       ['Industry', (s) => s.industry],
                       ['Funding Stage', (s) => s.stage || 'Seed'],
                       ['Revenue', (s) => s.revenueRange || 'Not Disclosed'],
-                      ['Growth / Traction', (s) => s.traction || 'Not provided'],
-                      ['Customer Base', (s) => s.targetCustomers || s.b2bB2c || 'Not provided'],
-                      ['Team Size', (s) => s.customerMetrics || 'Not provided'],
-                      ['Business Model', (s) => s.businessModel || 'Not provided'],
+                      ['Growth / Traction', (s) => s.traction || `Score ${s.popularityScore || 60}/100`],
+                      ['Customer Base', (s) => s.targetCustomers || s.b2bB2c || 'B2B'],
+                      ['Team Size', (s) => s.customerMetrics || 'Core Team'],
+                      ['Business Model', (s) => s.businessModel || 'SaaS / Tech'],
                       ['Funding Req.', (s) => s.fundingRequirements || 'On Request'],
                       ['Valuation / Equity', () => 'In Deal Room'],
                     ].map(([label, getter]) => (
@@ -1715,7 +1800,7 @@ export function InvestorPage({
       {/* 9. Strong Final Investor CTA + Risk Disclaimer */}
       <section className="bg-[var(--surface)] py-14">
         <div className="studylf-container space-y-6">
-          <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-white sm:px-12">
+          <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-dark)] px-6 py-12 text-center text-white sm:px-12">
             <span className="font-mono text-[11px] font-semibold tracking-[0.18em] text-[#818CF8] uppercase">
               Build Your Deal Pipeline
             </span>

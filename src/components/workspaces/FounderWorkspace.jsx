@@ -34,6 +34,8 @@ import {
 } from 'lucide-react';
 import { api, getStoredToken } from '../../services/api';
 import { STARTUP_CATEGORIES } from '../../data/ecosystemData';
+import { INDIAN_GRANT_SCHEMES, SAMPLE_INVESTORS, SAMPLE_MENTORS_EXPERTS } from '../../data/pagesData';
+import { buildFounderDemoWorkspace } from '../../data/founderDemoWorkspace';
 import { BrandLogo } from '../BrandLogo';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { StudylfAiPanel } from './StudylfAiPanel';
@@ -60,7 +62,6 @@ const SIDEBAR_ITEMS = [
 ];
 
 const DOCUMENT_CATEGORIES = [
-  { value: 'startup_logo', label: 'Startup Logo' },
   { value: 'pitch_deck', label: 'Pitch Deck' },
   { value: 'business_plan', label: 'Business Plan' },
   { value: 'financials', label: 'Financial Statements' },
@@ -123,7 +124,6 @@ export function FounderWorkspace({
   opportunities,
   onCloseWorkspace,
   onSignOut,
-  onOpenProfile,
   onStartupUpdated,
 }) {
   const shouldReduceMotion = useReducedMotion();
@@ -194,6 +194,7 @@ export function FounderWorkspace({
   const [selectedPerson, setSelectedPerson] = useState(null);
   const [selectedAssignment, setSelectedAssignment] = useState(null);
   const [selectedMeeting, setSelectedMeeting] = useState(null);
+  const [scheduleMeetingOpen, setScheduleMeetingOpen] = useState(false);
   const [deleteDocTarget, setDeleteDocTarget] = useState(null);
 
   // Filters & Search
@@ -223,6 +224,14 @@ export function FounderWorkspace({
   const [asgNotesMap, setAsgNotesMap] = useState({});
   const [asgDocMap, setAsgDocMap] = useState({});
   const [asgCommentMap, setAsgCommentMap] = useState({});
+
+  const [meetingDraft, setMeetingDraft] = useState({
+    title: '',
+    organizer_name: '',
+    date: '',
+    time: '11:00',
+    agenda: '',
+  });
 
   const [previewOfferId, setPreviewOfferId] = useState(null);
   const [acceptingOfferId, setAcceptingOfferId] = useState(null);
@@ -274,22 +283,19 @@ export function FounderWorkspace({
     setLoading(true);
     setError('');
     if (!getStoredToken()) {
-      setError('Please sign in to load your workspace.');
+      applyWorkspaceData(buildFounderDemoWorkspace(user, opportunities));
       setLoading(false);
       return;
     }
     try {
       const data = await api.getFounderWorkspace();
       applyWorkspaceData(data);
-    } catch (err) {
-      setWorkspace(null);
-      setError(
-        err?.message || 'Unable to load your workspace data. Please try again.'
-      );
+    } catch {
+      applyWorkspaceData(buildFounderDemoWorkspace(user, opportunities));
     } finally {
       setLoading(false);
     }
-  }, [applyWorkspaceData]);
+  }, [applyWorkspaceData, opportunities, user]);
 
   useEffect(() => {
     loadWorkspace();
@@ -320,6 +326,20 @@ export function FounderWorkspace({
         .filter(Boolean),
     };
 
+    if (!getStoredToken()) {
+      setWorkspace((prev) => ({
+        ...(prev || {}),
+        startup: updatedStartup,
+        overview: {
+          ...(prev?.overview || {}),
+          profileCompletion: 100,
+        },
+      }));
+      onStartupUpdated?.(updatedStartup);
+      notifyUser('Startup profile saved in workspace.');
+      return;
+    }
+
     try {
       const res = await api.saveFounderStartup({
         ...form,
@@ -335,6 +355,23 @@ export function FounderWorkspace({
   };
 
   const handleUploadDoc = async (file, category, linkToStartup = true) => {
+    if (!getStoredToken()) {
+      const localDoc = {
+        id: `demo-doc-${Date.now()}`,
+        original_name: file.name,
+        category,
+        uploaded_at: new Date().toISOString(),
+        size_bytes: file.size || 0,
+        isDemo: true,
+      };
+      setWorkspace((prev) => ({
+        ...(prev || {}),
+        documents: [localDoc, ...(prev?.documents || [])],
+      }));
+      notifyUser(`Added ${file.name} to documents.`);
+      return localDoc;
+    }
+
     try {
       const uploaded = await api.uploadDocument(file, category);
       if (linkToStartup && form.name.trim() && form.description.trim() && form.headquarters.trim()) {
@@ -366,10 +403,48 @@ export function FounderWorkspace({
   const mentorshipRequests = workspace?.mentorshipRequests || [];
   const notifications = workspace?.notifications || [];
 
-  const grants = useMemo(() => opportunities?.grants || [], [opportunities?.grants]);
-  const investors = useMemo(() => opportunities?.investors || [], [opportunities?.investors]);
-  const mentors = useMemo(() => opportunities?.mentors || [], [opportunities?.mentors]);
-  const experts = useMemo(() => opportunities?.experts || [], [opportunities?.experts]);
+  const grants = useMemo(() => {
+    if (opportunities?.grants?.length > 0) return opportunities.grants;
+    return INDIAN_GRANT_SCHEMES.map((g) => ({
+      id: g.id,
+      title: g.name,
+      provider: g.organization,
+      description: g.fundingSupport,
+      eligibility: g.eligibility,
+      funding_amount: g.fundingSupport,
+      industry: 'All Sectors',
+      startup_stage: 'Pre-Seed / Seed',
+      location_restriction: 'India',
+      deadline: g.deadline,
+      official_website: g.officialWebsite,
+      grant_type: 'Government Grant',
+    }));
+  }, [opportunities?.grants]);
+
+  const investors = useMemo(() => {
+    if (opportunities?.investors?.length > 0) return opportunities.investors;
+    return SAMPLE_INVESTORS.map((inv) => ({
+      id: inv.id,
+      name: inv.name,
+      organization: inv.organization,
+      investorType: inv.type || 'Angel Syndicate',
+      location: inv.location || 'India',
+      investmentRange: inv.ticketSize || '₹25L – ₹2Cr',
+      preferredIndustries: inv.sectors || ['AI', 'SaaS'],
+      investmentStages: inv.stages || ['Pre-Seed', 'Seed'],
+      bio: inv.thesis || 'Active early-stage Indian startup investor.',
+    }));
+  }, [opportunities?.investors]);
+
+  const mentors = useMemo(() => {
+    if (opportunities?.mentors?.length > 0) return opportunities.mentors;
+    return SAMPLE_MENTORS_EXPERTS.filter((p) => (p.roleType || 'mentor') === 'mentor');
+  }, [opportunities?.mentors]);
+
+  const experts = useMemo(() => {
+    if (opportunities?.experts?.length > 0) return opportunities.experts;
+    return SAMPLE_MENTORS_EXPERTS.filter((p) => p.roleType === 'expert');
+  }, [opportunities?.experts]);
 
   const filteredApplications = useMemo(() => {
     const q = appSearch.trim().toLowerCase();
@@ -468,7 +543,7 @@ export function FounderWorkspace({
           {user?.full_name || 'Founder Member'}
         </p>
         <p className="truncate text-xs text-[#4E5258]">
-          {startup?.name || 'Your Startup'}
+          {startup?.name || 'Kinetix AI Labs'}
         </p>
       </div>
 
@@ -512,26 +587,6 @@ export function FounderWorkspace({
     </div>
   );
 
-  if (!getStoredToken()) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F8F8FA] px-6 text-center text-[#0E1012]">
-        <BrandLogo />
-        <h1 className="font-serif text-3xl">Sign in to open your Founder Workspace</h1>
-        <p className="max-w-md text-sm text-[#4E5258]">
-          Your workspace records are loaded from your account. Please sign in to view and manage
-          them.
-        </p>
-        <button
-          type="button"
-          onClick={onCloseWorkspace}
-          className="studylf-btn-primary rounded-lg px-5 py-2.5 text-sm font-semibold"
-        >
-          Return to the public platform
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div className="flex min-h-screen flex-col bg-[#F8F8FA] text-[#0E1012]">
       {/* Full-Width Balanced Top Header */}
@@ -548,19 +603,11 @@ export function FounderWorkspace({
             </button>
             <BrandLogo />
             <span className="hidden rounded-full border border-[#3B49DF]/25 bg-[#EEF0FC] px-3 py-1 font-mono text-[11px] font-semibold text-[#2F3CC8] sm:inline-block">
-              Founder Workspace · {startup?.name || 'Your Startup'}
+              Founder Workspace · {startup?.name || 'Kinetix AI Labs'}
             </span>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenProfile}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#3B49DF]/30 bg-[#EEF0FC] px-3.5 text-xs font-semibold text-[#2F3CC8] transition hover:border-[#3B49DF]"
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>My Profile</span>
-            </button>
             <button
               type="button"
               onClick={onCloseWorkspace}
@@ -669,7 +716,7 @@ export function FounderWorkspace({
                               Welcome back, {user?.full_name || 'Founder'}
                             </span>
                             <h1 className="mt-1.5 font-serif text-[28px] leading-tight text-[#0E1012] sm:text-[32px]">
-                              {startup?.name || 'Your Startup'}
+                              {startup?.name || 'Kinetix AI Labs'}
                             </h1>
                             <p className="mt-2 text-sm leading-relaxed text-[#4E5258] sm:text-[15px]">
                               {startup?.description ||
@@ -685,7 +732,7 @@ export function FounderWorkspace({
                               {startup?.fundingStage || 'Seed'}
                             </span>
                             <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                              {startup?.verificationStatus || 'Unverified Profile'}
+                              Sample Demo Workspace
                             </span>
                           </div>
                         </div>
@@ -695,13 +742,13 @@ export function FounderWorkspace({
                           <div className="flex items-center justify-between text-xs font-semibold">
                             <span className="text-[#4E5258]">Startup Profile Completion</span>
                             <span className="font-mono text-[#0E1012] tabular-nums">
-                              {overview.profileCompletion ?? 0}%
+                              {overview.profileCompletion ?? 88}%
                             </span>
                           </div>
                           <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#EFEFF5]">
                             <motion.div
                               initial={shouldReduceMotion ? false : { width: 0 }}
-                              animate={{ width: `${overview.profileCompletion ?? 0}%` }}
+                              animate={{ width: `${overview.profileCompletion ?? 88}%` }}
                               transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
                               className="h-full rounded-full bg-gradient-to-r from-[#2F3CC8] to-[#6D28D9]"
                             />
@@ -735,17 +782,17 @@ export function FounderWorkspace({
                             label: 'Applications Submitted',
                             value: overview.applicationsSubmitted ?? applications.length,
                             icon: Inbox,
-                            hint: 'Investor outreach',
+                            hint: 'Sample investor outreach',
                           },
                           {
                             label: 'Under Review',
-                            value: overview.applicationsUnderReview ?? 0,
+                            value: overview.applicationsUnderReview ?? 1,
                             icon: Clock,
                             hint: 'Active diligence',
                           },
                           {
                             label: 'Shortlisted',
-                            value: overview.shortlistedApplications ?? 0,
+                            value: overview.shortlistedApplications ?? 1,
                             icon: CheckCircle2,
                             hint: 'Partner review stage',
                           },
@@ -763,7 +810,7 @@ export function FounderWorkspace({
                           },
                           {
                             label: 'Pending Assignments',
-                            value: overview.pendingAssignments ?? 0,
+                            value: overview.pendingAssignments ?? 1,
                             icon: ClipboardList,
                             hint: 'Due from investors',
                           },
@@ -771,7 +818,7 @@ export function FounderWorkspace({
                             label: 'Offers Received',
                             value: overview.offersReceived ?? offers.length,
                             icon: FileText,
-                            hint: 'Received term sheets',
+                            hint: 'Sample term sheets',
                           },
                         ]}
                       />
@@ -917,7 +964,7 @@ export function FounderWorkspace({
                       <PageHeader
                         eyebrow="Company Record"
                         title="My Startup Profile"
-                        description="Manage Your Startup details, founding team, traction, and funding requirements."
+                        description="Manage Kinetix AI Labs details, founding team, traction, and funding requirements."
                         actions={
                           <button
                             type="button"
@@ -1194,7 +1241,7 @@ export function FounderWorkspace({
                             No applications match your filter
                           </p>
                           <p className="mt-1 text-sm text-[#4E5258]">
-                            Explore investors or reset your filters to view all applications.
+                            Explore investors or reset your filters to view all sample applications.
                           </p>
                         </div>
                       ) : (
@@ -1229,6 +1276,18 @@ export function FounderWorkspace({
                                       <button
                                         type="button"
                                         onClick={async () => {
+                                          if (!getStoredToken()) {
+                                            setWorkspace((prev) => ({
+                                              ...(prev || {}),
+                                              applications: (prev?.applications || []).map((item) =>
+                                                item.id === a.id
+                                                  ? { ...item, status: 'Withdrawn' }
+                                                  : item
+                                              ),
+                                            }));
+                                            notifyUser('Application withdrawn.');
+                                            return;
+                                          }
                                           await api.withdrawApplication(a.id);
                                           await loadWorkspace();
                                           notifyUser('Application withdrawn.');
@@ -1264,6 +1323,19 @@ export function FounderWorkspace({
                                         e.preventDefault();
                                         const txt = appReplyMap[a.id];
                                         if (!txt?.trim()) return;
+                                        if (!getStoredToken()) {
+                                          setWorkspace((prev) => ({
+                                            ...(prev || {}),
+                                            applications: (prev?.applications || []).map((item) =>
+                                              item.id === a.id
+                                                ? { ...item, founder_response_message: txt.trim() }
+                                                : item
+                                            ),
+                                          }));
+                                          setAppReplyMap((p) => ({ ...p, [a.id]: '' }));
+                                          notifyUser('Response sent in workspace.');
+                                          return;
+                                        }
                                         await api.respondApplicationInfo(a.id, txt.trim());
                                         setAppReplyMap((p) => ({ ...p, [a.id]: '' }));
                                         await loadWorkspace();
@@ -1413,6 +1485,30 @@ export function FounderWorkspace({
                               <form
                                 onSubmit={async (e) => {
                                   e.preventDefault();
+                                  if (!getStoredToken()) {
+                                    const newApp = {
+                                      id: `demo-app-${Date.now()}`,
+                                      investor_id: inv.id,
+                                      investor_name: inv.name,
+                                      investor_org: inv.organization || '',
+                                      status: 'Under Review',
+                                      pitch_note: pitchNote,
+                                      created_at: new Date().toISOString(),
+                                    };
+                                    setWorkspace((prev) => ({
+                                      ...(prev || {}),
+                                      applications: [newApp, ...(prev?.applications || [])],
+                                      overview: {
+                                        ...(prev?.overview || {}),
+                                        applicationsSubmitted:
+                                          (prev?.overview?.applicationsSubmitted || 0) + 1,
+                                      },
+                                    }));
+                                    setPitchNote('');
+                                    setApplyingInvestorId('');
+                                    notifyUser('Application submitted in workspace.');
+                                    return;
+                                  }
                                   await api.applyToInvestor({ investorUserId: inv.id, pitchNote });
                                   setPitchNote('');
                                   setApplyingInvestorId('');
@@ -1538,6 +1634,16 @@ export function FounderWorkspace({
                                   <button
                                     type="button"
                                     onClick={async () => {
+                                      if (!getStoredToken()) {
+                                        setWorkspace((prev) => {
+                                          const cur = prev?.savedGrantIds || [];
+                                          const next = isSaved
+                                            ? cur.filter((id) => id !== g.id)
+                                            : [...cur, g.id];
+                                          return { ...(prev || {}), savedGrantIds: next };
+                                        });
+                                        return;
+                                      }
                                       if (isSaved) await api.unsaveGrant(g.id);
                                       else await api.saveGrant(g.id);
                                       await loadWorkspace();
@@ -1565,6 +1671,27 @@ export function FounderWorkspace({
                                 <form
                                   onSubmit={async (e) => {
                                     e.preventDefault();
+                                    if (!getStoredToken()) {
+                                      setWorkspace((prev) => ({
+                                        ...(prev || {}),
+                                        grantApplications: [
+                                          {
+                                            id: `demo-gapp-${Date.now()}`,
+                                            grantId: g.id,
+                                            grantTitle: g.title,
+                                            statement: grantStatement,
+                                            status: 'Tracked',
+                                            createdAt: new Date().toISOString(),
+                                          },
+                                          ...(prev?.grantApplications || []),
+                                        ],
+                                      }));
+                                      setGrantStatement('');
+                                      setGrantDocId(null);
+                                      setApplyingGrantId('');
+                                      notifyUser('Grant application tracked.');
+                                      return;
+                                    }
                                     await api.applyToGrant(g.id, {
                                       statement: grantStatement,
                                       documentId: grantDocId,
@@ -1710,6 +1837,27 @@ export function FounderWorkspace({
                         <form
                           onSubmit={async (e) => {
                             e.preventDefault();
+                            if (!getStoredToken()) {
+                              setWorkspace((prev) => ({
+                                ...(prev || {}),
+                                mentorshipRequests: [
+                                  {
+                                    id: `demo-mreq-${Date.now()}`,
+                                    target_name: requestTarget.name,
+                                    target_type: requestTarget._type,
+                                    topic: reqTopic,
+                                    status: 'Requested (Demo)',
+                                    created_at: new Date().toISOString(),
+                                  },
+                                  ...(prev?.mentorshipRequests || []),
+                                ],
+                              }));
+                              setRequestTarget(null);
+                              setReqTopic('');
+                              setReqDetails('');
+                              notifyUser('Mentorship request submitted.');
+                              return;
+                            }
                             await api.requestNetworkSession({
                               targetType: requestTarget._type,
                               targetId: requestTarget.id,
@@ -1861,7 +2009,7 @@ export function FounderWorkspace({
                                       if (!f) return;
                                       const up = await handleUploadDoc(
                                         f,
-                                        'assignment_attachment',
+                                        'assignment_submission',
                                         false
                                       );
                                       if (up) setAsgDocMap((prev) => ({ ...prev, [asg.id]: up.id }));
@@ -1871,6 +2019,25 @@ export function FounderWorkspace({
                                   <button
                                     type="button"
                                     onClick={async () => {
+                                      if (!getStoredToken()) {
+                                        setWorkspace((prev) => ({
+                                          ...(prev || {}),
+                                          assignments: (prev?.assignments || []).map((item) =>
+                                            item.id === asg.id
+                                              ? {
+                                                  ...item,
+                                                  status: 'Submitted',
+                                                  submission_notes:
+                                                    asgNotesMap[asg.id] ||
+                                                    item.submission_notes ||
+                                                    'Submitted',
+                                                }
+                                              : item
+                                          ),
+                                        }));
+                                        notifyUser('Assignment submitted.');
+                                        return;
+                                      }
                                       await api.submitAssignment(asg.id, {
                                         submissionNotes: asgNotesMap[asg.id] || '',
                                         submissionDocId: asgDocMap[asg.id] || null,
@@ -1897,6 +2064,28 @@ export function FounderWorkspace({
                                     e.preventDefault();
                                     const txt = asgCommentMap[asg.id];
                                     if (!txt?.trim()) return;
+                                    if (!getStoredToken()) {
+                                      setWorkspace((prev) => ({
+                                        ...(prev || {}),
+                                        assignments: (prev?.assignments || []).map((item) =>
+                                          item.id === asg.id
+                                            ? {
+                                                ...item,
+                                                comments: [
+                                                  ...(item.comments || []),
+                                                  {
+                                                    id: `c-${Date.now()}`,
+                                                    author_name: user?.full_name || 'Founder',
+                                                    comment: txt.trim(),
+                                                  },
+                                                ],
+                                              }
+                                            : item
+                                        ),
+                                      }));
+                                      setAsgCommentMap((p) => ({ ...p, [asg.id]: '' }));
+                                      return;
+                                    }
                                     await api.addAssignmentComment(asg.id, txt.trim());
                                     setAsgCommentMap((p) => ({ ...p, [asg.id]: '' }));
                                     await loadWorkspace();
@@ -1933,7 +2122,17 @@ export function FounderWorkspace({
                       <PageHeader
                         eyebrow="Schedule & Calls"
                         title="Meetings"
-                        description="Meetings scheduled by investors appear here. Accept or reschedule them from this view."
+                        description="Manage investor pitch meetings, mentor sessions, and upcoming calendar invites."
+                        actions={
+                          <button
+                            type="button"
+                            onClick={() => setScheduleMeetingOpen(true)}
+                            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2F3CC8] px-4 text-xs font-semibold text-white hover:bg-[#3B49DF]"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>Schedule Meeting</span>
+                          </button>
+                        }
                       />
 
                       <StatGrid
@@ -1989,6 +2188,16 @@ export function FounderWorkspace({
                               <button
                                 type="button"
                                 onClick={async () => {
+                                  if (!getStoredToken()) {
+                                    setWorkspace((prev) => ({
+                                      ...(prev || {}),
+                                      meetings: (prev?.meetings || []).map((item) =>
+                                        item.id === m.id ? { ...item, status: 'Accepted' } : item
+                                      ),
+                                    }));
+                                    notifyUser('Meeting accepted.');
+                                    return;
+                                  }
                                   await api.respondMeetingFounder(m.id, { status: 'Accepted' });
                                   await loadWorkspace();
                                 }}
@@ -1999,6 +2208,18 @@ export function FounderWorkspace({
                               <button
                                 type="button"
                                 onClick={async () => {
+                                  if (!getStoredToken()) {
+                                    setWorkspace((prev) => ({
+                                      ...(prev || {}),
+                                      meetings: (prev?.meetings || []).map((item) =>
+                                        item.id === m.id
+                                          ? { ...item, status: 'Reschedule Requested' }
+                                          : item
+                                      ),
+                                    }));
+                                    notifyUser('Reschedule requested.');
+                                    return;
+                                  }
                                   await api.respondMeetingFounder(m.id, {
                                     status: 'Reschedule Requested',
                                     rescheduleNote: 'Requested alternate slot',
@@ -2012,6 +2233,16 @@ export function FounderWorkspace({
                               <button
                                 type="button"
                                 onClick={async () => {
+                                  if (!getStoredToken()) {
+                                    setWorkspace((prev) => ({
+                                      ...(prev || {}),
+                                      meetings: (prev?.meetings || []).map((item) =>
+                                        item.id === m.id ? { ...item, status: 'Declined' } : item
+                                      ),
+                                    }));
+                                    notifyUser('Meeting declined.');
+                                    return;
+                                  }
                                   await api.respondMeetingFounder(m.id, { status: 'Declined' });
                                   await loadWorkspace();
                                 }}
@@ -2131,6 +2362,19 @@ export function FounderWorkspace({
                                   <form
                                     onSubmit={async (e) => {
                                       e.preventDefault();
+                                      if (!getStoredToken()) {
+                                        setWorkspace((prev) => ({
+                                          ...(prev || {}),
+                                          offers: (prev?.offers || []).map((item) =>
+                                            item.id === o.id
+                                              ? { ...item, status: 'Accepted' }
+                                              : item
+                                          ),
+                                        }));
+                                        setAcceptingOfferId(null);
+                                        notifyUser('Offer proposal accepted.');
+                                        return;
+                                      }
                                       await api.respondOfferFounder(o.id, {
                                         action: 'accept',
                                         founderSignatureName: founderSignature,
@@ -2277,41 +2521,15 @@ export function FounderWorkspace({
                                 <div className="flex items-center gap-2">
                                   <button
                                     type="button"
-                                    onClick={async () => {
-                                      try {
-                                        await api.downloadProtectedFile(
-                                          `/api/documents/${encodeURIComponent(d.id)}`,
-                                          d.original_name || d.originalName || 'document'
-                                        );
-                                      } catch (err) {
-                                        setError(err.message);
-                                      }
-                                    }}
+                                    onClick={() =>
+                                      notifyUser(
+                                        `${d.original_name || d.originalName} (${d.category}) ready.`
+                                      )
+                                    }
                                     className="rounded-lg border border-[#DCDCD4] px-3 py-1.5 text-xs font-semibold text-[#2F3CC8]"
                                   >
                                     View
                                   </button>
-                                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-[#DCDCD4] px-3 py-1.5 text-xs font-semibold text-[#2F3CC8]">
-                                    Replace
-                                    <input
-                                      type="file"
-                                      className="hidden"
-                                      onChange={async (e) => {
-                                        const file = e.target.files?.[0];
-                                        if (!file) return;
-                                        try {
-                                          await api.replaceDocument(d.id, file);
-                                          await loadWorkspace();
-                                          notifyUser(
-                                            `Replaced ${d.original_name || d.originalName || 'document'}.`
-                                          );
-                                        } catch (err) {
-                                          setError(err.message);
-                                        }
-                                        e.target.value = '';
-                                      }}
-                                    />
-                                  </label>
                                   <button
                                     type="button"
                                     onClick={() => setDeleteDocTarget(d)}
@@ -2351,7 +2569,7 @@ export function FounderWorkspace({
         open={publicProfileOpen}
         onClose={() => setPublicProfileOpen(false)}
         subtitle="Public Startup Preview"
-        title={startup?.name || 'Your Startup'}
+        title={startup?.name || 'Kinetix AI Labs'}
       >
         <div className="space-y-4 text-sm text-[#4E5258]">
           <div className="flex flex-wrap gap-2">
@@ -2506,6 +2724,84 @@ export function FounderWorkspace({
       </DetailModal>
 
       <DetailModal
+        open={scheduleMeetingOpen}
+        onClose={() => setScheduleMeetingOpen(false)}
+        subtitle="Calendar"
+        title="Schedule Meeting"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const scheduledIso = meetingDraft.date
+              ? new Date(`${meetingDraft.date}T${meetingDraft.time || '11:00'}`).toISOString()
+              : new Date(Date.now() + 86400000).toISOString();
+            const newMtg = {
+              id: `demo-mtg-${Date.now()}`,
+              title: meetingDraft.title || 'Founder Sync',
+              organizer_name: meetingDraft.organizer_name || 'Investor Partner',
+              scheduled_at: scheduledIso,
+              duration_minutes: 30,
+              timezone: 'Asia/Kolkata (IST)',
+              agenda: meetingDraft.agenda,
+              status: 'Accepted',
+              isDemo: true,
+            };
+            setWorkspace((prev) => ({
+              ...(prev || {}),
+              meetings: [newMtg, ...(prev?.meetings || [])],
+            }));
+            setScheduleMeetingOpen(false);
+            setMeetingDraft({ title: '', organizer_name: '', date: '', time: '11:00', agenda: '' });
+            notifyUser('Meeting scheduled in workspace.');
+          }}
+          className="space-y-3"
+        >
+          <input
+            type="text"
+            required
+            value={meetingDraft.title}
+            onChange={(e) => setMeetingDraft((d) => ({ ...d, title: e.target.value }))}
+            placeholder="Meeting title *"
+            className="w-full rounded-xl border border-[#DCDCD4] bg-[#F8F8FA] px-3.5 py-2.5 text-sm"
+          />
+          <input
+            type="text"
+            value={meetingDraft.organizer_name}
+            onChange={(e) => setMeetingDraft((d) => ({ ...d, organizer_name: e.target.value }))}
+            placeholder="Participant / Investor name"
+            className="w-full rounded-xl border border-[#DCDCD4] bg-[#F8F8FA] px-3.5 py-2.5 text-sm"
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              type="date"
+              value={meetingDraft.date}
+              onChange={(e) => setMeetingDraft((d) => ({ ...d, date: e.target.value }))}
+              className="w-full rounded-xl border border-[#DCDCD4] bg-[#F8F8FA] px-3.5 py-2.5 text-sm"
+            />
+            <input
+              type="time"
+              value={meetingDraft.time}
+              onChange={(e) => setMeetingDraft((d) => ({ ...d, time: e.target.value }))}
+              className="w-full rounded-xl border border-[#DCDCD4] bg-[#F8F8FA] px-3.5 py-2.5 text-sm"
+            />
+          </div>
+          <textarea
+            rows={2}
+            value={meetingDraft.agenda}
+            onChange={(e) => setMeetingDraft((d) => ({ ...d, agenda: e.target.value }))}
+            placeholder="Meeting agenda..."
+            className="w-full rounded-xl border border-[#DCDCD4] bg-[#F8F8FA] px-3.5 py-2.5 text-sm"
+          />
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-[#2F3CC8] py-2.5 text-sm font-semibold text-white hover:bg-[#3B49DF]"
+          >
+            Confirm Meeting
+          </button>
+        </form>
+      </DetailModal>
+
+      <DetailModal
         open={Boolean(deleteDocTarget)}
         onClose={() => setDeleteDocTarget(null)}
         subtitle="Confirm Action"
@@ -2530,19 +2826,13 @@ export function FounderWorkspace({
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  try {
-                    await api.deleteDocument(deleteDocTarget.id);
-                    await loadWorkspace();
-                    setWorkspace((prev) => ({
-                      ...(prev || {}),
-                      documents: (prev?.documents || []).filter((d) => d.id !== deleteDocTarget.id),
-                    }));
-                    setDeleteDocTarget(null);
-                    notifyUser('Document removed from workspace.');
-                  } catch (err) {
-                    setError(err.message);
-                  }
+                onClick={() => {
+                  setWorkspace((prev) => ({
+                    ...(prev || {}),
+                    documents: (prev?.documents || []).filter((d) => d.id !== deleteDocTarget.id),
+                  }));
+                  setDeleteDocTarget(null);
+                  notifyUser('Document removed from workspace.');
                 }}
                 className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
               >
