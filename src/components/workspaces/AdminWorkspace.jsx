@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
 import { api } from '../../services/api';
 import { BrandLogo } from '../BrandLogo';
+import { FounderStoriesManager } from './FounderStoriesManager';
 
 export function AdminWorkspace({ user, onCloseWorkspace, onSignOut }) {
   const [data, setData] = useState(null);
@@ -71,6 +72,7 @@ export function AdminWorkspace({ user, onCloseWorkspace, onSignOut }) {
           {[
             { id: 'startups', label: 'Startup Verification' },
             { id: 'investors', label: 'Investor Verification' },
+            { id: 'stories', label: 'Founder Stories' },
             { id: 'sources', label: 'Data Sources & Grants' },
             { id: 'email', label: 'Email Logs & Integrations' },
             { id: 'audit', label: 'Audit Logs' },
@@ -163,6 +165,8 @@ export function AdminWorkspace({ user, onCloseWorkspace, onSignOut }) {
                 ))}
               </div>
             )}
+
+            {tab === 'stories' && <FounderStoriesManager onNotify={notify} />}
 
             {tab === 'sources' && (
               <div className="space-y-4">

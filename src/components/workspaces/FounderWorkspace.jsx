@@ -34,8 +34,7 @@ import {
 } from 'lucide-react';
 import { api, getStoredToken } from '../../services/api';
 import { STARTUP_CATEGORIES } from '../../data/ecosystemData';
-import { INDIAN_GRANT_SCHEMES, SAMPLE_INVESTORS, SAMPLE_MENTORS_EXPERTS } from '../../data/pagesData';
-import { buildFounderDemoWorkspace } from '../../data/founderDemoWorkspace';
+
 import { BrandLogo } from '../BrandLogo';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { StudylfAiPanel } from './StudylfAiPanel';
@@ -283,19 +282,22 @@ export function FounderWorkspace({
     setLoading(true);
     setError('');
     if (!getStoredToken()) {
-      applyWorkspaceData(buildFounderDemoWorkspace(user, opportunities));
+      setWorkspace({});
+      setError('Your session has expired. Please log in again.');
       setLoading(false);
       return;
     }
     try {
       const data = await api.getFounderWorkspace();
       applyWorkspaceData(data);
-    } catch {
-      applyWorkspaceData(buildFounderDemoWorkspace(user, opportunities));
+    } catch (err) {
+      // Never present demo data as if it came from the user's account.
+      setWorkspace({});
+      setError(err?.message || 'Unable to load your workspace. Please try again.');
     } finally {
       setLoading(false);
     }
-  }, [applyWorkspaceData, opportunities, user]);
+  }, [applyWorkspaceData]);
 
   useEffect(() => {
     loadWorkspace();
@@ -403,48 +405,26 @@ export function FounderWorkspace({
   const mentorshipRequests = workspace?.mentorshipRequests || [];
   const notifications = workspace?.notifications || [];
 
-  const grants = useMemo(() => {
-    if (opportunities?.grants?.length > 0) return opportunities.grants;
-    return INDIAN_GRANT_SCHEMES.map((g) => ({
-      id: g.id,
-      title: g.name,
-      provider: g.organization,
-      description: g.fundingSupport,
-      eligibility: g.eligibility,
-      funding_amount: g.fundingSupport,
-      industry: 'All Sectors',
-      startup_stage: 'Pre-Seed / Seed',
-      location_restriction: 'India',
-      deadline: g.deadline,
-      official_website: g.officialWebsite,
-      grant_type: 'Government Grant',
-    }));
-  }, [opportunities?.grants]);
+  // Only backend-loaded catalogues are shown. Empty data renders empty states.
+  const grants = useMemo(
+    () => (Array.isArray(opportunities?.grants) ? opportunities.grants : []),
+    [opportunities?.grants]
+  );
 
-  const investors = useMemo(() => {
-    if (opportunities?.investors?.length > 0) return opportunities.investors;
-    return SAMPLE_INVESTORS.map((inv) => ({
-      id: inv.id,
-      name: inv.name,
-      organization: inv.organization,
-      investorType: inv.type || 'Angel Syndicate',
-      location: inv.location || 'India',
-      investmentRange: inv.ticketSize || '₹25L – ₹2Cr',
-      preferredIndustries: inv.sectors || ['AI', 'SaaS'],
-      investmentStages: inv.stages || ['Pre-Seed', 'Seed'],
-      bio: inv.thesis || 'Active early-stage Indian startup investor.',
-    }));
-  }, [opportunities?.investors]);
+  const investors = useMemo(
+    () => (Array.isArray(opportunities?.investors) ? opportunities.investors : []),
+    [opportunities?.investors]
+  );
 
-  const mentors = useMemo(() => {
-    if (opportunities?.mentors?.length > 0) return opportunities.mentors;
-    return SAMPLE_MENTORS_EXPERTS.filter((p) => (p.roleType || 'mentor') === 'mentor');
-  }, [opportunities?.mentors]);
+  const mentors = useMemo(
+    () => (Array.isArray(opportunities?.mentors) ? opportunities.mentors : []),
+    [opportunities?.mentors]
+  );
 
-  const experts = useMemo(() => {
-    if (opportunities?.experts?.length > 0) return opportunities.experts;
-    return SAMPLE_MENTORS_EXPERTS.filter((p) => p.roleType === 'expert');
-  }, [opportunities?.experts]);
+  const experts = useMemo(
+    () => (Array.isArray(opportunities?.experts) ? opportunities.experts : []),
+    [opportunities?.experts]
+  );
 
   const filteredApplications = useMemo(() => {
     const q = appSearch.trim().toLowerCase();

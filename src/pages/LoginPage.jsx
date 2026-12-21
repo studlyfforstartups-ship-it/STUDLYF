@@ -11,7 +11,7 @@ import {
   AuthPasswordInput,
   AuthShell,
 } from '../components/auth/AuthShell';
-import { api, isValidEmail, normalizeEmail, setStoredToken } from '../services/api';
+import { api, isValidEmail, setStoredToken } from '../services/api';
 import { setLocalSession } from '../services/localAuth';
 import { describeAuthError, destinationAfterAuth } from '../lib/authFlow';
 
@@ -59,11 +59,11 @@ export function LoginPage({ onAuthSuccess }) {
   const [error, setError] = useState('');
 
   const finish = useCallback(
-    (token, user) => {
+    (token, user, needsOnboarding) => {
       setStoredToken(token || '', true);
       setLocalSession(user, true);
       onAuthSuccess?.(token, user, true);
-      navigate(destinationAfterAuth(user, false, nextPath), { replace: true });
+      navigate(destinationAfterAuth(user, Boolean(needsOnboarding), nextPath), { replace: true });
     },
     [navigate, nextPath, onAuthSuccess]
   );
@@ -73,7 +73,7 @@ export function LoginPage({ onAuthSuccess }) {
     setBusy(true);
     try {
       const data = await api.googleLogin(credential);
-      finish(data.token, data.user);
+      finish(data.token, data.user, data.needsOnboarding);
     } catch (err) {
       setError(describeAuthError(err));
     } finally {
@@ -84,8 +84,11 @@ export function LoginPage({ onAuthSuccess }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
-    if (!isValidEmail(email)) {
-      setError('Please enter a valid email address.');
+    const identifier = email.trim();
+    const isEmail = isValidEmail(identifier);
+    const isUsername = /^[A-Za-z0-9_.-]{3,64}$/.test(identifier);
+    if (!isEmail && !isUsername) {
+      setError('Please enter a valid email address or username.');
       return;
     }
     if (!password) {
@@ -94,8 +97,8 @@ export function LoginPage({ onAuthSuccess }) {
     }
     setBusy(true);
     try {
-      const data = await api.login({ email: normalizeEmail(email), password });
-      finish(data.token, data.user);
+      const data = await api.login({ email: identifier.toLowerCase(), password });
+      finish(data.token, data.user, data.needsOnboarding);
     } catch (err) {
       setError(describeAuthError(err));
     } finally {
@@ -122,17 +125,17 @@ export function LoginPage({ onAuthSuccess }) {
 
       <form onSubmit={handleSubmit} className="au-form" noValidate>
         <div>
-          <AuthField label="Email" id="login-email">
+          <AuthField label="Email or username" id="login-email">
             <AuthInput
               id="login-email"
-              type="email"
+              type="text"
               name="email"
-              autoComplete="email"
-              inputMode="email"
+              autoComplete="username"
+              inputMode="text"
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              placeholder="name@example.com"
+              placeholder="name@example.com or username"
             />
           </AuthField>
         </div>

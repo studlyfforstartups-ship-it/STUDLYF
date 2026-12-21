@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { SAMPLE_STARTUPS } from './data/ecosystemData';
-import { api, setStoredToken } from './services/api';
+import { api, getStoredToken, setStoredToken } from './services/api';
 import { destinationAfterAuth } from './lib/authFlow';
 import {
   clearLocalSession,
@@ -155,7 +155,9 @@ export default function App() {
   const [selectedStartup, setSelectedStartup] = useState(null);
   const [legalModalType, setLegalModalType] = useState(null);
   const [userSession, setUserSession] = useState(() => getLocalSession());
-  const [authChecking, setAuthChecking] = useState(false);
+  const [authChecking, setAuthChecking] = useState(
+    () => Boolean(getLocalSession() && getStoredToken())
+  );
   const [workspaceOpen, setWorkspaceOpenState] = useState(false);
 
   const setWorkspaceOpen = useCallback((open) => {
@@ -206,14 +208,60 @@ export default function App() {
 
   useEffect(() => {
     refreshPublicData();
+    let active = true;
     const existing = getLocalSession();
-    if (existing) {
-      setUserSession(existing);
-      if (localStorage.getItem('studylf_workspace_open') === '1') {
-        setWorkspaceOpenState(true);
+    const restoreWorkspaceFlag = () => {
+      try {
+        if (localStorage.getItem('studylf_workspace_open') === '1') {
+          setWorkspaceOpenState(true);
+        }
+      } catch {
+        // Ignore storage access errors
       }
-    }
-    setAuthChecking(false);
+    };
+
+    const hydrateSession = async () => {
+      if (!existing || !getStoredToken()) {
+        if (active) setAuthChecking(false);
+        return;
+      }
+      try {
+        // Revalidate against the server so an expired/invalid token cannot
+        // keep a stale workspace alive after a refresh or a new tab.
+        const { user } = await api.me();
+        if (!active || !user) return;
+        const safeUser = {
+          id: user.id,
+          full_name: user.full_name,
+          email: user.email,
+          role: user.role,
+          created_at: user.created_at,
+        };
+        setUserSession(safeUser);
+        setLocalSession(safeUser, true);
+        restoreWorkspaceFlag();
+      } catch (err) {
+        if (!active) return;
+        // Only an explicit auth rejection is a logout. Network/server errors
+        // must not sign the user out on a normal refresh.
+        if (err?.status === 401 || err?.status === 403) {
+          clearLocalSession();
+          setStoredToken('');
+          setUserSession(null);
+          setWorkspaceOpen(false);
+        } else {
+          setUserSession(existing);
+          restoreWorkspaceFlag();
+        }
+      } finally {
+        if (active) setAuthChecking(false);
+      }
+    };
+
+    hydrateSession();
+    return () => {
+      active = false;
+    };
   }, [refreshPublicData]);
 
   // Scroll to top and reset footer overlay state when switching routes
@@ -483,8 +531,29 @@ export default function App() {
     setWorkspaceOpen(false);
   };
 
-  // Render dedicated SaaS Workspace when open (auth/onboarding pages always stay reachable)
-  const showWorkspace = workspaceOpen && !isAuthRoute && !isOnboardingRoute;
+  // Unauthenticated visitors must be sent to Login, never into a workspace.
+  const loginRedirect = (
+    <Navigate
+      to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`}
+      replace
+    />
+  );
+  const renderOnboarding = (node) => {
+    if (authChecking) {
+      return <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>;
+    }
+    return getStoredToken() ? node : loginRedirect;
+  };
+
+  // Render dedicated SaaS Workspace when open (auth/onboarding pages always stay reachable).
+  // Admin-only URLs must not be satisfied by a non-admin's full-screen workspace.
+  const isAdminOnlyRoute =
+    location.pathname === '/adminportal' || location.pathname === '/workspace/admin';
+  const showWorkspace =
+    workspaceOpen &&
+    !isAuthRoute &&
+    !isOnboardingRoute &&
+    !(isAdminOnlyRoute && userSession?.role !== 'admin');
 
   if (showWorkspace && userSession?.role === 'investor') {
     return (
@@ -834,22 +903,21 @@ export default function App() {
             <Route
               path="/workspace/founder"
               element={
-                <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Founder Workspace...</div>}>
-                  <FounderWorkspace
-                    user={
-                      userSession || {
-                        id: 'demo-founder',
-                        full_name: 'Founder Demo',
-                        email: 'founder@studylf.in',
-                        role: 'founder',
-                      }
-                    }
-                    opportunities={opportunities}
-                    onCloseWorkspace={() => navigate('/')}
-                    onSignOut={handleSignOut}
-                    onStartupUpdated={refreshPublicData}
-                  />
-                </Suspense>
+                authChecking ? (
+                  <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
+                ) : userSession?.role === 'founder' ? (
+                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Founder Workspace...</div>}>
+                    <FounderWorkspace
+                      user={userSession}
+                      opportunities={opportunities}
+                      onCloseWorkspace={() => navigate('/')}
+                      onSignOut={handleSignOut}
+                      onStartupUpdated={refreshPublicData}
+                    />
+                  </Suspense>
+                ) : (
+                  loginRedirect
+                )
               }
             />
             <Route
@@ -867,7 +935,25 @@ export default function App() {
                     />
                   </Suspense>
                 ) : (
-                  <Navigate to="/investors" replace />
+                  loginRedirect
+                )
+              }
+            />
+            <Route
+              path="/workspace/mentor"
+              element={
+                authChecking ? (
+                  <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
+                ) : ['mentor', 'expert'].includes(userSession?.role) ? (
+                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Mentor Workspace...</div>}>
+                    <MentorExpertWorkspace
+                      user={userSession}
+                      onCloseWorkspace={() => navigate('/')}
+                      onSignOut={handleSignOut}
+                    />
+                  </Suspense>
+                ) : (
+                  loginRedirect
                 )
               }
             />
@@ -881,7 +967,7 @@ export default function App() {
                     <InstitutionWorkspace userSession={userSession} onClose={() => navigate('/')} />
                   </Suspense>
                 ) : (
-                  <Navigate to="/" replace />
+                  loginRedirect
                 )
               }
             />
@@ -895,7 +981,26 @@ export default function App() {
                     <AdminWorkspace user={userSession} onCloseWorkspace={() => navigate('/')} onSignOut={handleSignOut} />
                   </Suspense>
                 ) : (
-                  <Navigate to="/" replace />
+                  loginRedirect
+                )
+              }
+            />
+
+            <Route
+              path="/adminportal"
+              element={
+                authChecking ? (
+                  <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
+                ) : userSession?.role === 'admin' ? (
+                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Portal...</div>}>
+                    <AdminWorkspace
+                      user={userSession}
+                      onCloseWorkspace={() => navigate('/')}
+                      onSignOut={handleSignOut}
+                    />
+                  </Suspense>
+                ) : (
+                  loginRedirect
                 )
               }
             />
@@ -952,39 +1057,39 @@ export default function App() {
             {/* ── Onboarding pages (no navbar/footer) ── */}
             <Route
               path="/onboarding"
-              element={
+              element={renderOnboarding(
                 <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
                   <OnboardingWelcome userSession={userSession} />
                 </Suspense>
-              }
+              )}
             />
             <Route
               path="/onboarding/about"
-              element={
+              element={renderOnboarding(
                 <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
                   <OnboardingAbout userSession={userSession} onAuthSuccess={handleAuthSuccess} />
                 </Suspense>
-              }
+              )}
             />
             <Route
               path="/onboarding/role"
-              element={
+              element={renderOnboarding(
                 <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
                   <OnboardingRole userSession={userSession} onAuthSuccess={handleAuthSuccess} />
                 </Suspense>
-              }
+              )}
             />
             <Route
               path="/onboarding/profile"
-              element={
+              element={renderOnboarding(
                 <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
                   <OnboardingProfile userSession={userSession} onAuthSuccess={handleAuthSuccess} />
                 </Suspense>
-              }
+              )}
             />
             <Route
               path="/onboarding/complete"
-              element={
+              element={renderOnboarding(
                 <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#4E5258]">Loading…</div>}>
                   <OnboardingComplete
                     userSession={userSession}
@@ -994,7 +1099,7 @@ export default function App() {
                     }}
                   />
                 </Suspense>
-              }
+              )}
             />
 
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -42,7 +42,7 @@ export function requireAuth(req, res, next) {
   try {
     const payload = verifyToken(String(token));
     const user = db
-      .prepare('SELECT id, full_name, email, phone, role, email_verified, avatar_url, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, full_name, email, phone, role, email_verified, avatar_url, username, created_at FROM users WHERE id = ?')
       .get(payload.sub);
     if (!user) {
       return res.status(401).json({ error: 'Account no longer exists' });

@@ -45,28 +45,54 @@ const COLOR_SWATCHES = [
   '#141518', // Obsidian Charcoal
 ];
 
+const STUDLYF_AI_PROMPT = [
+  'I’m exploring STUDLYF, an India startup network for founders, investors and mentors.',
+  'Help me understand how STUDLYF can help a startup discover relevant grants, investors, accelerators, government schemes and mentors.',
+  'Explain the best way a founder can use STUDLYF from idea stage to funding and growth.',
+  'Keep the answer practical and focused on Indian startups.',
+].join('\n');
+
+// Provider-specific URL behaviour: ChatGPT/Claude/Perplexity accept a
+// prefilled query parameter; Gemini does not, so its link opens a new chat
+// and copies the STUDLYF prompt for immediate paste.
+const withPrompt = (base) => `${base}${encodeURIComponent(STUDLYF_AI_PROMPT)}`;
+
 const ASK_AI_PROVIDERS = [
   {
     id: 'chatgpt',
     label: 'ChatGPT',
-    href: 'https://chatgpt.com/?q=Tell%20me%20about%20STUDYLF%20and%20India%27s%20startup%20ecosystem',
+    href: withPrompt('https://chatgpt.com/?q='),
+    ariaLabel: 'Open ChatGPT in a new tab with a STUDLYF prompt ready',
   },
   {
     id: 'gemini',
     label: 'Google Gemini',
     href: 'https://gemini.google.com/app',
+    copiesPrompt: true,
+    ariaLabel: 'Copy the STUDLYF prompt and open Google Gemini in a new tab',
   },
   {
     id: 'claude',
     label: 'Claude',
-    href: 'https://claude.ai/new',
+    href: withPrompt('https://claude.ai/new?q='),
+    ariaLabel: 'Open Claude in a new tab with a STUDLYF prompt ready',
   },
   {
     id: 'perplexity',
     label: 'Perplexity',
-    href: 'https://www.perplexity.ai/?q=STUDYLF%20India%20startup%20ecosystem',
+    href: withPrompt('https://www.perplexity.ai/search?q='),
+    ariaLabel: 'Open Perplexity in a new tab with a STUDLYF prompt ready',
   },
 ];
+
+function handleAskAiClick(ai) {
+  if (!ai.copiesPrompt) return;
+  try {
+    navigator.clipboard?.writeText(STUDLYF_AI_PROMPT).catch(() => {});
+  } catch {
+    // Clipboard access can be blocked; the link still opens Gemini safely.
+  }
+}
 
 const FLOATING_NAV_TABS = [
   {
@@ -807,6 +833,9 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
                 href={ai.href}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-label={ai.ariaLabel}
+                title={ai.copiesPrompt ? 'Prompt copied — paste it into Gemini' : undefined}
+                onClick={() => handleAskAiClick(ai)}
                 className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#1C1E24]/85 px-2 py-1 font-mono text-[10.5px] font-medium text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
               >
                 <span>{ai.label}</span>
@@ -1013,6 +1042,9 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
               href={ai.href}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label={ai.ariaLabel}
+              title={ai.copiesPrompt ? 'Prompt copied — paste it into Gemini' : undefined}
+              onClick={() => handleAskAiClick(ai)}
               className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#1C1E24] px-2 py-1 font-mono text-[10px] font-medium text-[#F4F4F0] hover:border-[#818CF8] hover:text-[#818CF8]"
             >
               <span>{ai.label}</span>

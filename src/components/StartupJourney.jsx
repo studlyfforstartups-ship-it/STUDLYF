@@ -19,8 +19,8 @@ import { useNavigate } from 'react-router-dom';
 import { STARTUP_JOURNEY_STAGES } from '../data/startupJourneyData';
 import './StartupJourney.css';
 
-const STORAGE_KEY = 'studylf_startup_journey_stage';
-const AUTO_ROTATE_MS = 4000;
+const AUTO_ROTATE_MS = 3000;
+const VISIBILITY_THRESHOLD = 0.15;
 
 const STAGE_ICONS = {
   idea: Lightbulb,
@@ -32,39 +32,23 @@ const STAGE_ICONS = {
   growth: TrendingUp,
 };
 
-function resolveInitialStageIndex() {
-  if (typeof window === 'undefined') return 0;
-
-  const hashMatch = window.location.hash.match(/^#journey-stage-(\d{2})$/);
-  if (hashMatch) {
-    const idx = STARTUP_JOURNEY_STAGES.findIndex((s) => s.number === hashMatch[1]);
-    if (idx !== -1) return idx;
-  }
-
-  try {
-    const savedId = window.sessionStorage.getItem(STORAGE_KEY);
-    if (savedId) {
-      const idx = STARTUP_JOURNEY_STAGES.findIndex((s) => s.id === savedId);
-      if (idx !== -1) return idx;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-
-  return 0;
-}
-
 export function StartupJourney({ onNavigateSection }) {
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
 
-  const [activeIndex, setActiveIndex] = useState(resolveInitialStageIndex);
-  const [direction, setDirection] = useState(1);
-  const [isPaused, setIsPaused] = useState(false);
-  const [rotationKey, setRotationKey] = useState(0);
+  const sectionRef = useRef(null);
   const tabRefs = useRef([]);
-  const hasInteractedRef = useRef(false);
+  const shouldScrollRef = useRef(false);
 
+  // Always open on 01 IDEA. Previous-visit state must not leave a stale stage.
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [direction, setDirection] = useState(1);
+  const [isVisible, setIsVisible] = useState(false);
+  const [isPointerDown, setIsPointerDown] = useState(false);
+  const [isFocusWithin, setIsFocusWithin] = useState(false);
+  const [cycleToken, setCycleToken] = useState(0);
+
+  const isPaused = isPointerDown || isFocusWithin;
   const totalStages = STARTUP_JOURNEY_STAGES.length;
   const activeStage = STARTUP_JOURNEY_STAGES[activeIndex] || STARTUP_JOURNEY_STAGES[0];
   const progressPercent = ((activeIndex + 1) / totalStages) * 100;
@@ -74,41 +58,46 @@ export function StartupJourney({ onNavigateSection }) {
     (nextIndex) => {
       const clamped = Math.max(0, Math.min(totalStages - 1, nextIndex));
       if (clamped === activeIndex) return;
-      hasInteractedRef.current = true;
+      shouldScrollRef.current = true;
       setDirection(clamped > activeIndex ? 1 : -1);
       setActiveIndex(clamped);
-      setRotationKey((value) => value + 1);
+      setCycleToken((value) => value + 1);
     },
     [activeIndex, totalStages]
   );
 
+  // Rotate only while the section is in view. A single observer owns visibility.
   useEffect(() => {
-    if (isPaused || totalStages <= 1) return undefined;
-    const intervalMs = shouldReduceMotion ? AUTO_ROTATE_MS * 2 : AUTO_ROTATE_MS;
-    const timer = window.setInterval(() => {
+    const sectionEl = sectionRef.current;
+    if (!sectionEl) return undefined;
+    if (typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true);
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsVisible(entry.isIntersecting && entry.intersectionRatio >= VISIBILITY_THRESHOLD),
+      { threshold: [0, VISIBILITY_THRESHOLD, 0.5] }
+    );
+    observer.observe(sectionEl);
+    return () => observer.disconnect();
+  }, []);
+
+  // One timeout at a time. It is recreated only when its stage, visibility,
+  // pause state or cycle token changes — never on unrelated re-renders, and
+  // never while the section is off-screen.
+  useEffect(() => {
+    if (!isVisible || isPaused || totalStages <= 1) return undefined;
+    const timer = window.setTimeout(() => {
       setDirection(1);
       setActiveIndex((index) => (index + 1) % totalStages);
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [activeIndex, isPaused, rotationKey, shouldReduceMotion, totalStages]);
+    }, AUTO_ROTATE_MS);
+    return () => window.clearTimeout(timer);
+  }, [activeIndex, cycleToken, isPaused, isVisible, totalStages]);
 
   useEffect(() => {
-    try {
-      window.sessionStorage.setItem(STORAGE_KEY, activeStage.id);
-    } catch {
-      // Ignore storage access errors
-    }
-
-    if (hasInteractedRef.current && typeof window !== 'undefined') {
-      const nextHash = `#journey-stage-${activeStage.number}`;
-      if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, '', nextHash);
-      }
-    }
-  }, [activeStage.id, activeStage.number]);
-
-  useEffect(() => {
-    if (!hasInteractedRef.current) return;
+    if (!shouldScrollRef.current || !isVisible) return;
+    shouldScrollRef.current = false;
     const activeTabEl = tabRefs.current[activeIndex];
     if (activeTabEl && typeof activeTabEl.scrollIntoView === 'function') {
       activeTabEl.scrollIntoView({
@@ -117,7 +106,7 @@ export function StartupJourney({ onNavigateSection }) {
         block: 'nearest',
       });
     }
-  }, [activeIndex, shouldReduceMotion]);
+  }, [activeIndex, isVisible, shouldReduceMotion]);
 
   const handleTimelineKeyDown = (event, index) => {
     let nextIndex = null;
@@ -182,14 +171,20 @@ export function StartupJourney({ onNavigateSection }) {
 
   return (
     <section
+      ref={sectionRef}
       id="startup-journey"
       aria-labelledby="startup-journey-heading"
       className="sj-section studylf-section-anchor"
-      onPointerEnter={(event) => {
-        if (event.pointerType === 'mouse') setIsPaused(true);
+      onPointerDownCapture={() => setIsPointerDown(true)}
+      onPointerUpCapture={() => setIsPointerDown(false)}
+      onPointerCancelCapture={() => setIsPointerDown(false)}
+      onPointerLeave={() => setIsPointerDown(false)}
+      onFocusCapture={(event) => {
+        // Keyboard focus pauses the cycle; a mouse click does not leave it paused.
+        if (event.target?.matches?.(':focus-visible')) setIsFocusWithin(true);
       }}
-      onPointerLeave={(event) => {
-        if (event.pointerType === 'mouse') setIsPaused(false);
+      onBlurCapture={(event) => {
+        if (!sectionRef.current?.contains(event.relatedTarget)) setIsFocusWithin(false);
       }}
     >
       <div className="studylf-container">

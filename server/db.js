@@ -403,6 +403,27 @@ export function initSchema() {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS founder_stories (
+      id TEXT PRIMARY KEY,
+      founder_name TEXT NOT NULL DEFAULT '',
+      startup_name TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'Founder Story',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      video_doc_id TEXT,
+      thumbnail_doc_id TEXT,
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      display_order INTEGER NOT NULL DEFAULT 0,
+      is_published INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_founder_stories_public
+      ON founder_stories(is_published, is_featured, display_order, created_at);
+
     CREATE TABLE IF NOT EXISTS data_sources (
       id TEXT PRIMARY KEY,
       source_name TEXT NOT NULL,
@@ -516,15 +537,16 @@ function relaxUsersRoleConstraint() {
         reset_expires_at TEXT,
         created_at TEXT NOT NULL,
         google_id TEXT,
-        avatar_url TEXT
+        avatar_url TEXT,
+        username TEXT
       );
       INSERT INTO users_rebuilt (
         id, full_name, email, phone, password_hash, role,
-        email_verified, reset_token, reset_expires_at, created_at, google_id, avatar_url
+        email_verified, reset_token, reset_expires_at, created_at, google_id, avatar_url, username
       )
       SELECT
         id, full_name, email, phone, password_hash, role,
-        email_verified, reset_token, reset_expires_at, created_at, google_id, avatar_url
+        email_verified, reset_token, reset_expires_at, created_at, google_id, avatar_url, username
       FROM users;
       DROP TABLE users;
       ALTER TABLE users_rebuilt RENAME TO users;
@@ -540,6 +562,7 @@ function relaxUsersRoleConstraint() {
 
 function runSafeMigrations() {
   // 1. Safe non-destructive column additions on existing tables
+  ensureColumn('users', 'username', 'TEXT');
   ensureColumn('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'reset_token', 'TEXT');
   ensureColumn('users', 'reset_expires_at', 'TEXT');
@@ -583,6 +606,8 @@ function runSafeMigrations() {
   ensureColumn('startup_applications', 'supporting_doc_id', 'TEXT');
   ensureColumn('startup_applications', 'info_request_message', 'TEXT');
   ensureColumn('startup_applications', 'founder_response_message', 'TEXT');
+
+  ensureColumn('uploaded_documents', 'gridfs_file_id', 'TEXT');
 
   ensureColumn('grants', 'funding_amount', "TEXT DEFAULT ''");
   ensureColumn('grants', 'industry', "TEXT DEFAULT 'All Sectors'");
@@ -889,6 +914,8 @@ function runSafeMigrations() {
     CREATE INDEX IF NOT EXISTS idx_assignments_founder ON assignments(founder_user_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username
+      ON users(username) WHERE username IS NOT NULL AND username <> '';
   `);
 }
 

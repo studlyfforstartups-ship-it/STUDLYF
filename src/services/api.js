@@ -1,5 +1,14 @@
 const TOKEN_KEY = 'studylf_auth_token';
 
+// Vite exposes only VITE_* variables to the browser. When the API is deployed
+// on a separate origin, set VITE_API_BASE_URL at build time; otherwise requests
+// stay relative and are handled by the same-origin proxy/rewrite.
+const VITE_ENV = import.meta.env || {};
+const API_BASE = (VITE_ENV.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+export function resolveApiUrl(path) {
+  return `${API_BASE}${path}`;
+}
+
 const EMAIL_VALIDATION_REGEX = /^[^\s@]+@([^\s@.]+\.)+[^\s@.]{2,}$/;
 
 export function normalizeEmail(rawEmail) {
@@ -62,7 +71,7 @@ async function apiFetch(path, options = {}) {
 
   let res;
   try {
-    res = await fetch(path, { ...options, headers, signal: controller.signal });
+    res = await fetch(resolveApiUrl(path), { ...options, headers, signal: controller.signal });
   } catch (err) {
     if (err?.name === 'AbortError') {
       throw new ApiRequestError('Request timed out. Please try again.', { status: 408 });
@@ -183,7 +192,7 @@ export const api = {
   },
   getDocumentUrl: (docId) => {
     const token = getStoredToken();
-    return `/api/documents/${docId}?token=${encodeURIComponent(token)}`;
+    return resolveApiUrl(`/api/documents/${docId}?token=${encodeURIComponent(token)}`);
   },
 
   // Network Requests & Mentor/Expert Workspace
@@ -260,7 +269,7 @@ export const api = {
     apiFetch(`/api/investor/shortlists/${shortlistId}/items/${startupId}`, { method: 'DELETE' }),
   getShortlistExportUrl: (shortlistId) => {
     const token = getStoredToken();
-    return `/api/investor/shortlists/${shortlistId}/export?token=${encodeURIComponent(token)}`;
+    return resolveApiUrl(`/api/investor/shortlists/${shortlistId}/export?token=${encodeURIComponent(token)}`);
   },
   createOffer: (payload) =>
     apiFetch('/api/investor/offers', { method: 'POST', body: JSON.stringify(payload) }),
@@ -271,8 +280,7 @@ export const api = {
     }),
   getOfferPdfUrl: (offerId, inline = false) => {
     const token = getStoredToken();
-    return `/api/offers/${offerId}/pdf?token=${encodeURIComponent(token)}${inline ? '&disposition=inline' : ''
-      }`;
+    return resolveApiUrl(`/api/offers/${offerId}/pdf?token=${encodeURIComponent(token)}${inline ? '&disposition=inline' : ''}`);
   },
   createAssignment: (payload) =>
     apiFetch('/api/investor/assignments', { method: 'POST', body: JSON.stringify(payload) }),
@@ -311,4 +319,28 @@ export const api = {
     apiFetch('/api/admin/data-sources', { method: 'POST', body: JSON.stringify(payload) }),
   retryEmailAdmin: (logId) =>
     apiFetch(`/api/admin/email-logs/${logId}/retry`, { method: 'POST' }),
+
+  // Founder Stories (admin-managed, GridFS/document-store backed media)
+  getFounderStories: () => apiFetch('/api/founder-stories'),
+  getFounderStoriesAdmin: () => apiFetch('/api/admin/founder-stories'),
+  uploadFounderStoryMedia: async (file, kind) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('kind', kind);
+    return apiFetch('/api/admin/founder-stories/media', { method: 'POST', body: fd, timeoutMs: 120000 });
+  },
+  createFounderStory: (payload) =>
+    apiFetch('/api/admin/founder-stories', { method: 'POST', body: JSON.stringify(payload) }),
+  updateFounderStory: (id, payload) =>
+    apiFetch(`/api/admin/founder-stories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteFounderStory: (id) =>
+    apiFetch(`/api/admin/founder-stories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  reorderFounderStories: (ids) =>
+    apiFetch('/api/admin/founder-stories/reorder', {
+      method: 'PATCH',
+      body: JSON.stringify({ ids }),
+    }),
 };

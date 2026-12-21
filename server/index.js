@@ -23,6 +23,13 @@ import {
   getCalendarConfigStatus,
   syncMeetingToGoogleCalendar,
 } from './services/calendarService.js';
+import {
+  deleteFounderMedia,
+  getFounderMediaMeta,
+  isGridFsConfigured,
+  openFounderMediaStream,
+  uploadFounderMedia,
+} from './services/gridfsStorage.js';
 
 initSchema();
 seedPublicReferenceData();
@@ -501,19 +508,26 @@ app.post('/api/auth/register', async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body || {};
-    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+    const { email, username, password } = req.body || {};
+    const rawIdentifier = typeof username === 'string' && username.trim() ? username : email;
+    if (typeof rawIdentifier !== 'string' || typeof password !== 'string' || !rawIdentifier.trim() || !password) {
       return res.status(400).json({
         error: 'Please complete all required fields.',
         code: 'MISSING_FIELDS',
       });
     }
 
+    const identifier = rawIdentifier.trim().toLowerCase();
     let row;
     try {
       row = db
-        .prepare('SELECT id, full_name, email, phone, role, email_verified, password_hash, created_at FROM users WHERE email = ?')
-        .get(email.trim().toLowerCase());
+        .prepare(`
+          SELECT id, full_name, email, phone, role, email_verified, password_hash, username, created_at
+          FROM users
+          WHERE email = ? OR username = ?
+          LIMIT 1
+        `)
+        .get(identifier, identifier);
     } catch (dbErr) {
       console.error('[AUTH_LOGIN_DB_ERROR]', { message: dbErr?.message });
       return res.status(503).json({
@@ -554,11 +568,12 @@ app.post('/api/auth/login', async (req, res) => {
       phone: row.phone,
       role: row.role,
       email_verified: Boolean(row.email_verified),
+      username: row.username || null,
       created_at: row.created_at,
     };
 
     const token = signToken(user);
-    return res.json({ token, user });
+    return res.json({ token, user, needsOnboarding: !row.role });
   } catch (err) {
     console.error('[AUTH_LOGIN_UNEXPECTED_ERROR]', { message: err?.message });
     return res.status(500).json({
@@ -1207,6 +1222,512 @@ app.get('/api/documents/:id', requireAuth, (req, res) => {
   }
   res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(doc.original_name)}"`);
   fs.createReadStream(filePath).pipe(res);
+});
+
+// ------------------------------------------------------------------
+// FOUNDER STORIES — ADMIN-MANAGED CMS + PUBLIC PUBLISHED FEED
+// Media bytes use the same STUDLYF document store (uploaded_documents +
+// UPLOAD_DIR) as every other file in the platform. No second storage system.
+// ------------------------------------------------------------------
+const FOUNDER_MEDIA_MIME = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/x-m4v',
+]);
+
+const founderMediaUpload = multer({
+  // Keep CMS media bytes in memory: they go straight to GridFS in production
+  // and only fall back to the existing local document store for local dev.
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024 },
+  fileFilter: (_, file, cb) => {
+    if (FOUNDER_MEDIA_MIME.has(file.mimetype)) return cb(null, true);
+    return cb(new Error('Unsupported file type. Upload MP4/WebM video or JPG/PNG/WEBP image.'));
+  },
+});
+
+function serializeFounderStory(row, { admin = false } = {}) {
+  const mediaUrl = (docId) => (docId ? `/api/founder-stories/media/${encodeURIComponent(docId)}` : null);
+  let tags = [];
+  try {
+    const parsed = JSON.parse(row.tags_json || '[]');
+    if (Array.isArray(parsed)) tags = parsed.filter((tag) => typeof tag === 'string');
+  } catch {
+    tags = [];
+  }
+
+  const publicStory = {
+    id: row.id,
+    founderName: row.founder_name || '',
+    startupName: row.startup_name || '',
+    title: row.title,
+    description: row.description || '',
+    category: row.category || 'Founder Story',
+    tags,
+    thumbnailUrl: mediaUrl(row.thumbnail_doc_id),
+    videoUrl: mediaUrl(row.video_doc_id),
+    createdAt: row.created_at,
+  };
+
+  if (!admin) return publicStory;
+  return {
+    ...publicStory,
+    videoDocId: row.video_doc_id || null,
+    thumbnailDocId: row.thumbnail_doc_id || null,
+    isFeatured: Boolean(row.is_featured),
+    displayOrder: Number(row.display_order) || 0,
+    isPublished: Boolean(row.is_published),
+    createdBy: row.created_by || null,
+    updatedAt: row.updated_at,
+  };
+}
+
+function getFounderStoryRow(id) {
+  return db.prepare('SELECT * FROM founder_stories WHERE id = ?').get(id);
+}
+
+async function removeFounderMediaDoc(docId) {
+  const doc = db
+    .prepare('SELECT stored_name, gridfs_file_id FROM uploaded_documents WHERE id = ?')
+    .get(docId);
+  if (!doc) return;
+
+  if (doc.gridfs_file_id) {
+    try {
+      await deleteFounderMedia(doc.gridfs_file_id);
+    } catch (err) {
+      console.error('[FOUNDER_STORY_GRIDFS_DELETE_ERROR]', { message: err?.message });
+    }
+  } else if (doc.stored_name) {
+    try {
+      fs.unlinkSync(path.resolve(UPLOAD_DIR, path.basename(doc.stored_name)));
+    } catch {
+      // ignore cleanup error
+    }
+  }
+  db.prepare('DELETE FROM uploaded_documents WHERE id = ?').run(docId);
+}
+
+function resolveFounderMediaDoc(docId, expectedCategory) {
+  if (!docId) return null;
+  return db
+    .prepare('SELECT id, category, mime_type, size_bytes, stored_name FROM uploaded_documents WHERE id = ? AND category = ?')
+    .get(docId, expectedCategory);
+}
+
+function normalizeFounderStoryInput(body, existing = null) {
+  const source = body || {};
+  const value = (key, fallback = '') =>
+    source[key] === undefined || source[key] === null ? fallback : String(source[key]);
+  const bool = (key, fallback = false) => {
+    if (source[key] === undefined || source[key] === null) return fallback;
+    return source[key] === true || source[key] === 1 || String(source[key]).toLowerCase() === 'true';
+  };
+
+  const tagsRaw = source.tags;
+  let tags = [];
+  if (Array.isArray(tagsRaw)) {
+    tags = tagsRaw.filter((tag) => typeof tag === 'string');
+  } else if (typeof tagsRaw === 'string') {
+    tags = tagsRaw
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+  }
+  if (!tags.length && existing?.tags_json) {
+    try {
+      const parsed = JSON.parse(existing.tags_json);
+      if (Array.isArray(parsed)) tags = parsed.filter((tag) => typeof tag === 'string');
+    } catch {
+      tags = [];
+    }
+  }
+
+  return {
+    founderName: value('founderName', existing?.founder_name || '').trim().slice(0, 160),
+    startupName: value('startupName', existing?.startup_name || '').trim().slice(0, 160),
+    title: value('title', existing?.title || '').trim().slice(0, 240),
+    description: value('description', existing?.description || '').trim().slice(0, 4000),
+    category: value('category', existing?.category || 'Founder Story').trim().slice(0, 80) || 'Founder Story',
+    tags: [...new Set(tags)].slice(0, 12).map((tag) => tag.trim().slice(0, 40)).filter(Boolean),
+    videoDocId: value('videoDocId', existing?.video_doc_id || '').trim(),
+    thumbnailDocId: value('thumbnailDocId', existing?.thumbnail_doc_id || '').trim(),
+    isFeatured: bool('isFeatured', existing ? Boolean(existing.is_featured) : false),
+    displayOrder: Number.isFinite(Number(source.displayOrder))
+      ? Math.max(0, Math.min(9999, Math.trunc(Number(source.displayOrder))))
+      : Number(existing?.display_order) || 0,
+    isPublished: bool('isPublished', existing ? Boolean(existing.is_published) : false),
+  };
+}
+
+function validateFounderMedia(normalized, res) {
+  if (normalized.videoDocId && !resolveFounderMediaDoc(normalized.videoDocId, 'founder_story_video')) {
+    res.status(400).json({ error: 'The selected video is not a valid founder story video.' });
+    return false;
+  }
+  if (
+    normalized.thumbnailDocId &&
+    !resolveFounderMediaDoc(normalized.thumbnailDocId, 'founder_story_thumbnail')
+  ) {
+    res.status(400).json({ error: 'The selected thumbnail is not a valid founder story thumbnail.' });
+    return false;
+  }
+  if (normalized.isPublished && !normalized.videoDocId) {
+    res.status(400).json({ error: 'Upload a video before publishing a founder story.' });
+    return false;
+  }
+  return true;
+}
+
+// Public: only published stories, with no admin/internal fields.
+app.get('/api/founder-stories', (req, res) => {
+  const rows = db
+    .prepare(`
+      SELECT * FROM founder_stories
+      WHERE is_published = 1
+      ORDER BY is_featured DESC, display_order ASC, created_at ASC
+    `)
+    .all();
+  res.json({ stories: rows.map((row) => serializeFounderStory(row)) });
+});
+
+function parseFounderMediaRange(range, fileSize) {
+  if (!range) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (!match) return null;
+  let start;
+  let end;
+  if (!match[1] && match[2]) {
+    const suffixLength = Number(match[2]);
+    start = Math.max(0, fileSize - suffixLength);
+    end = fileSize - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= fileSize) {
+    return 'invalid';
+  }
+  return { start, end };
+}
+
+// Public media stream: only files referenced by a published story.
+app.get('/api/founder-stories/media/:docId', async (req, res) => {
+  const doc = db
+    .prepare(`
+      SELECT d.* FROM uploaded_documents d
+      INNER JOIN founder_stories f
+        ON f.is_published = 1 AND (f.video_doc_id = d.id OR f.thumbnail_doc_id = d.id)
+      WHERE d.id = ?
+        AND d.category IN ('founder_story_video', 'founder_story_thumbnail')
+      LIMIT 1
+    `)
+    .get(req.params.docId);
+  if (!doc) return res.status(404).json({ error: 'Founder story media not found' });
+
+  // Production: bytes live in MongoDB Atlas GridFS, never on server disk.
+  if (doc.gridfs_file_id) {
+    let meta;
+    try {
+      meta = await getFounderMediaMeta(doc.gridfs_file_id);
+    } catch (err) {
+      return res.status(503).json({
+        error: 'Founder story storage is temporarily unavailable.',
+        code: 'GRIDFS_UNAVAILABLE',
+      });
+    }
+    if (!meta) return res.status(404).json({ error: 'Founder story media not found' });
+
+    const fileSize = meta.length;
+    const range = parseFounderMediaRange(req.headers.range, fileSize);
+    if (range === 'invalid') {
+      res.status(416).setHeader('Content-Range', `bytes */${fileSize}`).end();
+      return;
+    }
+
+    res.setHeader('Content-Type', meta.contentType || doc.mime_type);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Content-Disposition', 'inline');
+    if (range) {
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${fileSize}`);
+      res.setHeader('Content-Length', range.end - range.start + 1);
+    } else {
+      res.setHeader('Content-Length', fileSize);
+    }
+
+    try {
+      const stream = await openFounderMediaStream(doc.gridfs_file_id, range || {});
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
+    } catch (err) {
+      if (!res.headersSent) {
+        return res.status(503).json({ error: 'Founder story media unavailable.', code: 'GRIDFS_UNAVAILABLE' });
+      }
+      res.destroy();
+    }
+    return;
+  }
+
+  // Local/test fallback: the existing document-store/disk path.
+  const filePath = path.resolve(UPLOAD_DIR, path.basename(doc.stored_name));
+  if (!filePath.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(filePath)) {
+    return res.status(404).json({ error: 'Founder story media missing on storage.' });
+  }
+
+  const fileSize = doc.size_bytes || fs.statSync(filePath).size;
+  res.setHeader('Content-Type', doc.mime_type);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Content-Disposition', 'inline');
+
+  const range = parseFounderMediaRange(req.headers.range, fileSize);
+  if (range === 'invalid') {
+    res.status(416).setHeader('Content-Range', `bytes */${fileSize}`).end();
+    return;
+  }
+  if (range) {
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${fileSize}`);
+    res.setHeader('Content-Length', range.end - range.start + 1);
+    fs.createReadStream(filePath, range).pipe(res);
+    return;
+  }
+
+  res.setHeader('Content-Length', fileSize);
+  fs.createReadStream(filePath).pipe(res);
+});
+
+app.post(
+  '/api/admin/founder-stories/media',
+  requireAuth,
+  requireRole('admin'),
+  founderMediaUpload.single('file'),
+  async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'No valid media file provided.' });
+    const kind = req.body?.kind === 'thumbnail' ? 'thumbnail' : 'video';
+    const isImage = req.file.mimetype.startsWith('image/');
+    if (kind === 'thumbnail' && !isImage) {
+      return res.status(400).json({ error: 'Thumbnail must be an image.' });
+    }
+    if (kind === 'video' && isImage) {
+      return res.status(400).json({ error: 'Video must be an MP4 or WebM file.' });
+    }
+
+    const docId = `doc-${crypto.randomUUID()}`;
+    const category = kind === 'thumbnail' ? 'founder_story_thumbnail' : 'founder_story_video';
+    const ext = path.extname(req.file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
+    let storedName;
+    let gridfsFileId = null;
+
+    if (isGridFsConfigured()) {
+      try {
+        gridfsFileId = await uploadFounderMedia({
+          buffer: req.file.buffer,
+          filename: req.file.originalname,
+          contentType: req.file.mimetype,
+          metadata: { documentId: docId, category, ownerUserId: req.user.id },
+        });
+      } catch (err) {
+        console.error('[FOUNDER_STORY_GRIDFS_UPLOAD_ERROR]', { message: err?.message });
+        return res.status(503).json({
+          error: 'Founder story storage is temporarily unavailable.',
+          code: 'GRIDFS_UNAVAILABLE',
+        });
+      }
+      storedName = req.file.originalname;
+    } else {
+      storedName = `${crypto.randomUUID()}${ext}`;
+      fs.writeFileSync(path.resolve(UPLOAD_DIR, storedName), req.file.buffer);
+    }
+
+    db.prepare(`
+      INSERT INTO uploaded_documents (id, owner_user_id, original_name, stored_name, mime_type, size_bytes, category, gridfs_file_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      docId,
+      req.user.id,
+      req.file.originalname,
+      storedName,
+      req.file.mimetype,
+      req.file.size,
+      category,
+      gridfsFileId,
+      new Date().toISOString()
+    );
+
+    recordAudit({
+      actorUserId: req.user.id,
+      actorRole: req.user.role,
+      action: 'FOUNDER_STORY_MEDIA_UPLOADED',
+      targetType: 'uploaded_document',
+      targetId: docId,
+      metadata: { category, sizeBytes: req.file.size, storage: gridfsFileId ? 'gridfs' : 'document-store' },
+    });
+
+    return res.status(201).json({
+      id: docId,
+      kind,
+      originalName: req.file.originalname,
+      mimeType: req.file.mimetype,
+      sizeBytes: req.file.size,
+      storage: gridfsFileId ? 'gridfs' : 'document-store',
+      url: `/api/founder-stories/media/${docId}`,
+    });
+  }
+);
+
+app.get('/api/admin/founder-stories', requireAuth, requireRole('admin'), (req, res) => {
+  const rows = db
+    .prepare('SELECT * FROM founder_stories ORDER BY display_order ASC, created_at ASC')
+    .all();
+  res.json({ stories: rows.map((row) => serializeFounderStory(row, { admin: true })) });
+});
+
+app.post('/api/admin/founder-stories', requireAuth, requireRole('admin'), (req, res) => {
+  const input = normalizeFounderStoryInput(req.body);
+  if (!input.title) return res.status(400).json({ error: 'A story title is required.' });
+  if (!validateFounderMedia(input, res)) return;
+
+  const id = `story-${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO founder_stories (
+      id, founder_name, startup_name, title, description, category, tags_json,
+      video_doc_id, thumbnail_doc_id, is_featured, display_order, is_published,
+      created_by, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    input.founderName,
+    input.startupName,
+    input.title,
+    input.description,
+    input.category,
+    JSON.stringify(input.tags),
+    input.videoDocId || null,
+    input.thumbnailDocId || null,
+    input.isFeatured ? 1 : 0,
+    input.displayOrder,
+    input.isPublished ? 1 : 0,
+    req.user.id,
+    now,
+    now
+  );
+
+  recordAudit({
+    actorUserId: req.user.id,
+    actorRole: req.user.role,
+    action: input.isPublished ? 'FOUNDER_STORY_PUBLISHED' : 'FOUNDER_STORY_CREATED',
+    targetType: 'founder_story',
+    targetId: id,
+    metadata: { title: input.title },
+  });
+
+  res.status(201).json({ story: serializeFounderStory(getFounderStoryRow(id), { admin: true }) });
+});
+
+app.patch('/api/admin/founder-stories/reorder', requireAuth, requireRole('admin'), (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => typeof id === 'string') : [];
+  if (!ids.length) return res.status(400).json({ error: 'Provide an ordered list of story IDs.' });
+
+  const update = db.prepare('UPDATE founder_stories SET display_order = ?, updated_at = ? WHERE id = ?');
+  const now = new Date().toISOString();
+  ids.forEach((id, index) => update.run(index, now, id));
+
+  recordAudit({
+    actorUserId: req.user.id,
+    actorRole: req.user.role,
+    action: 'FOUNDER_STORY_REORDERED',
+    targetType: 'founder_story',
+    targetId: 'collection',
+    metadata: { count: ids.length },
+  });
+
+  const rows = db.prepare('SELECT * FROM founder_stories ORDER BY display_order ASC, created_at ASC').all();
+  res.json({ stories: rows.map((row) => serializeFounderStory(row, { admin: true })) });
+});
+
+app.patch('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  const existing = getFounderStoryRow(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
+
+  const input = normalizeFounderStoryInput(req.body, existing);
+  if (!input.title) return res.status(400).json({ error: 'A story title is required.' });
+  if (!validateFounderMedia(input, res)) return;
+
+  db.prepare(`
+    UPDATE founder_stories SET
+      founder_name = ?, startup_name = ?, title = ?, description = ?, category = ?, tags_json = ?,
+      video_doc_id = ?, thumbnail_doc_id = ?, is_featured = ?, display_order = ?, is_published = ?, updated_at = ?
+    WHERE id = ?
+  `).run(
+    input.founderName,
+    input.startupName,
+    input.title,
+    input.description,
+    input.category,
+    JSON.stringify(input.tags),
+    input.videoDocId || null,
+    input.thumbnailDocId || null,
+    input.isFeatured ? 1 : 0,
+    input.displayOrder,
+    input.isPublished ? 1 : 0,
+    new Date().toISOString(),
+    existing.id
+  );
+
+  let action = 'FOUNDER_STORY_UPDATED';
+  if (!existing.is_published && input.isPublished) action = 'FOUNDER_STORY_PUBLISHED';
+  if (existing.is_published && !input.isPublished) action = 'FOUNDER_STORY_UNPUBLISHED';
+  recordAudit({
+    actorUserId: req.user.id,
+    actorRole: req.user.role,
+    action,
+    targetType: 'founder_story',
+    targetId: existing.id,
+    metadata: { title: input.title },
+  });
+
+  // Replace semantics: remove the previous media bytes when an admin swaps them.
+  const stillReferenced = new Set([input.videoDocId, input.thumbnailDocId].filter(Boolean));
+  for (const oldDocId of [existing.video_doc_id, existing.thumbnail_doc_id].filter(Boolean)) {
+    if (!stillReferenced.has(oldDocId)) await removeFounderMediaDoc(oldDocId);
+  }
+
+  res.json({ story: serializeFounderStory(getFounderStoryRow(existing.id), { admin: true }) });
+});
+
+app.delete('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  const existing = getFounderStoryRow(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
+
+  db.prepare('DELETE FROM founder_stories WHERE id = ?').run(existing.id);
+
+  // Remove media rows/files only when no other story still references them.
+  for (const docId of [existing.video_doc_id, existing.thumbnail_doc_id].filter(Boolean)) {
+    const stillUsed = db
+      .prepare('SELECT 1 FROM founder_stories WHERE video_doc_id = ? OR thumbnail_doc_id = ? LIMIT 1')
+      .get(docId, docId);
+    if (stillUsed) continue;
+    await removeFounderMediaDoc(docId);
+  }
+
+  recordAudit({
+    actorUserId: req.user.id,
+    actorRole: req.user.role,
+    action: 'FOUNDER_STORY_DELETED',
+    targetType: 'founder_story',
+    targetId: existing.id,
+    metadata: { title: existing.title },
+  });
+
+  res.json({ ok: true });
 });
 
 // ------------------------------------------------------------------
@@ -3218,7 +3739,7 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = Number(process.env.PORT || 3001);
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) {
   app.listen(PORT, () => {
     console.log(`STUDYLF API running on http://localhost:${PORT}`);
   });

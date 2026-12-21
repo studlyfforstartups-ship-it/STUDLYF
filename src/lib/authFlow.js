@@ -19,6 +19,9 @@ export function destinationAfterAuth(user, needsOnboarding, next) {
       return '/workspace/investor';
     case 'institution':
       return '/workspace/institution';
+    case 'mentor':
+    case 'expert':
+      return '/workspace/mentor';
     default:
       return '/workspace/founder';
   }

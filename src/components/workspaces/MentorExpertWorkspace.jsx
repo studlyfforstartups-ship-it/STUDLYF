@@ -6,14 +6,18 @@ import { BrandLogo } from '../BrandLogo';
 export function MentorExpertWorkspace({ user, onCloseWorkspace, onSignOut }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [meetingLinks, setMeetingLinks] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await api.getNetworkWorkspace();
       setData(res);
+    } catch (err) {
+      setError(err?.message || 'Unable to load your workspace. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -61,6 +65,19 @@ export function MentorExpertWorkspace({ user, onCloseWorkspace, onSignOut }) {
           <div className="flex items-center gap-2 rounded-xl border border-[#2F3CC8]/30 bg-[#2F3CC8]/10 p-3 text-xs font-semibold text-[#2530A8]">
             <CheckCircle2 className="h-4 w-4" />
             <span>{feedback}</span>
+          </div>
+        )}
+
+        {error && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={load}
+              className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold"
+            >
+              Retry
+            </button>
           </div>
         )}
 
