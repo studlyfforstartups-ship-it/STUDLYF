@@ -9,10 +9,12 @@
     "server": "node server/index.js",
     "seed:dev": "node server/seedDev.js",
     "seed:admin": "node server/seedAdmin.js",
+    "migrate:mongodb": "node server/migrateMongo.js",
+    "test:mongodb": "node --test --test-concurrency=1 server/mongodbAtlas.test.js",
     "dev:full": "concurrently -n API,WEB -c yellow,cyan \"node server/index.js\" \"vite\"",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test --test-concurrency=1 server/phase1.test.js server/founderStories.test.js tests/authFlow.test.js"
+    "test": "node --test --test-concurrency=1 server/phase1.test.js server/founderStories.test.js server/adminCms.test.js server/mongoEngine.test.js server/mongoPersistence.test.js server/mongoCompatibility.test.js server/migrateMongo.test.js tests/authFlow.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

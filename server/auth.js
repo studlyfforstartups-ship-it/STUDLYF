@@ -33,7 +33,7 @@ export function verifyToken(token) {
   return jwt.verify(token, JWT_SECRET);
 }
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : req.query.token;
   if (!token) {
@@ -41,7 +41,7 @@ export function requireAuth(req, res, next) {
   }
   try {
     const payload = verifyToken(String(token));
-    const user = db
+    const user = await db
       .prepare('SELECT id, full_name, email, phone, role, email_verified, avatar_url, username, created_at FROM users WHERE id = ?')
       .get(payload.sub);
     if (!user) {

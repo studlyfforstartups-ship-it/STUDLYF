@@ -94,15 +94,15 @@ async function callConfiguredModel(systemPrompt, userPrompt) {
 /**
  * Gathers ONLY the workspace records that the authenticated user is authorized to view.
  */
-function buildAuthorizedContext({ user, startupId, applicationId, shortlistId }) {
+async function buildAuthorizedContext({ user, startupId, applicationId, shortlistId }) {
   if (user.role === 'investor') {
-    const investorProfile = db
+    const investorProfile = await db
       .prepare('SELECT * FROM investor_profiles WHERE user_id = ?')
       .get(user.id);
 
     // Authorized startups: verified/public startups OR startups that applied to this investor
     const startup = startupId
-      ? db
+      ? await db
           .prepare(`
             SELECT * FROM startup_profiles
             WHERE id = ?
@@ -114,12 +114,12 @@ function buildAuthorizedContext({ user, startupId, applicationId, shortlistId })
       : null;
 
     const application = applicationId
-      ? db
+      ? await db
           .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
           .get(applicationId, user.id)
       : null;
 
-    const myApplications = db
+    const myApplications = await db
       .prepare(`
         SELECT a.id, a.status, a.pitch_note, a.created_at, sp.id AS startup_id, sp.name AS startup_name,
                sp.industry, sp.headquarters, sp.state_name, sp.funding_stage, sp.funding_requirements
@@ -130,13 +130,13 @@ function buildAuthorizedContext({ user, startupId, applicationId, shortlistId })
       .all(user.id);
 
     const shortlist = shortlistId
-      ? db
+      ? await db
           .prepare('SELECT id, name FROM shortlists WHERE id = ? AND investor_user_id = ?')
           .get(shortlistId, user.id)
       : null;
 
     const shortlistStartups = shortlist
-      ? db
+      ? await db
           .prepare(`
             SELECT sp.id, sp.name, sp.industry, sp.headquarters, sp.state_name, sp.funding_stage, sp.description
             FROM shortlist_items si
@@ -146,7 +146,7 @@ function buildAuthorizedContext({ user, startupId, applicationId, shortlistId })
           .all(shortlist.id)
       : [];
 
-    const catalogStartups = db
+    const catalogStartups = await db
       .prepare(`
         SELECT id, name, industry, sub_industry, headquarters, state_name, funding_stage,
                funding_requirements, business_model, b2b_b2c, description, verification_status, source_name
@@ -171,11 +171,11 @@ function buildAuthorizedContext({ user, startupId, applicationId, shortlistId })
   }
 
   // Founder context: strictly their own startup, applications, and public grants/investors
-  const startup = db
+  const startup = await db
     .prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? LIMIT 1')
     .get(user.id);
 
-  const myApplications = db
+  const myApplications = await db
     .prepare(`
       SELECT a.id, a.status, a.pitch_note, a.info_request_message, a.created_at,
              u.full_name AS investor_name, ip.organization AS investor_org
@@ -186,7 +186,7 @@ function buildAuthorizedContext({ user, startupId, applicationId, shortlistId })
     `)
     .all(user.id);
 
-  const availableInvestors = db
+  const availableInvestors = await db
     .prepare(`
       SELECT u.id, u.full_name, ip.organization, ip.investor_type, ip.location,
              ip.preferred_industries_json, ip.investment_stages_json, ip.investment_preferences
@@ -196,7 +196,7 @@ function buildAuthorizedContext({ user, startupId, applicationId, shortlistId })
     `)
     .all();
 
-  const publicGrants = db
+  const publicGrants = await db
     .prepare('SELECT id, title, provider, grant_type, industry, startup_stage, eligibility, deadline, source_url FROM grants')
     .all();
 
@@ -224,7 +224,7 @@ export async function executeStudylfAi({
     );
   }
 
-  const authorizedContext = buildAuthorizedContext({ user, startupId, applicationId, shortlistId });
+  const authorizedContext = await buildAuthorizedContext({ user, startupId, applicationId, shortlistId });
 
   const systemPrompt = `You are STUDYLF AI, a rigorous analytical assistant for India's startup and investment ecosystem.
 Rules:
@@ -257,7 +257,7 @@ Return strictly valid JSON with schema:
 
   // Persist AI conversation & report in SQLite
   const convId = `aic-${crypto.randomUUID()}`;
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO ai_conversations (id, user_id, role, startup_id, application_id, task_type, prompt, response_json, model_used, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(

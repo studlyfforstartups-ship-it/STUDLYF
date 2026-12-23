@@ -1,10 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Film, X } from 'lucide-react';
+import { ExternalLink, Film, Instagram, X } from 'lucide-react';
 import { api, resolveApiUrl } from '../services/api';
 
 gsap.registerPlugin(ScrollTrigger);
+
+function videoSourceFor(story) {
+  if (!story || story.mediaType === 'instagram') return null;
+  return story.videoUrl || story.externalUrl || null;
+}
+
+function isInstagramStory(story) {
+  return story?.mediaType === 'instagram';
+}
 
 function wrapAngleDeg(deg) {
   let d = ((deg + 180) % 360 + 360) % 360 - 180;
@@ -132,7 +141,7 @@ export function ReelsSection() {
       interactionPausedRef.current = false;
       const activeStory = stories[frontIdx];
       const shouldAutoplay =
-        activeStory?.videoUrl &&
+        videoSourceFor(activeStory) &&
         sectionVisibleRef.current &&
         !modalStory &&
         !prefersReducedMotion();
@@ -173,7 +182,7 @@ export function ReelsSection() {
         } else {
           const activeStory = stories[activeIdxRef.current];
           const shouldAutoplay =
-            activeStory?.videoUrl &&
+            videoSourceFor(activeStory) &&
             !modalStory &&
             userPausedStoryIdRef.current !== activeStory?.id &&
             !prefersReducedMotion();
@@ -420,7 +429,9 @@ export function ReelsSection() {
                       Math.abs(idx - activePanelIndex),
                       total - Math.abs(idx - activePanelIndex)
                     ) <= 1;
-                  const showInlineVideo = isActivePanel && story.videoUrl && !failedVideos[story.id];
+                  const videoSrc = videoSourceFor(story);
+                  const instagram = isInstagramStory(story);
+                  const showInlineVideo = isActivePanel && videoSrc && !failedVideos[story.id];
                   const videoMissing = Boolean(failedVideos[story.id]);
                   return (
                     <div
@@ -447,7 +458,7 @@ export function ReelsSection() {
                             ref={(el) => {
                               videoRefs.current[story.id] = el;
                             }}
-                            src={story.videoUrl}
+                            src={videoSrc}
                             poster={story.thumbnailUrl || undefined}
                             controls
                             autoPlay
@@ -490,12 +501,12 @@ export function ReelsSection() {
                         </div>
                       ) : (
                         <div className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-2xl border border-[#EAEAEA] bg-[#FFFFFF] p-5 shadow-[0_22px_50px_-16px_rgba(23,23,23,0.14)]">
-                          {story.videoUrl && !videoMissing ? (
+                          {videoSrc && !videoMissing ? (
                             <video
                               ref={(el) => {
                                 videoRefs.current[story.id] = el;
                               }}
-                              src={story.videoUrl}
+                              src={videoSrc}
                               poster={story.thumbnailUrl || undefined}
                               muted
                               playsInline
@@ -511,7 +522,7 @@ export function ReelsSection() {
                               alt=""
                               loading="lazy"
                               draggable={false}
-                              className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-15"
+                              className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${instagram ? 'opacity-25' : 'opacity-15'}`}
                             />
                           ) : null}
 
@@ -532,9 +543,13 @@ export function ReelsSection() {
                           </div>
 
                           <div className="relative z-10 flex flex-col items-center text-center">
-                            {story.videoUrl ? (
+                            {instagram ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E1306C]/30 bg-[#FDF2F5] px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.1em] text-[#B82B59] uppercase">
+                                <Instagram className="h-3 w-3" /> Instagram Reel
+                              </span>
+                            ) : videoSrc ? (
                               <span className="inline-flex items-center rounded-full border border-[#F16B45]/30 bg-[#FFF5F0] px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.12em] text-[#F16B45] uppercase">
-                                Video story
+                                {story.mediaType === 'external' ? 'External video' : 'Video story'}
                               </span>
                             ) : (
                               <span className="inline-flex h-13 w-13 items-center justify-center rounded-full border border-[#EAEAEA] bg-[#F7F7F3] text-[#F16B45]">
@@ -555,7 +570,25 @@ export function ReelsSection() {
                                 {story.description}
                               </p>
                             )}
-                            {story.videoUrl && (
+                            {instagram && story.externalUrl ? (
+                              <div className="mt-3 space-y-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => openStory(story, idx, e.currentTarget)}
+                                  className="inline-flex w-full items-center justify-center rounded-lg border border-[#EAEAEA] bg-[#F7F7F3] py-2 text-xs font-semibold text-[#171717] transition-colors hover:border-[#F16B45] hover:bg-[#F16B45] hover:text-white focus-visible:outline-2 focus-visible:outline-[#F16B45]"
+                                >
+                                  Watch Reel
+                                </button>
+                                <a
+                                  href={story.externalUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex w-full items-center justify-center gap-1 py-1 text-[11px] font-semibold text-[#B82B59] hover:underline"
+                                >
+                                  View on Instagram <ExternalLink className="h-3 w-3" />
+                                </a>
+                              </div>
+                            ) : videoSrc ? (
                               <button
                                 type="button"
                                 onClick={(e) => openStory(story, idx, e.currentTarget)}
@@ -563,7 +596,7 @@ export function ReelsSection() {
                               >
                                 View Story
                               </button>
-                            )}
+                            ) : null}
                           </div>
                         </div>
                       )}
@@ -597,9 +630,50 @@ export function ReelsSection() {
                       <X className="h-4.5 w-4.5" />
                     </button>
 
-                    {!modalVideoFailed && modalStory.videoUrl ? (
+                    {isInstagramStory(modalStory) ? (
+                      <div className="flex h-full w-full flex-col bg-[#F7F7F3] text-[#171717]">
+                        <div className="flex items-center gap-2 border-b border-[#EAEAEA] px-4 py-3 pr-14">
+                          <Instagram className="h-4 w-4 text-[#B82B59]" />
+                          <span className="text-[11px] font-semibold tracking-wider uppercase">Instagram Reel</span>
+                        </div>
+                        {modalStory.instagramEmbedUrl ? (
+                          <iframe
+                            title={`Instagram embed for ${modalStory.title}`}
+                            src={modalStory.instagramEmbedUrl}
+                            className="w-full flex-1 border-0 bg-white"
+                            loading="lazy"
+                            allowFullScreen
+                          />
+                        ) : (
+                          <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                            <Instagram className="h-6 w-6 text-[#B82B59]" />
+                            <p className="mt-3 text-xs text-[#777777]">
+                              Embedded playback is unavailable for this post. Open it directly on Instagram.
+                            </p>
+                          </div>
+                        )}
+                        <div className="space-y-2 border-t border-[#EAEAEA] bg-white px-4 py-3">
+                          <h3 className="font-serif text-lg leading-snug">{modalStory.title}</h3>
+                          {modalStory.description && (
+                            <p className="line-clamp-2 text-[11.5px] leading-relaxed text-[#777777]">
+                              {modalStory.description}
+                            </p>
+                          )}
+                          {modalStory.externalUrl && (
+                            <a
+                              href={modalStory.externalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-[#F7F7F3] py-2 text-xs font-semibold text-[#171717] transition-colors hover:border-[#B82B59] hover:text-[#B82B59]"
+                            >
+                              View on Instagram <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ) : !modalVideoFailed && videoSourceFor(modalStory) ? (
                       <video
-                        src={modalStory.videoUrl}
+                        src={videoSourceFor(modalStory)}
                         poster={modalStory.thumbnailUrl || undefined}
                         controls
                         autoPlay
@@ -618,6 +692,16 @@ export function ReelsSection() {
                         <p className="mt-2 text-xs leading-relaxed text-[#777777]">
                           {modalStory.description}
                         </p>
+                        {modalStory.externalUrl && (
+                          <a
+                            href={modalStory.externalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-4 inline-flex items-center gap-1 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-xs font-semibold"
+                          >
+                            Open external video <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )}
                       </div>
                     )}
                   </div>

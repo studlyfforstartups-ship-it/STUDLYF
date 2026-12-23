@@ -16,7 +16,7 @@ test('new or role-less users enter onboarding', () => {
 test('existing users go to their workspace', () => {
   assert.equal(destinationAfterAuth({ role: 'founder' }, false, null), '/workspace/founder');
   assert.equal(destinationAfterAuth({ role: 'investor' }, false, null), '/workspace/investor');
-  assert.equal(destinationAfterAuth({ role: 'admin' }, false, null), '/workspace/admin');
+  assert.equal(destinationAfterAuth({ role: 'admin' }, false, null), '/adminportal');
 });
 
 test('explicit next path is honoured and unsafe paths ignored', () => {

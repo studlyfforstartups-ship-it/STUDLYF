@@ -25,7 +25,6 @@ import {
   MENTOR_EXPERTISE_CATEGORIES,
   STARTUP_PROBLEM_CARDS,
 } from '../data/opportunitiesCatalog';
-import { SAMPLE_MENTORS_EXPERTS } from '../data/pagesData';
 import { AnimatedCounter, SectionReveal } from '../components/PageWidgets';
 
 const MENTOR_JOURNEY = [
@@ -104,11 +103,11 @@ export function MentorPage({
   const [sessionTopic, setSessionTopic] = useState('Zero-to-one enterprise pilot pricing & GTM');
   const [sessionConfirmed, setSessionConfirmed] = useState('');
 
-  const mentorNetworkCount = useMemo(() => {
-    const dbCount =
-      (opportunities?.mentors?.length || 0) + (opportunities?.experts?.length || 0);
-    return Math.max(dbCount, SAMPLE_MENTORS_EXPERTS.length);
-  }, [opportunities]);
+  const mentorNetworkCount = useMemo(
+    () =>
+      (opportunities?.mentors?.length || 0) + (opportunities?.experts?.length || 0),
+    [opportunities]
+  );
 
   const toggleDomain = (domainId) => {
     setSelectedDomains((prev) => {
@@ -398,9 +397,6 @@ export function MentorPage({
                         }`}
                       >
                         {selected ? 'Selected' : 'Select Area'}
-                      </span>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                        {cat.activeChallenges} requests
                       </span>
                     </div>
                     <h3 className="mt-3 text-[15.5px] font-bold text-[var(--text)]">

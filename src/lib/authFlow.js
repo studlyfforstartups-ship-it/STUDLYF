@@ -14,7 +14,7 @@ export function destinationAfterAuth(user, needsOnboarding, next) {
 
   switch (user.role) {
     case 'admin':
-      return '/workspace/admin';
+      return '/adminportal';
     case 'investor':
       return '/workspace/investor';
     case 'institution':

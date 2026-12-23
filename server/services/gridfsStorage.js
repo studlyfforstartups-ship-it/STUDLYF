@@ -22,10 +22,10 @@ export function isGridFsConfigured() {
   return Boolean(uri && !uri.includes('<'));
 }
 
-async function getBucket() {
+export async function getMongoClient() {
   if (!isGridFsConfigured()) {
-    const err = new Error('MongoDB GridFS is not configured (missing MONGODB_URI).');
-    err.code = 'GRIDFS_NOT_CONFIGURED';
+    const err = new Error('MongoDB is not configured (missing MONGODB_URI).');
+    err.code = 'MONGODB_NOT_CONFIGURED';
     throw err;
   }
   if (!clientPromise) {
@@ -37,8 +37,17 @@ async function getBucket() {
       throw err;
     });
   }
-  const client = await clientPromise;
-  return new GridFSBucket(client.db(DB_NAME), { bucketName: BUCKET_NAME });
+  return clientPromise;
+}
+
+export async function getMongoDb() {
+  const client = await getMongoClient();
+  return client.db(DB_NAME);
+}
+
+async function getBucket() {
+  const database = await getMongoDb();
+  return new GridFSBucket(database, { bucketName: BUCKET_NAME });
 }
 
 function toObjectId(fileId) {

@@ -322,7 +322,13 @@ export const api = {
 
   // Founder Stories (admin-managed, GridFS/document-store backed media)
   getFounderStories: () => apiFetch('/api/founder-stories'),
-  getFounderStoriesAdmin: () => apiFetch('/api/admin/founder-stories'),
+  getFounderStoriesAdmin: (params = {}) => {
+    const clean = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+    const qs = new URLSearchParams(clean).toString();
+    return apiFetch(`/api/admin/founder-stories${qs ? `?${qs}` : ''}`);
+  },
   uploadFounderStoryMedia: async (file, kind) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -343,4 +349,51 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ ids }),
     }),
+
+  // Admin CMS
+  getAdminDashboard: () => apiFetch('/api/admin/dashboard'),
+  getCmsItems: (type, params = {}) => {
+    const clean = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+    const qs = new URLSearchParams(clean).toString();
+    return apiFetch(`/api/admin/cms/${encodeURIComponent(type)}${qs ? `?${qs}` : ''}`);
+  },
+  createCmsItem: (type, payload) =>
+    apiFetch(`/api/admin/cms/${encodeURIComponent(type)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateCmsItem: (type, id, payload) =>
+    apiFetch(`/api/admin/cms/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteCmsItem: (type, id) =>
+    apiFetch(`/api/admin/cms/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  reorderCmsItems: (type, ids) =>
+    apiFetch(`/api/admin/cms/${encodeURIComponent(type)}/reorder`, {
+      method: 'PATCH',
+      body: JSON.stringify({ ids }),
+    }),
+  uploadCmsImage: async (file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return apiFetch('/api/admin/media', { method: 'POST', body: fd, timeoutMs: 60000 });
+  },
+  getMediaLibrary: () => apiFetch('/api/admin/media-library'),
+  getMediaUrl: (docId, { authenticated = false } = {}) => {
+    const token = authenticated ? getStoredToken() : '';
+    return resolveApiUrl(
+      `/api/media/${encodeURIComponent(docId)}${token ? `?token=${encodeURIComponent(token)}` : ''}`
+    );
+  },
+  getFounderStoryMediaUrl: (docId, { authenticated = false } = {}) => {
+    const token = authenticated ? getStoredToken() : '';
+    return resolveApiUrl(
+      `/api/founder-stories/media/${encodeURIComponent(docId)}${token ? `?token=${encodeURIComponent(token)}` : ''}`
+    );
+  },
 };

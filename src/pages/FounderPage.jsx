@@ -28,16 +28,13 @@ import {
 } from 'lucide-react';
 import { STARTUP_CATEGORIES } from '../data/ecosystemData';
 import {
-  INDIAN_GRANT_SCHEMES,
   INDIAN_STATES,
   INVESTMENT_RANGES,
   INVESTOR_TYPES,
-  SAMPLE_INVESTORS,
-  SAMPLE_MENTORS_EXPERTS,
   STAGE_OPTIONS,
   STARTUP_RESOURCES,
 } from '../data/pagesData';
-import { ACCELERATORS_DATA, PROGRAMS_DATA } from '../data/opportunitiesCatalog';
+import { isProgramEntry } from '../data/opportunitiesCatalog';
 import { api } from '../services/api';
 import { createOpenSession } from '../services/localAuth';
 import { AnimatedCounter, SectionReveal } from '../components/PageWidgets';
@@ -192,21 +189,18 @@ export function FounderPage({
       .catch(() => {});
   }, [userSession]);
 
-  // Combine DB investors with clearly marked sample investors
-  const allInvestors = useMemo(() => {
-    const live = (opportunities?.investors || []).map((inv) => ({
-      ...inv,
-      isSample: false,
-      previousInvestments:
-        inv.portfolioInfo || inv.investmentPreferences || 'Active ecosystem investor',
-      linkedin: inv.linkedin || '',
-    }));
-    const seen = new Set(live.map((i) => `${i.name}|${i.organization}`.toLowerCase()));
-    const extras = SAMPLE_INVESTORS.filter(
-      (s) => !seen.has(`${s.name}|${s.organization}`.toLowerCase())
-    );
-    return [...live, ...extras];
-  }, [opportunities]);
+  // Published investors from the backend / admin CMS only.
+  const allInvestors = useMemo(
+    () =>
+      (opportunities?.investors || []).map((inv) => ({
+        ...inv,
+        isSample: false,
+        previousInvestments:
+          inv.portfolioInfo || inv.investmentPreferences || inv.description || '',
+        linkedin: inv.linkedin || '',
+      })),
+    [opportunities]
+  );
 
   const investorLocations = useMemo(() => {
     const set = new Set(allInvestors.map((i) => i.location).filter(Boolean));
@@ -251,63 +245,77 @@ export function FounderPage({
     invLocationFilter,
   ]);
 
-  // Combine DB grants & verified public Indian schemes
+  // Published funding opportunities from the backend / admin CMS only.
   const allGrants = useMemo(() => {
     const rawGrants = Array.isArray(opportunities?.grants) ? opportunities.grants : [];
-    const liveGrants = rawGrants.map((g) => ({
-      id: g.id || `grant-${Math.random().toString(36).slice(2)}`,
-      name: g.title || g.name || 'Startup Grant Program',
-      organization: g.provider || g.organization || 'Public Program',
-      eligibility: g.eligibility || 'Refer to official scheme guidelines.',
-      fundingSupport:
-        g.funding_amount || g.support_summary || g.description || 'Check official guidelines.',
-      applicationProcess:
-        g.required_documents || 'Submit online application on official portal.',
-      officialWebsite:
-        g.website || g.source_url || g.application_link || 'https://www.startupindia.gov.in/',
+    return rawGrants.map((g) => ({
+      id: g.id,
+      name: g.title || 'Startup Grant Program',
+      organization: g.provider || 'Public Program',
+      eligibility: g.eligibility || '',
+      fundingSupport: g.funding_amount || g.support_summary || g.description || '',
+      applicationProcess: g.required_documents || '',
+      officialWebsite: g.application_link || g.website || g.source_url || '',
       deadline: g.deadline || null,
       status: g.status || 'Open',
       deadlineNote: g.deadline ? '' : 'Verify active cohort dates on official portal.',
       isSample: false,
     }));
-    const seen = new Set(liveGrants.map((g) => String(g.name || '').toLowerCase()));
-    const rest = INDIAN_GRANT_SCHEMES.filter(
-      (s) => !seen.has(String(s.name || '').toLowerCase())
-    );
-    return [...liveGrants, ...rest];
   }, [opportunities]);
 
-  // Combine DB mentors/experts with sample profiles
+  // Published mentors & experts from the backend / admin CMS only.
   const allMentorsExperts = useMemo(() => {
     const rawMentors = Array.isArray(opportunities?.mentors) ? opportunities.mentors : [];
     const rawExperts = Array.isArray(opportunities?.experts) ? opportunities.experts : [];
     const liveMentors = rawMentors.map((m) => ({
       id: m.id,
-      name: m.name || 'Ecosystem Mentor',
+      name: m.name,
       category: 'Startup mentors',
-      roleTitle: m.organization || 'Ecosystem Mentor',
-      expertise: m.expertise || m.industry || 'Startup Guidance',
-      experience: m.experience_years || 'Experienced Operator',
-      organization: m.organization || 'STUDYLF Network',
+      roleTitle: m.roleTitle || m.organization || 'Mentor',
+      expertise: m.expertise || m.industry || '',
+      experience: m.experience_years || '',
+      organization: m.organization || '',
+      photoUrl: m.photoUrl || '',
       isSample: false,
     }));
     const liveExperts = rawExperts.map((ex) => ({
       id: ex.id,
-      name: ex.name || 'Ecosystem Expert',
+      name: ex.name,
       category: ex.category || 'Business advisors',
       roleTitle: ex.organization || 'Domain Specialist',
-      expertise: ex.expertise || ex.industry || 'Advisory',
-      experience: ex.experience_years || 'Specialist',
-      organization: ex.organization || 'STUDYLF Network',
+      expertise: ex.expertise || ex.industry || '',
+      experience: ex.experience_years || '',
+      organization: ex.organization || '',
       isSample: false,
     }));
-    const merged = [...liveMentors, ...liveExperts];
-    const seen = new Set(merged.map((m) => String(m.name || '').toLowerCase()));
-    const extras = SAMPLE_MENTORS_EXPERTS.filter(
-      (s) => !seen.has(String(s.name || '').toLowerCase())
-    );
-    return [...merged, ...extras];
+    return [...liveMentors, ...liveExperts];
   }, [opportunities]);
+
+  const normalizeProgram = (p) => ({
+    ...p,
+    title: p.title,
+    provider: p.organization || 'STUDYLF Ecosystem',
+    fundingAmount: p.fundingSupport || '',
+    stage: (p.stages || [])[0] || '',
+    officialWebsite: p.officialWebsite || p.applicationLink || '',
+    status: p.status || 'Open',
+    location: p.location || '',
+    description: p.description || p.summary || '',
+  });
+  const cmsAccelerators = useMemo(
+    () =>
+      (opportunities?.cmsAccelerators || [])
+        .filter((p) => !isProgramEntry(p))
+        .map(normalizeProgram),
+    [opportunities]
+  );
+  const cmsPrograms = useMemo(
+    () =>
+      (opportunities?.cmsAccelerators || [])
+        .filter(isProgramEntry)
+        .map(normalizeProgram),
+    [opportunities]
+  );
 
   const filteredMentors = useMemo(() => {
     if (mentorTab === 'All') return allMentorsExperts;
@@ -316,91 +324,102 @@ export function FounderPage({
     );
   }, [allMentorsExperts, mentorTab]);
 
-  // Hero animated discovery feed
-  const heroDiscoveryItems = useMemo(
-    () => [
-      {
+  // Hero discovery feed built only from published CMS/system records.
+  const heroDiscoveryItems = useMemo(() => {
+    const grant = allGrants[0];
+    const investor = allInvestors[0];
+    const accelerator = cmsAccelerators[0];
+    const program = cmsPrograms[0] || cmsAccelerators[1];
+    return [
+      grant && {
         category: 'Grant',
-        title: allGrants[1]?.name || 'NIDHI-PRAYAS Prototype Grant',
-        provider: allGrants[1]?.organization || 'DST, Govt. of India',
-        badge: 'Non-Dilutive',
-        amount: 'Up to ₹10L – ₹20L',
-        stage: 'Pre-Seed / Prototype',
-        location: 'Pan-India TBIs',
+        title: grant.name,
+        provider: grant.organization,
+        badge: grant.status || 'Open',
+        amount: grant.fundingSupport,
+        stage: '',
+        location: '',
       },
-      {
+      investor && {
         category: 'Investor',
-        title: allInvestors[0]?.organization || 'Deccan Seed Collective',
-        provider: `${allInvestors[0]?.name || 'Meera Nair'} · ${allInvestors[0]?.investorType || 'Angel'}`,
-        badge: 'Thesis Match 94%',
-        amount: allInvestors[0]?.investmentRange || '₹50L – ₹2Cr',
-        stage: (allInvestors[0]?.investmentStages || ['Pre-Seed', 'Seed']).join(', '),
-        location: allInvestors[0]?.location || 'Bengaluru',
+        title: investor.organization || investor.name,
+        provider: [investor.name, investor.investorType].filter(Boolean).join(' · '),
+        badge: 'Investor',
+        amount: investor.investmentRange || '',
+        stage: (investor.investmentStages || []).join(', '),
+        location: investor.location || '',
       },
-      {
+      accelerator && {
         category: 'Accelerator',
-        title: ACCELERATORS_DATA[0].title,
-        provider: ACCELERATORS_DATA[0].provider,
-        badge: ACCELERATORS_DATA[0].status,
-        amount: ACCELERATORS_DATA[0].fundingAmount,
-        stage: ACCELERATORS_DATA[0].stage,
-        location: ACCELERATORS_DATA[0].location,
+        title: accelerator.title,
+        provider: accelerator.organization,
+        badge: accelerator.status || 'Open',
+        amount: accelerator.fundingSupport || '',
+        stage: (accelerator.stages || [])[0] || '',
+        location: accelerator.location || '',
       },
-      {
+      program && {
         category: 'Program',
-        title: PROGRAMS_DATA[1].title,
-        provider: PROGRAMS_DATA[1].provider,
-        badge: 'Equity-Free',
-        amount: PROGRAMS_DATA[1].fundingAmount,
-        stage: PROGRAMS_DATA[1].stage,
-        location: PROGRAMS_DATA[1].location,
+        title: program.title,
+        provider: program.organization,
+        badge: program.status || 'Open',
+        amount: program.fundingSupport || '',
+        stage: (program.stages || [])[0] || '',
+        location: program.location || '',
       },
-    ],
-    [allGrants, allInvestors]
-  );
+    ].filter(Boolean);
+  }, [allGrants, allInvestors, cmsAccelerators, cmsPrograms]);
 
   // Auto-cycle hero discovery card gently unless reduced motion
   useEffect(() => {
-    if (shouldReduceMotion) return undefined;
+    if (shouldReduceMotion || heroDiscoveryItems.length <= 1) return undefined;
     const timer = setInterval(() => {
       setHeroSlideIdx((prev) => (prev + 1) % heroDiscoveryItems.length);
     }, 4200);
     return () => clearInterval(timer);
   }, [heroDiscoveryItems.length, shouldReduceMotion]);
 
-  // Flow simulation opportunities
+  // Flow simulation opportunities built from published records only.
   const flowOptions = useMemo(
     () => [
-      {
-        id: 'flow-grant-1',
-        type: 'Grant',
-        title: allGrants[1]?.name || 'NIDHI-PRAYAS',
-        org: allGrants[1]?.organization || 'DST',
-        amount: 'Prototype Grant',
-      },
-      {
-        id: 'flow-inv-1',
-        type: 'Investor',
-        title: allInvestors[0]?.organization || 'Deccan Seed Collective',
-        org: allInvestors[0]?.name || 'Meera Nair',
-        amount: allInvestors[0]?.investmentRange || '₹50L – ₹2Cr',
-      },
-      {
-        id: 'flow-acc-1',
-        type: 'Accelerator',
-        title: ACCELERATORS_DATA[0].title,
-        org: ACCELERATORS_DATA[0].provider,
-        amount: 'Cohort Incubation',
-      },
-      {
-        id: 'flow-prog-1',
-        type: 'Program',
-        title: PROGRAMS_DATA[1].title,
-        org: PROGRAMS_DATA[1].provider,
-        amount: 'Up to $150K Credits',
-      },
-    ],
-    [allGrants, allInvestors]
+      allGrants[1] || allGrants[0]
+        ? {
+            id: 'flow-grant-1',
+            type: 'Grant',
+            title: (allGrants[1] || allGrants[0]).name,
+            org: (allGrants[1] || allGrants[0]).organization,
+            amount: (allGrants[1] || allGrants[0]).fundingSupport || '',
+          }
+        : null,
+      allInvestors[0]
+        ? {
+            id: 'flow-inv-1',
+            type: 'Investor',
+            title: allInvestors[0].organization || allInvestors[0].name,
+            org: allInvestors[0].name,
+            amount: allInvestors[0].investmentRange || '',
+          }
+        : null,
+      cmsAccelerators[0]
+        ? {
+            id: 'flow-acc-1',
+            type: 'Accelerator',
+            title: cmsAccelerators[0].title,
+            org: cmsAccelerators[0].organization,
+            amount: cmsAccelerators[0].fundingSupport || '',
+          }
+        : null,
+      (cmsPrograms[0] || cmsAccelerators[1])
+        ? {
+            id: 'flow-prog-1',
+            type: 'Program',
+            title: (cmsPrograms[0] || cmsAccelerators[1]).title,
+            org: (cmsPrograms[0] || cmsAccelerators[1]).organization,
+            amount: (cmsPrograms[0] || cmsAccelerators[1]).fundingSupport || '',
+          }
+        : null,
+    ].filter(Boolean),
+    [allGrants, allInvestors, cmsAccelerators, cmsPrograms]
   );
 
   useEffect(() => {
@@ -622,6 +641,7 @@ export function FounderPage({
               </div>
 
               {/* Animated Card Preview */}
+              {activeHeroItem && (
               <div className="mt-4 min-h-[198px]">
                 <AnimatePresence mode="wait">
                   <motion.div
@@ -678,12 +698,13 @@ export function FounderPage({
                   </motion.div>
                 </AnimatePresence>
               </div>
+              )}
 
               <div className="mt-4 grid grid-cols-3 gap-2.5">
                 {[
                   { label: 'Active Investors', value: allInvestors.length },
                   { label: 'Grants & Schemes', value: allGrants.length },
-                  { label: 'Accelerators & Programs', value: ACCELERATORS_DATA.length + PROGRAMS_DATA.length },
+                  { label: 'Accelerators & Programs', value: cmsAccelerators.length + cmsPrograms.length },
                 ].map((tile) => (
                   <div
                     key={tile.label}
@@ -894,8 +915,8 @@ export function FounderPage({
                   : pillar.id === 'investors'
                     ? allInvestors.length
                     : pillar.id === 'accelerators'
-                      ? ACCELERATORS_DATA.length
-                      : PROGRAMS_DATA.length;
+                      ? cmsAccelerators.length
+                      : cmsPrograms.length;
               return (
                 <button
                   key={pillar.id}
@@ -1039,7 +1060,7 @@ export function FounderPage({
 
               {activePillar === 'accelerators' && (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  {ACCELERATORS_DATA.map((acc) => (
+                  {cmsAccelerators.map((acc) => (
                     <article
                       key={acc.id}
                       className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-all hover:-translate-y-0.5 hover:border-[#3B49DF]/50 hover:shadow-sm"
@@ -1092,7 +1113,7 @@ export function FounderPage({
 
               {activePillar === 'programs' && (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  {PROGRAMS_DATA.map((prog) => (
+                  {cmsPrograms.map((prog) => (
                     <article
                       key={prog.id}
                       className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-all hover:-translate-y-0.5 hover:border-[#3B49DF]/50 hover:shadow-sm"

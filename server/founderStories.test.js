@@ -36,11 +36,11 @@ async function request(path, { method = 'GET', body, auth = false, headers = {} 
 }
 
 test.before(async () => {
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, created_at)
     VALUES (?, ?, ?, ?, ?, 'admin', 1, ?)
   `).run(adminId, 'Story Test Admin', adminEmail, '+910000000000', 'not-used', new Date().toISOString());
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, created_at)
     VALUES (?, ?, ?, ?, ?, 'founder', 1, ?)
   `).run(founderId, 'Story Test Founder', founderEmail, '+910000000001', 'not-used', new Date().toISOString());
@@ -57,7 +57,7 @@ test.before(async () => {
 
 test.after(async () => {
   for (const docId of createdDocIds) {
-    const doc = db.prepare('SELECT stored_name FROM uploaded_documents WHERE id = ?').get(docId);
+    const doc = await db.prepare('SELECT stored_name FROM uploaded_documents WHERE id = ?').get(docId);
     if (doc?.stored_name) {
       try {
         fs.unlinkSync(`${UPLOAD_DIR}/${doc.stored_name}`);
@@ -65,11 +65,11 @@ test.after(async () => {
         // ignore
       }
     }
-    db.prepare('DELETE FROM uploaded_documents WHERE id = ?').run(docId);
+    await db.prepare('DELETE FROM uploaded_documents WHERE id = ?').run(docId);
   }
-  if (storyId) db.prepare('DELETE FROM founder_stories WHERE id = ?').run(storyId);
-  db.prepare('DELETE FROM users WHERE id = ?').run(adminId);
-  db.prepare('DELETE FROM users WHERE id = ?').run(founderId);
+  if (storyId) await db.prepare('DELETE FROM founder_stories WHERE id = ?').run(storyId);
+  await db.prepare('DELETE FROM users WHERE id = ?').run(adminId);
+  await db.prepare('DELETE FROM users WHERE id = ?').run(founderId);
   await new Promise((resolve) => server.close(resolve));
 });
 
@@ -118,7 +118,7 @@ test('Founder stories: admin uploads video and thumbnail through the existing do
   thumbnailDocId = thumbRes.data.id;
   createdDocIds.push(thumbnailDocId);
 
-  const doc = db.prepare('SELECT category FROM uploaded_documents WHERE id = ?').get(videoDocId);
+  const doc = await db.prepare('SELECT category FROM uploaded_documents WHERE id = ?').get(videoDocId);
   assert.equal(doc.category, 'founder_story_video');
 });
 
@@ -212,6 +212,6 @@ test('Founder stories: reorder, edit, unpublish and delete', async () => {
   });
   assert.equal(deleted.response.status, 200);
   storyId = null;
-  assert.equal(db.prepare('SELECT 1 FROM uploaded_documents WHERE id = ?').get(videoDocId), undefined);
+  assert.equal(await db.prepare('SELECT 1 FROM uploaded_documents WHERE id = ?').get(videoDocId), undefined);
   createdDocIds = [];
 });

@@ -546,13 +546,14 @@ export default function App() {
   };
 
   // Render dedicated SaaS Workspace when open (auth/onboarding pages always stay reachable).
-  // Admin-only URLs must not be satisfied by a non-admin's full-screen workspace.
+  // Admin-only URLs must never be satisfied by a non-admin's full-screen workspace.
   const isAdminOnlyRoute =
     location.pathname === '/adminportal' || location.pathname === '/workspace/admin';
   const showWorkspace =
     workspaceOpen &&
     !isAuthRoute &&
     !isOnboardingRoute &&
+    !(isAdminOnlyRoute && authChecking) &&
     !(isAdminOnlyRoute && userSession?.role !== 'admin');
 
   if (showWorkspace && userSession?.role === 'investor') {
@@ -712,6 +713,35 @@ export default function App() {
 
                   {/* White-glass pill Navbar placed in normal document flow immediately AFTER Hero */}
                   {navbarEl}
+
+                  {/* Admin-published announcements (only rendered when real published content exists) */}
+                  {(opportunities?.announcements || []).length > 0 && (
+                    <div className="border-b border-[var(--border)] bg-[var(--surface)]">
+                      <div className="studylf-container flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
+                        {opportunities.announcements.map((item) => (
+                          <div key={item.id} className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
+                            <span className="rounded bg-[#EEF0FC] px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-[#2F3CC8] uppercase">
+                              {item.opportunityType || 'Announcement'}
+                            </span>
+                            <span className="font-semibold text-[var(--text)]">{item.title}</span>
+                            {item.summary && (
+                              <span className="text-[var(--text-muted)]">{item.summary}</span>
+                            )}
+                            {(item.applicationLink || item.officialWebsite) && (
+                              <a
+                                href={item.applicationLink || item.officialWebsite}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-[#2F3CC8] hover:underline"
+                              >
+                                Details →
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Interactive 7-Stage Startup Journey */}
                   <StartupJourney onNavigateSection={handleNavigateSection} />
@@ -977,9 +1007,11 @@ export default function App() {
                 authChecking ? (
                   <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
                 ) : userSession?.role === 'admin' ? (
-                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Workspace...</div>}>
+                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Portal...</div>}>
                     <AdminWorkspace user={userSession} onCloseWorkspace={() => navigate('/')} onSignOut={handleSignOut} />
                   </Suspense>
+                ) : getStoredToken() ? (
+                  <Navigate to="/" replace />
                 ) : (
                   loginRedirect
                 )
@@ -999,6 +1031,8 @@ export default function App() {
                       onSignOut={handleSignOut}
                     />
                   </Suspense>
+                ) : getStoredToken() ? (
+                  <Navigate to="/" replace />
                 ) : (
                   loginRedirect
                 )

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { db, UPLOAD_DIR } from './db.js';
+import { db, DB_BACKEND, UPLOAD_DIR } from './db.js';
+import { getMongoConnection } from './services/mongoSchema.js';
 import { generateOfferPdfBuffer } from './services/pdfService.js';
 import { app } from './index.js';
 
@@ -65,7 +66,7 @@ test.before(async () => {
   });
   investorA = await registerUser('investor', 'a');
 
-  const row = db
+  const row = await db
     .prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ?')
     .get(founderA.data.user.id);
   startupAId = row?.id;
@@ -73,7 +74,7 @@ test.before(async () => {
 
 test.after(async () => {
   for (const docId of createdDocIds) {
-    const doc = db.prepare('SELECT stored_name FROM uploaded_documents WHERE id = ?').get(docId);
+    const doc = await db.prepare('SELECT stored_name FROM uploaded_documents WHERE id = ?').get(docId);
     if (doc?.stored_name) {
       try {
         fs.unlinkSync(`${UPLOAD_DIR}/${doc.stored_name}`);
@@ -81,10 +82,10 @@ test.after(async () => {
         // ignore
       }
     }
-    db.prepare('DELETE FROM uploaded_documents WHERE id = ?').run(docId);
+    await db.prepare('DELETE FROM uploaded_documents WHERE id = ?').run(docId);
   }
   for (const uid of createdUserIds) {
-    db.prepare('DELETE FROM users WHERE id = ?').run(uid);
+    await db.prepare('DELETE FROM users WHERE id = ?').run(uid);
   }
   await new Promise((resolve) => server.close(resolve));
 });
@@ -121,19 +122,31 @@ test('PDF: handles empty/missing fields and long multi-page wrapping without err
   assert.equal(multiPageBuf.subarray(0, 5).toString('utf8'), '%PDF-');
 });
 
-test('DB: SQLite PRAGMA integrity_check and foreign_key_check pass with 0 violations', () => {
-  const integrity = db.prepare('PRAGMA integrity_check;').get();
-  assert.equal(integrity.integrity_check, 'ok');
-  const fk = db.prepare('PRAGMA foreign_key_check;').all();
-  assert.equal(fk.length, 0);
+test('DB: storage integrity check passes with 0 violations', async () => {
+  if (DB_BACKEND === 'sqlite') {
+    const integrity = await db.prepare('PRAGMA integrity_check;').get();
+    assert.equal(integrity.integrity_check, 'ok');
+    const fk = await db.prepare('PRAGMA foreign_key_check;').all();
+    assert.equal(fk.length, 0);
+  } else {
+    const connection = await getMongoConnection();
+    const ping = await connection.command({ ping: 1 });
+    assert.equal(ping.ok, 1);
+  }
 });
 
-test('DB: schema includes field_provenance, consent_records, institution_profiles, and SISFS Closed', () => {
-  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
-  assert.ok(tables.includes('field_provenance'));
-  assert.ok(tables.includes('consent_records'));
-  assert.ok(tables.includes('institution_profiles'));
-  const sisfs = db.prepare("SELECT status, deadline FROM grants WHERE id = 'grant-sisfs'").get();
+test('DB: schema includes field_provenance, consent_records, institution_profiles, and SISFS Closed', async () => {
+  let names;
+  if (DB_BACKEND === 'sqlite') {
+    names = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).map((r) => r.name);
+  } else {
+    const connection = await getMongoConnection();
+    names = (await connection.listCollections().toArray()).map((c) => c.name);
+  }
+  assert.ok(names.includes('field_provenance'));
+  assert.ok(names.includes('consent_records'));
+  assert.ok(names.includes('institution_profiles'));
+  const sisfs = await db.prepare("SELECT status, deadline FROM grants WHERE id = 'grant-sisfs'").get();
   assert.equal(sisfs?.status, 'Closed');
   assert.ok(String(sisfs?.deadline || '').includes('2026-05-31'));
 });
