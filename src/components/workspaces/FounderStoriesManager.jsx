@@ -358,7 +358,7 @@ export function FounderStoriesManager({ onNotify }) {
               <label className={labelClass} htmlFor="fs-instagram">
                 Instagram Reel URL
               </label>
-              <div className="mt-1.5 flex items-center gap-2">
+              <div className="mt-1.5 flex min-w-0 items-center gap-2">
                 <Instagram className="h-4 w-4 shrink-0 text-[#F16B45]" aria-hidden="true" />
                 <input
                   id="fs-instagram"
@@ -565,7 +565,7 @@ export function FounderStoriesManager({ onNotify }) {
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] font-mono text-xs font-semibold text-[#4E5258]">
                 {String(index + 1).padStart(2, '0')}
               </span>
-              <div className="min-w-[200px] flex-1">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-bold text-[#0E1012]">{story.title}</p>
                   <span

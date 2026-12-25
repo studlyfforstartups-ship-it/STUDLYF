@@ -14,7 +14,22 @@ import { ADMIN_PASSWORD, ADMIN_USERNAME } from './adminConfig.js';
  *
  *   npm run seed:admin
  */
-export function seedAdminAccount() {
+
+/**
+ * Guarantees exactly one admin account: the configured canonical account.
+ * Legacy extra bcrypt-password admins are demoted (never deleted) so user
+ * data stays intact while admin privileges remain exclusive to one login.
+ */
+async function enforceSingleAdmin(canonicalId) {
+  const demoted = (await db
+    .prepare("UPDATE users SET role = NULL WHERE role = 'admin' AND id != ? AND password_hash LIKE '$2%'")
+    .run(canonicalId)).changes;
+  if (demoted > 0) {
+    console.log(`Demoted ${demoted} legacy extra admin account(s) to preserve single-admin policy.`);
+  }
+}
+
+export async function seedAdminAccount() {
   const username = ADMIN_USERNAME.trim().toLowerCase();
   const password = ADMIN_PASSWORD;
 
@@ -25,37 +40,39 @@ export function seedAdminAccount() {
     throw new Error('Invalid admin password configuration.');
   }
 
-  initSchema();
+  await initSchema();
   const email = `${username}@studylf.in`;
   const now = new Date().toISOString();
   const passwordHash = bcrypt.hashSync(password, 12);
-  const existing = db
+  const existing = await db
     .prepare('SELECT id FROM users WHERE username = ? OR email = ? ORDER BY CASE WHEN username = ? THEN 0 ELSE 1 END LIMIT 1')
     .get(username, email, username);
 
   if (existing) {
-    db.prepare(`
+    await db.prepare(`
       UPDATE users
       SET username = ?, email = ?, full_name = 'STUDLYF Admin', role = 'admin',
           email_verified = 1, password_hash = ?
       WHERE id = ?
     `).run(username, email, passwordHash, existing.id);
+    await enforceSingleAdmin(existing.id);
     console.log('Admin account updated for username: ' + username);
     return existing.id;
   }
 
   const id = `usr-${crypto.randomUUID()}`;
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, username, created_at)
     VALUES (?, 'STUDLYF Admin', ?, '', ?, 'admin', 1, ?, ?)
   `).run(id, email, passwordHash, username, now);
+  await enforceSingleAdmin(id);
   console.log('Admin account created for username: ' + username);
   return id;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    seedAdminAccount();
+    await seedAdminAccount();
   } catch (err) {
     console.error(err.message);
     process.exitCode = 1;

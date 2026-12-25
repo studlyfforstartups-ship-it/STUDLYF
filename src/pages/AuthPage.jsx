@@ -16,7 +16,7 @@ function destinationAfterAuth(user, needsOnboarding) {
   if (user.role === 'investor') return '/workspace/investor';
   if (user.role === 'institution') return '/workspace/institution';
   if (user.role === 'founder') return '/workspace/founder';
-  if (user.role === 'mentor' || user.role === 'expert') return '/workspace/founder';
+  if (user.role === 'mentor' || user.role === 'expert') return '/workspace/mentor';
   return '/';
 }
 

@@ -61,7 +61,7 @@ export function PageHeader({ eyebrow, title, description, actions }) {
 export function StatGrid({ stats }) {
   const shouldReduceMotion = useReducedMotion();
   return (
-    <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
       {stats.map((stat, idx) => {
         const Icon = stat.icon;
         return (
@@ -72,7 +72,7 @@ export function StatGrid({ stats }) {
             transition={
               shouldReduceMotion ? { duration: 0 } : { duration: 0.22, delay: idx * 0.04 }
             }
-            className="group rounded-2xl border border-[#E2E2DC] bg-white p-5 shadow-[0_8px_24px_-18px_rgba(14,16,18,0.16)] transition duration-200 hover:-translate-y-0.5 hover:border-[#3B49DF]/40 hover:shadow-[0_14px_30px_-18px_rgba(59,73,223,0.22)]"
+            className="group min-w-0 rounded-2xl border border-[#E2E2DC] bg-white p-4 shadow-[0_8px_24px_-18px_rgba(14,16,18,0.16)] transition duration-200 hover:-translate-y-0.5 hover:border-[#3B49DF]/40 hover:shadow-[0_14px_30px_-18px_rgba(59,73,223,0.22)] sm:p-5"
           >
             <div className="flex items-center justify-between gap-2">
               <p className="font-mono text-[11px] font-semibold tracking-wider text-[#4E5258] uppercase">

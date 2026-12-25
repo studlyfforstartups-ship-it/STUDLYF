@@ -339,7 +339,7 @@ export function StudylfAiPanel({
                     Demo Preview · Not Live AI
                   </span>
                 )}
-                <p className="whitespace-pre-wrap">{msg.text}</p>
+                <p className="whitespace-pre-wrap break-words">{msg.text}</p>
                 {msg.highlights?.length > 0 && (
                   <ul className="mt-2.5 space-y-1.5 border-t border-[#E2E2DC] pt-2.5 text-xs text-[#4E5258]">
                     {msg.highlights.map((h, i) => (
@@ -381,7 +381,7 @@ export function StudylfAiPanel({
             e.preventDefault();
             sendMessage(prompt);
           }}
-          className="flex items-end gap-3 border-t border-[#DCDCD4] bg-[#FCFCFA] p-3.5 sm:p-4"
+          className="flex min-w-0 items-end gap-2 border-t border-[#DCDCD4] bg-[#FCFCFA] p-3 sm:gap-3 sm:p-4"
         >
           <textarea
             rows={1}
@@ -390,12 +390,12 @@ export function StudylfAiPanel({
             onKeyDown={handleKeyDown}
             placeholder="Ask STUDYLF AI about investors, grants, pitch decks, or milestones..."
             aria-label="Ask STUDYLF AI"
-            className="max-h-36 min-h-[46px] flex-1 resize-y rounded-xl border border-[#DCDCD4] bg-white px-4 py-2.5 text-sm text-[#0E1012] placeholder:text-[#6B7280] focus:border-[#3B49DF] focus:outline-none"
+            className="max-h-36 min-h-[46px] min-w-0 flex-1 resize-y rounded-xl border border-[#DCDCD4] bg-white px-3 py-2.5 text-sm text-[#0E1012] placeholder:text-[#6B7280] focus:border-[#3B49DF] focus:outline-none sm:px-4"
           />
           <button
             type="submit"
             disabled={loading || !prompt.trim()}
-            className="inline-flex h-[46px] shrink-0 items-center gap-2 rounded-xl bg-[#0E1012] px-5 text-sm font-semibold text-white transition hover:bg-[#3B49DF] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-[46px] shrink-0 items-center gap-2 rounded-xl bg-[#0E1012] px-3.5 text-sm font-semibold text-white transition hover:bg-[#3B49DF] disabled:cursor-not-allowed disabled:opacity-45 sm:px-5"
           >
             <span>Send</span>
             <Send className="h-4 w-4" aria-hidden="true" />

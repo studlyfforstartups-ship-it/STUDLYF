@@ -32,17 +32,19 @@ import {
 } from './services/gridfsStorage.js';
 import { normalizeExternalMediaUrl, parseInstagramUrl } from '../src/lib/instagramUrl.js';
 import { seedAdminAccount } from './seedAdmin.js';
+import { registerEcosystemRoutes } from './ecosystem.js';
+import { FRONTEND_ORIGIN } from './dbConfig.js';
 
-initSchema();
+await initSchema();
 try {
-  seedAdminAccount();
+  await seedAdminAccount();
 } catch (err) {
   console.error('[ADMIN_SEED_ERROR]', err?.message);
 }
-seedPublicReferenceData();
+await seedPublicReferenceData();
 
 const app = express();
-app.use(cors({ origin: 'https://studlyf-five.vercel.app' }));
+app.use(cors({ origin: FRONTEND_ORIGIN }));
 app.use(express.json({ limit: '4mb' }));
 
 // Security headers for API responses
@@ -114,8 +116,8 @@ const upload = multer({
   },
 });
 
-function recordActivity({ entityType, entityId, actorUserId = null, actorName = '', action, details = '' }) {
-  db.prepare(`
+async function recordActivity({ entityType, entityId, actorUserId = null, actorName = '', action, details = '' }) {
+  await db.prepare(`
     INSERT INTO activity_history (id, entity_type, entity_id, actor_user_id, actor_name, action, details, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
@@ -130,8 +132,8 @@ function recordActivity({ entityType, entityId, actorUserId = null, actorName = 
   );
 }
 
-function recordAudit({ actorUserId = null, actorRole = '', action, targetType = '', targetId = '', metadata = {} }) {
-  db.prepare(`
+async function recordAudit({ actorUserId = null, actorRole = '', action, targetType = '', targetId = '', metadata = {} }) {
+  await db.prepare(`
     INSERT INTO audit_logs (id, actor_user_id, actor_role, action, target_type, target_id, metadata_json, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
@@ -146,9 +148,9 @@ function recordAudit({ actorUserId = null, actorRole = '', action, targetType = 
   );
 }
 
-function formatStartupRow(row, includePrivate = false) {
+async function formatStartupRow(row, includePrivate = false) {
   if (!row) return null;
-  const tags = db
+  const tags = await db
     .prepare('SELECT id, tag, source, approved FROM tags WHERE startup_id = ? AND approved = 1')
     .all(row.id);
 
@@ -237,9 +239,9 @@ function computeProfileCompletion(row) {
 // ------------------------------------------------------------------
 // HEALTH & SYSTEM CAPABILITIES
 // ------------------------------------------------------------------
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
   try {
-    db.prepare('SELECT 1').get();
+    await db.prepare('SELECT 1').get();
     res.json({
       ok: true,
       database: 'sqlite',
@@ -321,7 +323,7 @@ app.post('/api/auth/register', async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
+    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
@@ -330,9 +332,9 @@ app.post('/api/auth/register', async (req, res) => {
     const now = new Date().toISOString();
     const passwordHash = await bcrypt.hash(password, 10);
 
-    db.exec('BEGIN TRANSACTION;');
+    await db.exec('BEGIN TRANSACTION;');
     try {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, created_at)
         VALUES (?, ?, ?, ?, ?, ?, 0, ?)
       `).run(userId, fullName.trim(), normalizedEmail, phone?.trim() || '', passwordHash, requestedRole, now);
@@ -342,7 +344,7 @@ app.post('/api/auth/register', async (req, res) => {
           throw new Error('VALIDATION:Startup name, industry, headquarters, and description are required.');
         }
 
-        db.prepare('INSERT INTO founder_profiles (user_id, bio, linkedin, location) VALUES (?, ?, ?, ?)').run(
+        await db.prepare('INSERT INTO founder_profiles (user_id, bio, linkedin, location) VALUES (?, ?, ?, ?)').run(
           userId,
           startupDescription.trim(),
           linkedin?.trim() || '',
@@ -358,7 +360,7 @@ app.post('/api/auth/register', async (req, res) => {
 
         const cleanLogoUrl = logoDocId ? `/api/public/logos/${startupId}` : '';
 
-        db.prepare(`
+        await db.prepare(`
           INSERT INTO startup_profiles (
             id, owner_user_id, name, logo_url, logo_doc_id, short_description, description, website, industry,
             state_id, state_name, headquarters, founding_year, founder_details,
@@ -395,13 +397,13 @@ app.post('/api/auth/register', async (req, res) => {
         );
 
         if (pitchDeckDocId) {
-          db.prepare('UPDATE uploaded_documents SET owner_user_id = ? WHERE id = ?').run(userId, pitchDeckDocId);
+          await db.prepare('UPDATE uploaded_documents SET owner_user_id = ? WHERE id = ?').run(userId, pitchDeckDocId);
         }
         if (logoDocId) {
-          db.prepare('UPDATE uploaded_documents SET owner_user_id = ? WHERE id = ?').run(userId, logoDocId);
+          await db.prepare('UPDATE uploaded_documents SET owner_user_id = ? WHERE id = ?').run(userId, logoDocId);
         }
       } else if (requestedRole === 'investor') {
-        db.prepare(`
+        await db.prepare(`
           INSERT INTO investor_profiles (
             user_id, organization, investor_type, website, location,
             preferred_industries_json, investment_stages_json, preferred_locations_json,
@@ -425,14 +427,14 @@ app.post('/api/auth/register', async (req, res) => {
           bio?.trim() || ''
         );
 
-        db.prepare('INSERT INTO shortlists (id, investor_user_id, name, created_at) VALUES (?, ?, ?, ?)').run(
+        await db.prepare('INSERT INTO shortlists (id, investor_user_id, name, created_at) VALUES (?, ?, ?, ?)').run(
           `sl-${crypto.randomUUID()}`,
           userId,
           'Primary Watchlist',
           now
         );
       } else if (requestedRole === 'mentor') {
-        db.prepare(`
+        await db.prepare(`
           INSERT INTO mentors (
             id, user_id, name, email, experience_years, expertise, industry,
             organization, description, availability, linkedin, is_verified
@@ -451,7 +453,7 @@ app.post('/api/auth/register', async (req, res) => {
           linkedin?.trim() || ''
         );
       } else if (requestedRole === 'expert') {
-        db.prepare(`
+        await db.prepare(`
           INSERT INTO experts (
             id, user_id, name, email, category, experience_years, expertise,
             industry, organization, description, availability, linkedin, is_verified
@@ -472,9 +474,9 @@ app.post('/api/auth/register', async (req, res) => {
         );
       }
 
-      db.exec('COMMIT;');
+      await db.exec('COMMIT;');
     } catch (txErr) {
-      db.exec('ROLLBACK;');
+      await db.exec('ROLLBACK;');
       if (txErr.message?.startsWith('VALIDATION:')) {
         return res.status(400).json({ error: txErr.message.replace('VALIDATION:', '') });
       }
@@ -497,7 +499,7 @@ app.post('/api/auth/register', async (req, res) => {
       body: `Hello ${fullName.trim()}, your ${requestedRole || 'member'} account on STUDYLF has been registered.`,
     });
 
-    const user = db
+    const user = await db
       .prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?')
       .get(userId);
     const token = signToken(user);
@@ -527,7 +529,7 @@ app.post('/api/auth/login', async (req, res) => {
     const identifier = rawIdentifier.trim().toLowerCase();
     let row;
     try {
-      row = db
+      row = await db
         .prepare(`
           SELECT id, full_name, email, phone, role, email_verified, password_hash, username, created_at
           FROM users
@@ -619,18 +621,18 @@ app.post('/api/auth/google', async (req, res) => {
     const normalizedEmail = googleUser.email.toLowerCase().trim();
     const now = new Date().toISOString();
 
-    let user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE email = ?').get(normalizedEmail);
+    let user = await db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE email = ?').get(normalizedEmail);
 
     if (!user) {
       const userId = `usr-${crypto.randomUUID()}`;
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, avatar_url, created_at)
         VALUES (?, ?, ?, '', NULL, NULL, 1, ?, ?)
       `).run(userId, googleUser.name || normalizedEmail.split('@')[0], normalizedEmail, googleUser.picture || '', now);
-      user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(userId);
+      user = await db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(userId);
     } else if (!user.email_verified) {
-      db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(user.id);
-      user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(user.id);
+      await db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(user.id);
+      user = await db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(user.id);
     }
 
     const needsOnboarding = !user.role;
@@ -672,7 +674,7 @@ app.post('/api/auth/request-otp', async (req, res) => {
 
     // Rate-limit: max 5 OTPs per email per hour
     const windowStart = new Date(Date.now() - 3600000).toISOString();
-    const recentCount = db.prepare(
+    const recentCount = await db.prepare(
       "SELECT COUNT(*) as n FROM email_logs WHERE recipient_email = ? AND event_type = 'email_otp' AND created_at >= ?"
     ).get(normalizedEmail, windowStart)?.n || 0;
 
@@ -684,7 +686,7 @@ app.post('/api/auth/request-otp', async (req, res) => {
     }
 
     // Resend cooldown: 60 seconds between requests
-    const lastOtp = db.prepare(
+    const lastOtp = await db.prepare(
       "SELECT created_at FROM email_logs WHERE recipient_email = ? AND event_type = 'email_otp' ORDER BY created_at DESC LIMIT 1"
     ).get(normalizedEmail);
     if (lastOtp) {
@@ -708,7 +710,7 @@ app.post('/api/auth/request-otp', async (req, res) => {
     const otpHash = crypto.scryptSync(code, Buffer.from(salt, 'hex'), 32).toString('hex');
 
     // Upsert into a dedicated otp_pending table (created lazily if needed)
-    db.prepare(`
+    await db.prepare(`
       CREATE TABLE IF NOT EXISTS otp_pending (
         email TEXT PRIMARY KEY,
         otp_hash TEXT NOT NULL,
@@ -720,7 +722,7 @@ app.post('/api/auth/request-otp', async (req, res) => {
       )
     `).run();
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO otp_pending (email, otp_hash, salt, expires_at, resend_available_at, attempts, created_at)
       VALUES (?, ?, ?, ?, ?, 0, ?)
       ON CONFLICT(email) DO UPDATE SET
@@ -769,7 +771,7 @@ app.post('/api/auth/verify-otp', async (req, res) => {
       return res.status(400).json({ error: 'Invalid or expired verification code.', code: 'INVALID_CODE' });
     }
 
-    db.prepare(`
+    await db.prepare(`
       CREATE TABLE IF NOT EXISTS otp_pending (
         email TEXT PRIMARY KEY,
         otp_hash TEXT NOT NULL,
@@ -781,17 +783,17 @@ app.post('/api/auth/verify-otp', async (req, res) => {
       )
     `).run();
 
-    const record = db.prepare('SELECT * FROM otp_pending WHERE email = ?').get(normalizedEmail);
+    const record = await db.prepare('SELECT * FROM otp_pending WHERE email = ?').get(normalizedEmail);
     const invalidCodeResponse = () =>
       res.status(400).json({ error: 'Invalid or expired verification code.', code: 'INVALID_CODE' });
 
     if (!record) return invalidCodeResponse();
     if (new Date(record.expires_at) <= new Date()) {
-      db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
+      await db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
       return invalidCodeResponse();
     }
     if (record.attempts >= 5) {
-      db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
+      await db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
       return invalidCodeResponse();
     }
 
@@ -802,28 +804,28 @@ app.post('/api/auth/verify-otp', async (req, res) => {
     const isValid = hashA.length === hashB.length && crypto.timingSafeEqual(hashA, hashB);
 
     if (!isValid) {
-      db.prepare('UPDATE otp_pending SET attempts = attempts + 1 WHERE email = ?').run(normalizedEmail);
+      await db.prepare('UPDATE otp_pending SET attempts = attempts + 1 WHERE email = ?').run(normalizedEmail);
       return invalidCodeResponse();
     }
 
     // OTP verified — consume it
-    db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
+    await db.prepare('DELETE FROM otp_pending WHERE email = ?').run(normalizedEmail);
 
     // Create or retrieve user
     const now = new Date().toISOString();
-    let user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE email = ?').get(normalizedEmail);
+    let user = await db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE email = ?').get(normalizedEmail);
 
     if (!user) {
       const userId = `usr-${crypto.randomUUID()}`;
       const displayName = normalizedEmail.split('@')[0].replace(/[._+-]+/g, ' ').trim();
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, created_at)
         VALUES (?, ?, ?, '', NULL, NULL, 1, ?)
       `).run(userId, displayName || 'STUDLYF Member', normalizedEmail, now);
-      user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(userId);
+      user = await db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(userId);
     } else {
-      db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(user.id);
-      user = db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(user.id);
+      await db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(user.id);
+      user = await db.prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?').get(user.id);
     }
 
     const needsOnboarding = !user.role;
@@ -848,11 +850,11 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     });
   }
 
-  const user = db.prepare('SELECT id, full_name, email FROM users WHERE email = ?').get(email.trim().toLowerCase());
+  const user = await db.prepare('SELECT id, full_name, email FROM users WHERE email = ?').get(email.trim().toLowerCase());
   if (user) {
     const resetToken = crypto.randomBytes(24).toString('hex');
     const expires = new Date(Date.now() + 3600000).toISOString();
-    db.prepare('UPDATE users SET reset_token = ?, reset_expires_at = ? WHERE id = ?').run(resetToken, expires, user.id);
+    await db.prepare('UPDATE users SET reset_token = ?, reset_expires_at = ? WHERE id = ?').run(resetToken, expires, user.id);
     await sendTransactionalEmail({
       userId: user.id,
       eventType: 'password_reset',
@@ -870,12 +872,12 @@ app.post('/api/auth/reset-password', async (req, res) => {
   if (!token || typeof newPassword !== 'string' || newPassword.length < 6) {
     return res.status(400).json({ error: 'Valid reset token and password (min 6 chars) are required.' });
   }
-  const user = db.prepare('SELECT id, reset_expires_at FROM users WHERE reset_token = ?').get(String(token).trim());
+  const user = await db.prepare('SELECT id, reset_expires_at FROM users WHERE reset_token = ?').get(String(token).trim());
   if (!user || !user.reset_expires_at || new Date(user.reset_expires_at) < new Date()) {
     return res.status(400).json({ error: 'Invalid or expired reset token.' });
   }
   const hash = await bcrypt.hash(newPassword, 10);
-  db.prepare('UPDATE users SET password_hash = ?, reset_token = NULL, reset_expires_at = NULL WHERE id = ?').run(
+  await db.prepare('UPDATE users SET password_hash = ?, reset_token = NULL, reset_expires_at = NULL WHERE id = ?').run(
     hash,
     user.id
   );
@@ -886,20 +888,20 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });
 
-app.patch('/api/auth/role', requireAuth, (req, res) => {
+app.patch('/api/auth/role', requireAuth, async (req, res) => {
   const ALLOWED_ROLES = ['founder', 'investor', 'mentor', 'expert', 'institution'];
   const { role } = req.body || {};
   if (!ALLOWED_ROLES.includes(role)) {
     return res.status(400).json({ error: 'Invalid role. Must be one of: ' + ALLOWED_ROLES.join(', ') });
   }
-  db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, req.user.id);
-  const updated = db
+  await db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, req.user.id);
+  const updated = await db
     .prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?')
     .get(req.user.id);
   const token = signToken(updated);
   return res.json({ token, user: updated });
 });
-app.get('/api/startups', (req, res) => {
+app.get('/api/startups', async (req, res) => {
   const {
     q = '',
     industry = 'All',
@@ -919,7 +921,7 @@ app.get('/api/startups', (req, res) => {
     limit = '50',
   } = req.query;
 
-  let rows = db.prepare('SELECT * FROM startup_profiles').all();
+  let rows = await db.prepare('SELECT * FROM startup_profiles').all();
 
   const search = String(q).trim().toLowerCase();
   if (search) {
@@ -981,8 +983,8 @@ app.get('/api/startups', (req, res) => {
   res.json({ total, page: pageNum, limit: limitNum, startups: paginated });
 });
 
-app.get('/api/startups/:id', (req, res) => {
-  const row = db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(req.params.id);
+app.get('/api/startups/:id', async (req, res) => {
+  const row = await db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(req.params.id);
   if (!row) {
     return res.status(404).json({ error: 'Startup profile not found.' });
   }
@@ -995,7 +997,7 @@ app.get('/api/startups/:id', (req, res) => {
       if (payload?.id === row.owner_user_id || payload?.role === 'admin') {
         authorized = true;
       } else if (payload?.role === 'investor') {
-        const approved = db
+        const approved = await db
           .prepare(
             "SELECT id FROM startup_applications WHERE startup_id = ? AND investor_user_id = ? AND status IN ('Accepted', 'Shortlisted', 'Meeting Scheduled', 'Offer Extended')"
           )
@@ -1038,16 +1040,17 @@ app.get('/api/startups/:id', (req, res) => {
   });
 });
 
-app.get('/api/opportunities', (req, res) => {
+app.get('/api/opportunities', async (req, res) => {
   const includeClosed = req.query.includeClosed === 'true';
+  const publishClause = "COALESCE(publish_status, 'Published') = 'Published'";
   const grants = includeClosed
-    ? db.prepare('SELECT * FROM grants').all()
-    : db.prepare("SELECT * FROM grants WHERE COALESCE(status, 'Open') != 'Closed'").all();
-  const mentors = db.prepare('SELECT * FROM mentors').all();
-  const experts = db.prepare('SELECT * FROM experts').all();
-  const dataSources = db.prepare('SELECT * FROM data_sources').all();
+    ? await db.prepare(`SELECT * FROM grants WHERE ${publishClause}`).all()
+    : await db.prepare(`SELECT * FROM grants WHERE ${publishClause} AND COALESCE(status, 'Open') != 'Closed'`).all();
+  const mentors = await db.prepare('SELECT * FROM mentors WHERE COALESCE(is_published, 1) = 1').all();
+  const experts = await db.prepare('SELECT * FROM experts WHERE COALESCE(is_published, 1) = 1').all();
+  const dataSources = await db.prepare('SELECT * FROM data_sources').all();
 
-  const investors = db
+  const investors = await db
     .prepare(`
       SELECT u.id, u.full_name, ip.organization, ip.investor_type, ip.website,
              ip.location, ip.preferred_industries_json, ip.investment_stages_json,
@@ -1055,7 +1058,7 @@ app.get('/api/opportunities', (req, res) => {
              ip.linkedin, ip.investment_experience, ip.is_verified
       FROM users u
       JOIN investor_profiles ip ON ip.user_id = u.id
-      WHERE u.role = 'investor'
+      WHERE u.role = 'investor' AND COALESCE(ip.is_published, 1) = 1
     `)
     .all()
     .map((inv) => ({
@@ -1078,11 +1081,11 @@ app.get('/api/opportunities', (req, res) => {
   res.json({ grants, investors, mentors, experts, dataSources });
 });
 
-app.post('/api/startups/:id/report', requireAuth, (req, res) => {
-  const startup = db.prepare('SELECT id, name FROM startup_profiles WHERE id = ?').get(req.params.id);
+app.post('/api/startups/:id/report', requireAuth, async (req, res) => {
+  const startup = await db.prepare('SELECT id, name FROM startup_profiles WHERE id = ?').get(req.params.id);
   if (!startup) return res.status(404).json({ error: 'Startup not found.' });
   const reason = req.body?.reason?.trim() || 'Flagged for admin verification review.';
-  db.prepare('UPDATE startup_profiles SET is_reported = 1, report_reason = ? WHERE id = ?').run(reason, startup.id);
+  await db.prepare('UPDATE startup_profiles SET is_reported = 1, report_reason = ? WHERE id = ?').run(reason, startup.id);
   recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
@@ -1095,8 +1098,8 @@ app.post('/api/startups/:id/report', requireAuth, (req, res) => {
 });
 
 // Public logo image endpoint ONLY for logo_doc_id explicitly marked as 'startup_logo'
-app.get('/api/public/logos/:id', (req, res) => {
-  const doc = db
+app.get('/api/public/logos/:id', async (req, res) => {
+  const doc = await db
     .prepare("SELECT * FROM uploaded_documents WHERE id = ? AND category = 'startup_logo'")
     .get(req.params.id);
   if (!doc) return res.status(404).end();
@@ -1134,7 +1137,7 @@ function validateFileMagicBytes(filePath, mimeType) {
 // ------------------------------------------------------------------
 // SECURE DOCUMENT UPLOAD & RBAC DOWNLOAD
 // ------------------------------------------------------------------
-app.post('/api/documents/upload', requireAuth, upload.single('file'), (req, res) => {
+app.post('/api/documents/upload', requireAuth, upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No valid file provided.' });
 
   const uploadedPath = path.resolve(UPLOAD_DIR, path.basename(req.file.filename));
@@ -1153,7 +1156,7 @@ app.post('/api/documents/upload', requireAuth, upload.single('file'), (req, res)
   const docId = `doc-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO uploaded_documents (id, owner_user_id, original_name, stored_name, mime_type, size_bytes, category, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
@@ -1176,13 +1179,13 @@ app.post('/api/documents/upload', requireAuth, upload.single('file'), (req, res)
   });
 });
 
-app.get('/api/documents/:id', requireAuth, (req, res) => {
-  const doc = db.prepare('SELECT * FROM uploaded_documents WHERE id = ?').get(req.params.id);
+app.get('/api/documents/:id', requireAuth, async (req, res) => {
+  const doc = await db.prepare('SELECT * FROM uploaded_documents WHERE id = ?').get(req.params.id);
   if (!doc) return res.status(404).json({ error: 'Document not found' });
 
   const isAdmin = req.user.role === 'admin';
   const isOwner = doc.owner_user_id === req.user.id;
-  const hasAppAccess = db
+  const hasAppAccess = await db
     .prepare(`
       SELECT id FROM startup_applications
       WHERE status != 'Withdrawn'
@@ -1191,14 +1194,14 @@ app.get('/api/documents/:id', requireAuth, (req, res) => {
         )) AND (founder_user_id = ? OR investor_user_id = ?)
     `)
     .get(doc.id, doc.id, doc.id, doc.id, doc.id, req.user.id, req.user.id);
-  const hasAssignmentAccess = db
+  const hasAssignmentAccess = await db
     .prepare(`
       SELECT id FROM assignments
       WHERE (attachment_doc_id = ? OR submission_doc_id = ?)
         AND (founder_user_id = ? OR investor_user_id = ?)
     `)
     .get(doc.id, doc.id, req.user.id, req.user.id);
-  const hasOfferAccess = db
+  const hasOfferAccess = await db
     .prepare(`
       SELECT id FROM investment_offers
       WHERE attachment_doc_id = ? AND (founder_user_id = ? OR investor_user_id = ?)
@@ -1312,12 +1315,12 @@ function serializeFounderStory(row, { admin = false } = {}) {
   };
 }
 
-function getFounderStoryRow(id) {
-  return db.prepare('SELECT * FROM founder_stories WHERE id = ?').get(id);
+async function getFounderStoryRow(id) {
+  return await db.prepare('SELECT * FROM founder_stories WHERE id = ?').get(id);
 }
 
 async function removeFounderMediaDoc(docId) {
-  const doc = db
+  const doc = await db
     .prepare('SELECT stored_name, gridfs_file_id FROM uploaded_documents WHERE id = ?')
     .get(docId);
   if (!doc) return;
@@ -1335,12 +1338,12 @@ async function removeFounderMediaDoc(docId) {
       // ignore cleanup error
     }
   }
-  db.prepare('DELETE FROM uploaded_documents WHERE id = ?').run(docId);
+  await db.prepare('DELETE FROM uploaded_documents WHERE id = ?').run(docId);
 }
 
-function resolveFounderMediaDoc(docId, expectedCategory) {
+async function resolveFounderMediaDoc(docId, expectedCategory) {
   if (!docId) return null;
-  return db
+  return await db
     .prepare('SELECT id, category, mime_type, size_bytes, stored_name FROM uploaded_documents WHERE id = ? AND category = ?')
     .get(docId, expectedCategory);
 }
@@ -1458,8 +1461,8 @@ function validateFounderMedia(normalized, res) {
 }
 
 // Public: only published stories, with no admin/internal fields.
-app.get('/api/founder-stories', (req, res) => {
-  const rows = db
+app.get('/api/founder-stories', async (req, res) => {
+  const rows = await db
     .prepare(`
       SELECT * FROM founder_stories
       WHERE is_published = 1
@@ -1491,7 +1494,7 @@ function parseFounderMediaRange(range, fileSize) {
 
 // Public media stream: only files referenced by a published story.
 app.get('/api/founder-stories/media/:docId', async (req, res) => {
-  const doc = db
+  const doc = await db
     .prepare(`
       SELECT d.* FROM uploaded_documents d
       INNER JOIN founder_stories f
@@ -1620,7 +1623,7 @@ app.post(
       fs.writeFileSync(path.resolve(UPLOAD_DIR, storedName), req.file.buffer);
     }
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO uploaded_documents (id, owner_user_id, original_name, stored_name, mime_type, size_bytes, category, gridfs_file_id, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -1656,21 +1659,21 @@ app.post(
   }
 );
 
-app.get('/api/admin/founder-stories', requireAuth, requireRole('admin'), (req, res) => {
-  const rows = db
+app.get('/api/admin/founder-stories', requireAuth, requireRole('admin'), async (req, res) => {
+  const rows = await db
     .prepare('SELECT * FROM founder_stories ORDER BY display_order ASC, created_at ASC')
     .all();
   res.json({ stories: rows.map((row) => serializeFounderStory(row, { admin: true })) });
 });
 
-app.post('/api/admin/founder-stories', requireAuth, requireRole('admin'), (req, res) => {
+app.post('/api/admin/founder-stories', requireAuth, requireRole('admin'), async (req, res) => {
   const input = normalizeFounderStoryInput(req.body);
   if (!input.title) return res.status(400).json({ error: 'A story title is required.' });
   if (!validateFounderMedia(input, res)) return;
 
   const id = `story-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO founder_stories (
       id, founder_name, startup_name, title, description, category, tags_json,
       video_doc_id, thumbnail_doc_id, instagram_url, external_video_url, thumbnail_url,
@@ -1709,13 +1712,13 @@ app.post('/api/admin/founder-stories', requireAuth, requireRole('admin'), (req, 
   res.status(201).json({ story: serializeFounderStory(getFounderStoryRow(id), { admin: true }) });
 });
 
-app.patch('/api/admin/founder-stories/reorder', requireAuth, requireRole('admin'), (req, res) => {
+app.patch('/api/admin/founder-stories/reorder', requireAuth, requireRole('admin'), async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => typeof id === 'string') : [];
   if (!ids.length) return res.status(400).json({ error: 'Provide an ordered list of story IDs.' });
 
-  const update = db.prepare('UPDATE founder_stories SET display_order = ?, updated_at = ? WHERE id = ?');
+  const update = await db.prepare('UPDATE founder_stories SET display_order = ?, updated_at = ? WHERE id = ?');
   const now = new Date().toISOString();
-  ids.forEach((id, index) => update.run(index, now, id));
+  for (let index = 0; index < ids.length; index++) await update.run(index, now, ids[index]);
 
   recordAudit({
     actorUserId: req.user.id,
@@ -1726,7 +1729,7 @@ app.patch('/api/admin/founder-stories/reorder', requireAuth, requireRole('admin'
     metadata: { count: ids.length },
   });
 
-  const rows = db.prepare('SELECT * FROM founder_stories ORDER BY display_order ASC, created_at ASC').all();
+  const rows = await db.prepare('SELECT * FROM founder_stories ORDER BY display_order ASC, created_at ASC').all();
   res.json({ stories: rows.map((row) => serializeFounderStory(row, { admin: true })) });
 });
 
@@ -1738,7 +1741,7 @@ app.patch('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), a
   if (!input.title) return res.status(400).json({ error: 'A story title is required.' });
   if (!validateFounderMedia(input, res)) return;
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE founder_stories SET
       founder_name = ?, startup_name = ?, title = ?, description = ?, category = ?, tags_json = ?,
       video_doc_id = ?, thumbnail_doc_id = ?, instagram_url = ?, external_video_url = ?, thumbnail_url = ?,
@@ -1788,11 +1791,11 @@ app.delete('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), 
   const existing = getFounderStoryRow(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
 
-  db.prepare('DELETE FROM founder_stories WHERE id = ?').run(existing.id);
+  await db.prepare('DELETE FROM founder_stories WHERE id = ?').run(existing.id);
 
   // Remove media rows/files only when no other story still references them.
   for (const docId of [existing.video_doc_id, existing.thumbnail_doc_id].filter(Boolean)) {
-    const stillUsed = db
+    const stillUsed = await db
       .prepare('SELECT 1 FROM founder_stories WHERE video_doc_id = ? OR thumbnail_doc_id = ? LIMIT 1')
       .get(docId, docId);
     if (stillUsed) continue;
@@ -1820,12 +1823,12 @@ app.post('/api/network/requests', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Target type, target ID, and topic are required.' });
   }
   const table = targetType === 'mentor' ? 'mentors' : 'experts';
-  const target = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(targetId);
+  const target = await db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(targetId);
   if (!target) return res.status(404).json({ error: `${targetType} not found.` });
 
   const id = `req-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO mentorship_requests (id, target_type, target_id, requester_user_id, topic, requirements, preferred_time, status, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'Requested', ?, ?)
   `).run(id, targetType, targetId, req.user.id, topic.trim(), requirements.trim(), preferredTime.trim(), now, now);
@@ -1844,11 +1847,11 @@ app.post('/api/network/requests', requireAuth, async (req, res) => {
   });
 });
 
-app.get('/api/network/workspace', requireAuth, requireRole('mentor', 'expert'), (req, res) => {
+app.get('/api/network/workspace', requireAuth, requireRole('mentor', 'expert'), async (req, res) => {
   const table = req.user.role === 'mentor' ? 'mentors' : 'experts';
-  const profile = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).get(req.user.id);
+  const profile = await db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).get(req.user.id);
   const requests = profile
-    ? db
+    ? await db
       .prepare(`
           SELECT mr.*, u.full_name AS requester_name, u.email AS requester_email
           FROM mentorship_requests mr
@@ -1862,19 +1865,19 @@ app.get('/api/network/workspace', requireAuth, requireRole('mentor', 'expert'), 
   res.json({ profile, requests });
 });
 
-app.put('/api/network/profile', requireAuth, requireRole('mentor', 'expert'), (req, res) => {
+app.put('/api/network/profile', requireAuth, requireRole('mentor', 'expert'), async (req, res) => {
   const table = req.user.role === 'mentor' ? 'mentors' : 'experts';
-  const existing = db.prepare(`SELECT id FROM ${table} WHERE user_id = ?`).get(req.user.id);
+  const existing = await db.prepare(`SELECT id FROM ${table} WHERE user_id = ?`).get(req.user.id);
   if (!existing) return res.status(404).json({ error: 'Profile record not found.' });
 
   const { organization, expertise, industry, experienceYears, description, availability, linkedin, category } = req.body || {};
   if (req.user.role === 'expert') {
-    db.prepare(`
+    await db.prepare(`
       UPDATE experts SET organization = ?, expertise = ?, industry = ?, category = ?, experience_years = ?, description = ?, availability = ?, linkedin = ?
       WHERE id = ?
     `).run(organization || '', expertise || '', industry || '', category || 'Legal', experienceYears || '', description || '', availability || '', linkedin || '', existing.id);
   } else {
-    db.prepare(`
+    await db.prepare(`
       UPDATE mentors SET organization = ?, expertise = ?, industry = ?, experience_years = ?, description = ?, availability = ?, linkedin = ?
       WHERE id = ?
     `).run(organization || '', expertise || '', industry || '', experienceYears || '', description || '', availability || '', linkedin || '', existing.id);
@@ -1884,10 +1887,10 @@ app.put('/api/network/profile', requireAuth, requireRole('mentor', 'expert'), (r
 
 app.patch('/api/network/requests/:id', requireAuth, requireRole('mentor', 'expert'), async (req, res) => {
   const table = req.user.role === 'mentor' ? 'mentors' : 'experts';
-  const profile = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).get(req.user.id);
+  const profile = await db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`).get(req.user.id);
   if (!profile) return res.status(404).json({ error: 'Profile not found.' });
 
-  const requestRow = db
+  const requestRow = await db
     .prepare('SELECT * FROM mentorship_requests WHERE id = ? AND target_type = ? AND target_id = ?')
     .get(req.params.id, req.user.role, profile.id);
   if (!requestRow) return res.status(404).json({ error: 'Request not found.' });
@@ -1897,12 +1900,12 @@ app.patch('/api/network/requests/:id', requireAuth, requireRole('mentor', 'exper
     return res.status(400).json({ error: 'Invalid status.' });
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE mentorship_requests SET status = ?, meeting_link = ?, response_note = ?, updated_at = ?
     WHERE id = ?
   `).run(status, meetingLink.trim(), responseNote.trim(), new Date().toISOString(), requestRow.id);
 
-  const requester = db.prepare('SELECT * FROM users WHERE id = ?').get(requestRow.requester_user_id);
+  const requester = await db.prepare('SELECT * FROM users WHERE id = ?').get(requestRow.requester_user_id);
   if (requester) {
     await createNotificationAndEmail({
       userId: requester.id,
@@ -1919,12 +1922,12 @@ app.patch('/api/network/requests/:id', requireAuth, requireRole('mentor', 'exper
 // ------------------------------------------------------------------
 // FOUNDER WORKSPACE ENDPOINTS (RBAC: FOUNDER ONLY)
 // ------------------------------------------------------------------
-app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res) => {
-  const startupRow = db
+app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (req, res) => {
+  const startupRow = await db
     .prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 1')
     .get(req.user.id);
 
-  const applications = db
+  const applications = await db
     .prepare(`
       SELECT a.*, sp.name AS startup_name, u.full_name AS investor_name, ip.organization AS investor_org
       FROM startup_applications a
@@ -1935,14 +1938,14 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
       ORDER BY a.updated_at DESC
     `)
     .all(req.user.id)
-    .map((appRow) => ({
+    .map(async (appRow) => ({
       ...appRow,
-      history: db
+      history: await db
         .prepare("SELECT * FROM activity_history WHERE entity_type = 'application' AND entity_id = ? ORDER BY created_at DESC")
         .all(appRow.id),
     }));
 
-  const grantApplications = db
+  const grantApplications = await db
     .prepare(`
       SELECT ga.*, g.title AS grant_title, g.provider AS grant_provider, g.deadline AS grant_deadline, g.source_url AS grant_source_url
       FROM grant_applications ga
@@ -1952,12 +1955,12 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
     `)
     .all(req.user.id);
 
-  const savedGrantIds = db
+  const savedGrantIds = await db
     .prepare('SELECT grant_id FROM saved_grants WHERE user_id = ?')
     .all(req.user.id)
     .map((r) => r.grant_id);
 
-  const assignments = db
+  const assignments = await db
     .prepare(`
       SELECT asg.*, sp.name AS startup_name, u.full_name AS investor_name, ip.organization AS investor_org
       FROM assignments asg
@@ -1968,14 +1971,14 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
       ORDER BY asg.due_date ASC
     `)
     .all(req.user.id)
-    .map((asg) => ({
+    .map(async (asg) => ({
       ...asg,
-      comments: db
+      comments: await db
         .prepare('SELECT * FROM assignment_comments WHERE assignment_id = ? ORDER BY created_at ASC')
         .all(asg.id),
     }));
 
-  const meetings = db
+  const meetings = await db
     .prepare(`
       SELECT m.*, u.full_name AS investor_name, ip.organization AS investor_org
       FROM meetings m
@@ -1986,7 +1989,7 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
     `)
     .all(req.user.id);
 
-  const offers = db
+  const offers = await db
     .prepare(`
       SELECT o.*, sp.name AS startup_name, u.full_name AS investor_name, u.email AS investor_email, ip.organization AS investor_org
       FROM investment_offers o
@@ -1997,18 +2000,18 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
       ORDER BY o.updated_at DESC
     `)
     .all(req.user.id)
-    .map((o) => ({
+    .map(async (o) => ({
       ...o,
-      history: db
+      history: await db
         .prepare('SELECT * FROM offer_status_history WHERE offer_id = ? ORDER BY created_at DESC')
         .all(o.id),
     }));
 
-  const documents = db
+  const documents = await db
     .prepare('SELECT id, original_name, mime_type, size_bytes, category, created_at FROM uploaded_documents WHERE owner_user_id = ? ORDER BY created_at DESC')
     .all(req.user.id);
 
-  const mentorshipRequests = db
+  const mentorshipRequests = await db
     .prepare(`
       SELECT mr.*,
              COALESCE(m.name, e.name) AS target_name,
@@ -2021,11 +2024,11 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
     `)
     .all(req.user.id);
 
-  const notifications = db
+  const notifications = await db
     .prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30')
     .all(req.user.id);
 
-  const recentActivity = db
+  const recentActivity = await db
     .prepare(`
       SELECT * FROM activity_history
       WHERE actor_user_id = ? OR (entity_type = 'application' AND entity_id IN (SELECT id FROM startup_applications WHERE founder_user_id = ?))
@@ -2064,7 +2067,7 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), (req, res
   });
 });
 
-app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) => {
+app.put('/api/founder/startup', requireAuth, requireRole('founder'), async (req, res) => {
   const {
     name,
     logoUrl,
@@ -2108,7 +2111,7 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) 
   }
 
   const now = new Date().toISOString();
-  const existing = db
+  const existing = await db
     .prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ? LIMIT 1')
     .get(req.user.id);
 
@@ -2119,7 +2122,7 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) 
     : '';
 
   if (existing) {
-    db.prepare(`
+    await db.prepare(`
       UPDATE startup_profiles SET
         name = ?, logo_url = ?, logo_doc_id = COALESCE(?, logo_doc_id),
         short_description = ?, description = ?, website = ?, industry = ?, sub_industry = ?,
@@ -2179,12 +2182,12 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) 
       action: 'PROFILE_UPDATED',
       details: `Updated startup profile for ${name.trim()}`,
     });
-    const updated = db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(existing.id);
+    const updated = await db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(existing.id);
     return res.json({ startup: formatStartupRow(updated, true) });
   }
 
   const id = `stp-${crypto.randomUUID()}`;
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO startup_profiles (
       id, owner_user_id, name, logo_url, logo_doc_id, short_description, description, website,
       industry, sub_industry, state_id, state_name, headquarters, founding_year, legal_entity_type,
@@ -2233,25 +2236,25 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), (req, res) 
     now,
     now
   );
-  const created = db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(id);
+  const created = await db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(id);
   res.status(201).json({ startup: formatStartupRow(created, true) });
 });
 
 app.post('/api/founder/applications', requireAuth, requireRole('founder'), async (req, res) => {
   const { investorUserId, pitchNote, pitchDeckDocId, supportingDocId } = req.body || {};
-  const startup = db
+  const startup = await db
     .prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? LIMIT 1')
     .get(req.user.id);
   if (!startup) {
     return res.status(400).json({ error: 'Please complete your startup profile before applying.' });
   }
-  const investor = db
+  const investor = await db
     .prepare("SELECT * FROM users WHERE id = ? AND role = 'investor'")
     .get(investorUserId);
   if (!investor) return res.status(404).json({ error: 'Investor not found.' });
 
   // Prevent duplicate active applications to the same investor
-  const duplicate = db
+  const duplicate = await db
     .prepare(`
       SELECT id, status FROM startup_applications
       WHERE startup_id = ? AND investor_user_id = ? AND status NOT IN ('Withdrawn', 'Rejected')
@@ -2265,7 +2268,7 @@ app.post('/api/founder/applications', requireAuth, requireRole('founder'), async
 
   const id = `app-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO startup_applications (
       id, startup_id, founder_user_id, investor_user_id, status, pitch_note,
       pitch_deck_doc_id, supporting_doc_id, created_at, updated_at
@@ -2304,7 +2307,7 @@ app.post('/api/founder/applications', requireAuth, requireRole('founder'), async
 });
 
 app.post('/api/founder/applications/:id/respond', requireAuth, requireRole('founder'), async (req, res) => {
-  const appRow = db
+  const appRow = await db
     .prepare('SELECT * FROM startup_applications WHERE id = ? AND founder_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
@@ -2313,7 +2316,7 @@ app.post('/api/founder/applications/:id/respond', requireAuth, requireRole('foun
   if (!responseMessage?.trim()) return res.status(400).json({ error: 'Response message required.' });
 
   const now = new Date().toISOString();
-  db.prepare('UPDATE startup_applications SET founder_response_message = ?, updated_at = ? WHERE id = ?').run(
+  await db.prepare('UPDATE startup_applications SET founder_response_message = ?, updated_at = ? WHERE id = ?').run(
     responseMessage.trim(),
     now,
     appRow.id
@@ -2327,7 +2330,7 @@ app.post('/api/founder/applications/:id/respond', requireAuth, requireRole('foun
     details: responseMessage.trim(),
   });
 
-  const investor = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.investor_user_id);
+  const investor = await db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.investor_user_id);
   if (investor) {
     await createNotificationAndEmail({
       userId: investor.id,
@@ -2340,8 +2343,8 @@ app.post('/api/founder/applications/:id/respond', requireAuth, requireRole('foun
   res.json({ ok: true });
 });
 
-app.patch('/api/founder/applications/:id/withdraw', requireAuth, requireRole('founder'), (req, res) => {
-  const appRow = db
+app.patch('/api/founder/applications/:id/withdraw', requireAuth, requireRole('founder'), async (req, res) => {
+  const appRow = await db
     .prepare('SELECT * FROM startup_applications WHERE id = ? AND founder_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
@@ -2349,7 +2352,7 @@ app.patch('/api/founder/applications/:id/withdraw', requireAuth, requireRole('fo
     return res.status(400).json({ error: `Cannot withdraw application in status ${appRow.status}.` });
   }
 
-  db.prepare("UPDATE startup_applications SET status = 'Withdrawn', updated_at = ? WHERE id = ?").run(
+  await db.prepare("UPDATE startup_applications SET status = 'Withdrawn', updated_at = ? WHERE id = ?").run(
     new Date().toISOString(),
     appRow.id
   );
@@ -2364,8 +2367,8 @@ app.patch('/api/founder/applications/:id/withdraw', requireAuth, requireRole('fo
   res.json({ ok: true, status: 'Withdrawn' });
 });
 
-app.post('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'), (req, res) => {
-  db.prepare('INSERT OR IGNORE INTO saved_grants (user_id, grant_id, saved_at) VALUES (?, ?, ?)').run(
+app.post('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'), async (req, res) => {
+  await db.prepare('INSERT OR IGNORE INTO saved_grants (user_id, grant_id, saved_at) VALUES (?, ?, ?)').run(
     req.user.id,
     req.params.grantId,
     new Date().toISOString()
@@ -2373,8 +2376,8 @@ app.post('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'
   res.json({ ok: true });
 });
 
-app.delete('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'), (req, res) => {
-  db.prepare('DELETE FROM saved_grants WHERE user_id = ? AND grant_id = ?').run(
+app.delete('/api/founder/grants/:grantId/save', requireAuth, requireRole('founder'), async (req, res) => {
+  await db.prepare('DELETE FROM saved_grants WHERE user_id = ? AND grant_id = ?').run(
     req.user.id,
     req.params.grantId
   );
@@ -2383,14 +2386,14 @@ app.delete('/api/founder/grants/:grantId/save', requireAuth, requireRole('founde
 
 app.post('/api/founder/grants/:grantId/apply', requireAuth, requireRole('founder'), async (req, res) => {
   const { statement, documentId } = req.body || {};
-  const grant = db.prepare('SELECT * FROM grants WHERE id = ?').get(req.params.grantId);
+  const grant = await db.prepare('SELECT * FROM grants WHERE id = ?').get(req.params.grantId);
   if (!grant) return res.status(404).json({ error: 'Grant not found' });
   if (!statement?.trim()) return res.status(400).json({ error: 'Application statement is required.' });
 
-  const startup = db.prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ? LIMIT 1').get(req.user.id);
+  const startup = await db.prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ? LIMIT 1').get(req.user.id);
   const id = `ga-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO grant_applications (id, grant_id, founder_user_id, startup_id, statement, document_id, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, 'Submitted', ?)
   `).run(id, grant.id, req.user.id, startup?.id || null, statement.trim(), documentId || null, now);
@@ -2407,7 +2410,7 @@ app.post('/api/founder/grants/:grantId/apply', requireAuth, requireRole('founder
 });
 
 app.post('/api/founder/assignments/:id/submit', requireAuth, requireRole('founder'), async (req, res) => {
-  const asg = db
+  const asg = await db
     .prepare('SELECT * FROM assignments WHERE id = ? AND founder_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!asg) return res.status(404).json({ error: 'Assignment not found.' });
@@ -2418,12 +2421,12 @@ app.post('/api/founder/assignments/:id/submit', requireAuth, requireRole('founde
   }
 
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE assignments SET submission_notes = ?, submission_doc_id = COALESCE(?, submission_doc_id), status = 'Submitted', updated_at = ?
     WHERE id = ? AND founder_user_id = ?
   `).run(submissionNotes?.trim() || '', submissionDocId || null, now, asg.id, req.user.id);
 
-  const investor = db.prepare('SELECT * FROM users WHERE id = ?').get(asg.investor_user_id);
+  const investor = await db.prepare('SELECT * FROM users WHERE id = ?').get(asg.investor_user_id);
   if (investor) {
     await createNotificationAndEmail({
       userId: investor.id,
@@ -2437,8 +2440,8 @@ app.post('/api/founder/assignments/:id/submit', requireAuth, requireRole('founde
   res.json({ ok: true, status: 'Submitted' });
 });
 
-app.post('/api/assignments/:id/comments', requireAuth, (req, res) => {
-  const asg = db.prepare('SELECT * FROM assignments WHERE id = ?').get(req.params.id);
+app.post('/api/assignments/:id/comments', requireAuth, async (req, res) => {
+  const asg = await db.prepare('SELECT * FROM assignments WHERE id = ?').get(req.params.id);
   if (!asg) return res.status(404).json({ error: 'Assignment not found.' });
   if (asg.founder_user_id !== req.user.id && asg.investor_user_id !== req.user.id) {
     return res.status(403).json({ error: 'Unauthorized.' });
@@ -2448,7 +2451,7 @@ app.post('/api/assignments/:id/comments', requireAuth, (req, res) => {
 
   const id = `asc-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO assignment_comments (id, assignment_id, author_user_id, author_name, author_role, comment, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, asg.id, req.user.id, req.user.full_name, req.user.role, comment.trim(), now);
@@ -2456,7 +2459,7 @@ app.post('/api/assignments/:id/comments', requireAuth, (req, res) => {
 });
 
 app.patch('/api/founder/meetings/:id', requireAuth, requireRole('founder'), async (req, res) => {
-  const mtg = db
+  const mtg = await db
     .prepare('SELECT * FROM meetings WHERE id = ? AND founder_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!mtg) return res.status(404).json({ error: 'Meeting not found.' });
@@ -2466,7 +2469,7 @@ app.patch('/api/founder/meetings/:id', requireAuth, requireRole('founder'), asyn
     return res.status(400).json({ error: 'Invalid founder meeting response.' });
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE meetings
     SET status = COALESCE(?, status),
         reschedule_note = COALESCE(?, reschedule_note),
@@ -2476,7 +2479,7 @@ app.patch('/api/founder/meetings/:id', requireAuth, requireRole('founder'), asyn
   `).run(status || null, rescheduleNote?.trim() || null, notes?.trim() || null, status || null, status || null, mtg.id);
 
   if (status) {
-    const investor = db.prepare('SELECT * FROM users WHERE id = ?').get(mtg.investor_user_id);
+    const investor = await db.prepare('SELECT * FROM users WHERE id = ?').get(mtg.investor_user_id);
     if (investor) {
       await createNotificationAndEmail({
         userId: investor.id,
@@ -2492,7 +2495,7 @@ app.patch('/api/founder/meetings/:id', requireAuth, requireRole('founder'), asyn
 });
 
 app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async (req, res) => {
-  const offer = db
+  const offer = await db
     .prepare("SELECT * FROM investment_offers WHERE id = ? AND founder_user_id = ? AND status != 'Draft'")
     .get(req.params.id, req.user.id);
   if (!offer) return res.status(404).json({ error: 'Offer not found.' });
@@ -2510,7 +2513,7 @@ app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async 
 
   const nextStatus = mapStatus[action];
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE investment_offers
     SET status = ?, founder_response_note = ?, founder_signature_name = COALESCE(?, founder_signature_name), updated_at = ?
     WHERE id = ?
@@ -2522,7 +2525,7 @@ app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async 
     offer.id
   );
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO offer_status_history (id, offer_id, status, actor_user_id, note, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(
@@ -2535,14 +2538,14 @@ app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async 
   );
 
   if (offer.application_id && (action === 'accept' || action === 'decline')) {
-    db.prepare('UPDATE startup_applications SET status = ?, updated_at = ? WHERE id = ?').run(
+    await db.prepare('UPDATE startup_applications SET status = ?, updated_at = ? WHERE id = ?').run(
       action === 'accept' ? 'Accepted' : 'Rejected',
       now,
       offer.application_id
     );
   }
 
-  const investor = db.prepare('SELECT * FROM users WHERE id = ?').get(offer.investor_user_id);
+  const investor = await db.prepare('SELECT * FROM users WHERE id = ?').get(offer.investor_user_id);
   if (investor) {
     await createNotificationAndEmail({
       userId: investor.id,
@@ -2560,10 +2563,10 @@ app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async 
 // ------------------------------------------------------------------
 // INVESTOR WORKSPACE ENDPOINTS (RBAC: INVESTOR ONLY)
 // ------------------------------------------------------------------
-app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, res) => {
-  const profile = db.prepare('SELECT * FROM investor_profiles WHERE user_id = ?').get(req.user.id);
+app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (req, res) => {
+  const profile = await db.prepare('SELECT * FROM investor_profiles WHERE user_id = ?').get(req.user.id);
 
-  const applications = db
+  const applications = await db
     .prepare(`
       SELECT a.*,
              sp.name AS startup_name, sp.industry AS startup_industry, sp.sub_industry AS startup_sub_industry,
@@ -2581,22 +2584,22 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, r
       ORDER BY a.updated_at DESC
     `)
     .all(req.user.id)
-    .map((appRow) => ({
+    .map(async (appRow) => ({
       ...appRow,
       teamMembers: JSON.parse(appRow.startup_team_json || '[]'),
-      tags: db
+      tags: await db
         .prepare('SELECT id, tag, source, approved FROM tags WHERE application_id = ? OR startup_id = ?')
         .all(appRow.id, appRow.startup_id),
-      history: db
+      history: await db
         .prepare("SELECT * FROM activity_history WHERE entity_type = 'application' AND entity_id = ? ORDER BY created_at DESC")
         .all(appRow.id),
     }));
 
-  const shortlists = db
+  const shortlists = await db
     .prepare('SELECT * FROM shortlists WHERE investor_user_id = ? ORDER BY created_at DESC')
     .all(req.user.id)
-    .map((sl) => {
-      const items = db
+    .map(async (sl) => {
+      const items = await db
         .prepare(`
           SELECT si.private_notes, si.added_at, sp.*
           FROM shortlist_items si
@@ -2613,7 +2616,7 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, r
       return { ...sl, items };
     });
 
-  const offers = db
+  const offers = await db
     .prepare(`
       SELECT o.*, sp.name AS startup_name, u.full_name AS founder_name, u.email AS founder_email
       FROM investment_offers o
@@ -2623,14 +2626,14 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, r
       ORDER BY o.updated_at DESC
     `)
     .all(req.user.id)
-    .map((o) => ({
+    .map(async (o) => ({
       ...o,
-      history: db
+      history: await db
         .prepare('SELECT * FROM offer_status_history WHERE offer_id = ? ORDER BY created_at DESC')
         .all(o.id),
     }));
 
-  const assignments = db
+  const assignments = await db
     .prepare(`
       SELECT asg.*, sp.name AS startup_name, u.full_name AS founder_name
       FROM assignments asg
@@ -2640,14 +2643,14 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, r
       ORDER BY asg.due_date ASC
     `)
     .all(req.user.id)
-    .map((asg) => ({
+    .map(async (asg) => ({
       ...asg,
-      comments: db
+      comments: await db
         .prepare('SELECT * FROM assignment_comments WHERE assignment_id = ? ORDER BY created_at ASC')
         .all(asg.id),
     }));
 
-  const meetings = db
+  const meetings = await db
     .prepare(`
       SELECT m.*, sp.name AS startup_name, u.full_name AS founder_name, u.email AS founder_email
       FROM meetings m
@@ -2658,16 +2661,16 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, r
     `)
     .all(req.user.id);
 
-  const aiConversations = db
+  const aiConversations = await db
     .prepare('SELECT * FROM ai_conversations WHERE user_id = ? ORDER BY created_at DESC LIMIT 20')
     .all(req.user.id)
     .map((r) => ({ ...r, response: JSON.parse(r.response_json || '{}') }));
 
-  const notifications = db
+  const notifications = await db
     .prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30')
     .all(req.user.id);
 
-  const recentActivity = db
+  const recentActivity = await db
     .prepare(`
       SELECT * FROM activity_history
       WHERE actor_user_id = ? OR (entity_type = 'application' AND entity_id IN (SELECT id FROM startup_applications WHERE investor_user_id = ?))
@@ -2710,7 +2713,7 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), (req, r
   });
 });
 
-app.put('/api/investor/profile', requireAuth, requireRole('investor'), (req, res) => {
+app.put('/api/investor/profile', requireAuth, requireRole('investor'), async (req, res) => {
   const {
     organization,
     investorType,
@@ -2723,9 +2726,21 @@ app.put('/api/investor/profile', requireAuth, requireRole('investor'), (req, res
     investmentPreferences,
     linkedin,
     investmentExperience,
+    bio,
+    preferredLocations,
+    contactPreferences,
+    fullName,
   } = req.body || {};
 
-  db.prepare(`
+  if (fullName !== undefined && !String(fullName).trim()) {
+    return res.status(400).json({ error: 'Name cannot be empty.' });
+  }
+  if (fullName !== undefined) {
+    await db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(String(fullName).trim(), req.user.id);
+  }
+
+  const safeWebsite = website !== undefined ? (/^https?:\/\//i.test(String(website).trim()) || !String(website).trim() ? String(website).trim() : `https://${String(website).trim()}`) : null;
+  await db.prepare(`
     UPDATE investor_profiles
     SET organization = COALESCE(?, organization),
         investor_type = COALESCE(?, investor_type),
@@ -2733,28 +2748,34 @@ app.put('/api/investor/profile', requireAuth, requireRole('investor'), (req, res
         location = COALESCE(?, location),
         preferred_industries_json = COALESCE(?, preferred_industries_json),
         investment_stages_json = COALESCE(?, investment_stages_json),
+        preferred_locations_json = COALESCE(?, preferred_locations_json),
         investment_range = COALESCE(?, investment_range),
         portfolio_info = COALESCE(?, portfolio_info),
         investment_preferences = COALESCE(?, investment_preferences),
         linkedin = COALESCE(?, linkedin),
-        investment_experience = COALESCE(?, investment_experience)
+        investment_experience = COALESCE(?, investment_experience),
+        bio = COALESCE(?, bio),
+        contact_preferences = COALESCE(?, contact_preferences)
     WHERE user_id = ?
   `).run(
     organization !== undefined ? String(organization).trim() : null,
     investorType !== undefined ? String(investorType).trim() : null,
-    website !== undefined ? String(website).trim() : null,
+    safeWebsite,
     location !== undefined ? String(location).trim() : null,
     Array.isArray(preferredIndustries) ? JSON.stringify(preferredIndustries) : null,
     Array.isArray(investmentStages) ? JSON.stringify(investmentStages) : null,
+    Array.isArray(preferredLocations) ? JSON.stringify(preferredLocations) : null,
     investmentRange !== undefined ? String(investmentRange).trim() : null,
     portfolioInfo !== undefined ? String(portfolioInfo).trim() : null,
     investmentPreferences !== undefined ? String(investmentPreferences).trim() : null,
     linkedin !== undefined ? String(linkedin).trim() : null,
     investmentExperience !== undefined ? String(investmentExperience).trim() : null,
+    bio !== undefined ? String(bio).trim() : null,
+    contactPreferences !== undefined ? String(contactPreferences).trim() : null,
     req.user.id
   );
 
-  const updated = db.prepare('SELECT * FROM investor_profiles WHERE user_id = ?').get(req.user.id);
+  const updated = await db.prepare('SELECT * FROM investor_profiles WHERE user_id = ?').get(req.user.id);
   res.json({
     profile: updated
       ? {
@@ -2767,7 +2788,7 @@ app.put('/api/investor/profile', requireAuth, requireRole('investor'), (req, res
 });
 
 app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor'), async (req, res) => {
-  const appRow = db
+  const appRow = await db
     .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
@@ -2794,7 +2815,7 @@ app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor')
   const nextStatus = status || appRow.status;
   const now = new Date().toISOString();
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE startup_applications
     SET status = ?, decision_reason = COALESCE(?, decision_reason),
         internal_notes = COALESCE(?, internal_notes), updated_at = ?
@@ -2818,8 +2839,8 @@ app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor')
   });
 
   if (status && status !== appRow.status) {
-    const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
-    const startup = db.prepare('SELECT name FROM startup_profiles WHERE id = ?').get(appRow.startup_id);
+    const founder = await db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
+    const startup = await db.prepare('SELECT name FROM startup_profiles WHERE id = ?').get(appRow.startup_id);
     if (founder) {
       await createNotificationAndEmail({
         userId: founder.id,
@@ -2836,7 +2857,7 @@ app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor')
 });
 
 app.post('/api/investor/applications/:id/request-info', requireAuth, requireRole('investor'), async (req, res) => {
-  const appRow = db
+  const appRow = await db
     .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
@@ -2845,7 +2866,7 @@ app.post('/api/investor/applications/:id/request-info', requireAuth, requireRole
   if (!message?.trim()) return res.status(400).json({ error: 'Information request message required.' });
 
   const now = new Date().toISOString();
-  db.prepare('UPDATE startup_applications SET info_request_message = ?, updated_at = ? WHERE id = ?').run(
+  await db.prepare('UPDATE startup_applications SET info_request_message = ?, updated_at = ? WHERE id = ?').run(
     message.trim(),
     now,
     appRow.id
@@ -2859,8 +2880,8 @@ app.post('/api/investor/applications/:id/request-info', requireAuth, requireRole
     details: message.trim(),
   });
 
-  const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
-  const startup = db.prepare('SELECT name FROM startup_profiles WHERE id = ?').get(appRow.startup_id);
+  const founder = await db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
+  const startup = await db.prepare('SELECT name FROM startup_profiles WHERE id = ?').get(appRow.startup_id);
   if (founder) {
     await createNotificationAndEmail({
       userId: founder.id,
@@ -2874,12 +2895,12 @@ app.post('/api/investor/applications/:id/request-info', requireAuth, requireRole
 });
 
 // Shortlist CRUD + Export
-app.post('/api/investor/shortlists', requireAuth, requireRole('investor'), (req, res) => {
+app.post('/api/investor/shortlists', requireAuth, requireRole('investor'), async (req, res) => {
   const { name } = req.body || {};
   if (!name?.trim()) return res.status(400).json({ error: 'Shortlist name required.' });
   const id = `sl-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare('INSERT INTO shortlists (id, investor_user_id, name, created_at) VALUES (?, ?, ?, ?)').run(
+  await db.prepare('INSERT INTO shortlists (id, investor_user_id, name, created_at) VALUES (?, ?, ?, ?)').run(
     id,
     req.user.id,
     name.trim(),
@@ -2888,8 +2909,8 @@ app.post('/api/investor/shortlists', requireAuth, requireRole('investor'), (req,
   res.status(201).json({ id, name: name.trim(), items: [] });
 });
 
-app.post('/api/investor/shortlists/:id/items', requireAuth, requireRole('investor'), (req, res) => {
-  const sl = db
+app.post('/api/investor/shortlists/:id/items', requireAuth, requireRole('investor'), async (req, res) => {
+  const sl = await db
     .prepare('SELECT * FROM shortlists WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!sl) return res.status(404).json({ error: 'Shortlist not found.' });
@@ -2899,21 +2920,21 @@ app.post('/api/investor/shortlists/:id/items', requireAuth, requireRole('investo
   if (idsToAdd.length === 0) return res.status(400).json({ error: 'No startupId provided.' });
 
   const now = new Date().toISOString();
-  const stmt = db.prepare(`
+  const stmt = await db.prepare(`
     INSERT OR IGNORE INTO shortlist_items (shortlist_id, startup_id, private_notes, added_at)
     VALUES (?, ?, ?, ?)
   `);
-  for (const sid of idsToAdd) stmt.run(sl.id, sid, privateNotes, now);
+  for (const sid of idsToAdd) await stmt.run(sl.id, sid, privateNotes, now);
   res.status(201).json({ ok: true });
 });
 
-app.patch('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireRole('investor'), (req, res) => {
-  const sl = db
+app.patch('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireRole('investor'), async (req, res) => {
+  const sl = await db
     .prepare('SELECT * FROM shortlists WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!sl) return res.status(404).json({ error: 'Shortlist not found.' });
 
-  db.prepare('UPDATE shortlist_items SET private_notes = ? WHERE shortlist_id = ? AND startup_id = ?').run(
+  await db.prepare('UPDATE shortlist_items SET private_notes = ? WHERE shortlist_id = ? AND startup_id = ?').run(
     req.body?.privateNotes || '',
     sl.id,
     req.params.startupId
@@ -2921,23 +2942,23 @@ app.patch('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireR
   res.json({ ok: true });
 });
 
-app.delete('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireRole('investor'), (req, res) => {
-  const sl = db
+app.delete('/api/investor/shortlists/:id/items/:startupId', requireAuth, requireRole('investor'), async (req, res) => {
+  const sl = await db
     .prepare('SELECT * FROM shortlists WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!sl) return res.status(404).json({ error: 'Shortlist not found.' });
 
-  db.prepare('DELETE FROM shortlist_items WHERE shortlist_id = ? AND startup_id = ?').run(sl.id, req.params.startupId);
+  await db.prepare('DELETE FROM shortlist_items WHERE shortlist_id = ? AND startup_id = ?').run(sl.id, req.params.startupId);
   res.json({ ok: true });
 });
 
-app.get('/api/investor/shortlists/:id/export', requireAuth, requireRole('investor'), (req, res) => {
-  const sl = db
+app.get('/api/investor/shortlists/:id/export', requireAuth, requireRole('investor'), async (req, res) => {
+  const sl = await db
     .prepare('SELECT * FROM shortlists WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!sl) return res.status(404).json({ error: 'Shortlist not found.' });
 
-  const items = db
+  const items = await db
     .prepare(`
       SELECT sp.name, sp.industry, sp.headquarters, sp.state_name, sp.funding_stage, sp.website, sp.verification_status, si.private_notes, si.added_at
       FROM shortlist_items si
@@ -2987,7 +3008,7 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
     });
   }
 
-  const appRow = db
+  const appRow = await db
     .prepare(`
       SELECT a.*, sp.name AS startup_name, sp.industry AS startup_industry, sp.headquarters AS startup_hq,
              u.full_name AS founder_name, u.email AS founder_email
@@ -2999,7 +3020,7 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
     .get(applicationId, req.user.id);
   if (!appRow) return res.status(404).json({ error: 'Application not found in your workspace.' });
 
-  const investorProfile = db.prepare('SELECT organization FROM investor_profiles WHERE user_id = ?').get(req.user.id);
+  const investorProfile = await db.prepare('SELECT organization FROM investor_profiles WHERE user_id = ?').get(req.user.id);
   const id = `off-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const effectiveOfferDate = offerDate || now.slice(0, 10);
@@ -3050,8 +3071,8 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
     });
 
     offerRecord.status = 'Sent';
-    db.prepare("UPDATE startup_applications SET status = 'Offer Sent', updated_at = ? WHERE id = ?").run(now, appRow.id);
-    db.prepare(`
+    await db.prepare("UPDATE startup_applications SET status = 'Offer Sent', updated_at = ? WHERE id = ?").run(now, appRow.id);
+    await db.prepare(`
       INSERT INTO notifications (id, user_id, type, title, body, email_status, email_detail, is_read, created_at)
       VALUES (?, ?, 'offer_sent', ?, ?, ?, ?, 0, ?)
     `).run(
@@ -3065,7 +3086,7 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
     );
   }
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO investment_offers (
       id, application_id, startup_id, investor_user_id, founder_user_id,
       proposed_amount, currency, valuation, instrument_type, equity_terms,
@@ -3099,7 +3120,7 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
     now
   );
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO offer_status_history (id, offer_id, status, actor_user_id, note, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(
@@ -3121,14 +3142,14 @@ app.post('/api/investor/offers', requireAuth, requireRole('investor'), async (re
   });
 });
 
-app.patch('/api/investor/offers/:id/withdraw', requireAuth, requireRole('investor'), (req, res) => {
-  const offer = db
+app.patch('/api/investor/offers/:id/withdraw', requireAuth, requireRole('investor'), async (req, res) => {
+  const offer = await db
     .prepare('SELECT * FROM investment_offers WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!offer) return res.status(404).json({ error: 'Offer not found.' });
   const now = new Date().toISOString();
-  db.prepare("UPDATE investment_offers SET status = 'Withdrawn', updated_at = ? WHERE id = ?").run(now, offer.id);
-  db.prepare('INSERT INTO offer_status_history (id, offer_id, status, actor_user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+  await db.prepare("UPDATE investment_offers SET status = 'Withdrawn', updated_at = ? WHERE id = ?").run(now, offer.id);
+  await db.prepare('INSERT INTO offer_status_history (id, offer_id, status, actor_user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
     `osh-${crypto.randomUUID()}`,
     offer.id,
     'Withdrawn',
@@ -3140,7 +3161,7 @@ app.patch('/api/investor/offers/:id/withdraw', requireAuth, requireRole('investo
 });
 
 app.get('/api/offers/:id/pdf', requireAuth, async (req, res) => {
-  const offer = db
+  const offer = await db
     .prepare(`
       SELECT o.*,
              sp.name AS startup_name, sp.industry AS startup_industry, sp.headquarters AS startup_hq,
@@ -3186,14 +3207,14 @@ app.post('/api/investor/assignments', requireAuth, requireRole('investor'), asyn
   if (!applicationId || !title?.trim() || !description?.trim() || !dueDate) {
     return res.status(400).json({ error: 'Application, title, description, and due date are required.' });
   }
-  const appRow = db
+  const appRow = await db
     .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
     .get(applicationId, req.user.id);
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
 
   const id = `asg-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO assignments (
       id, application_id, startup_id, investor_user_id, founder_user_id,
       title, description, instructions, submission_requirements, priority, due_date,
@@ -3216,7 +3237,7 @@ app.post('/api/investor/assignments', requireAuth, requireRole('investor'), asyn
     now
   );
 
-  const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
+  const founder = await db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
   if (founder) {
     await createNotificationAndEmail({
       userId: founder.id,
@@ -3231,7 +3252,7 @@ app.post('/api/investor/assignments', requireAuth, requireRole('investor'), asyn
 });
 
 app.patch('/api/investor/assignments/:id', requireAuth, requireRole('investor'), async (req, res) => {
-  const asg = db
+  const asg = await db
     .prepare('SELECT * FROM assignments WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!asg) return res.status(404).json({ error: 'Assignment not found.' });
@@ -3241,13 +3262,13 @@ app.patch('/api/investor/assignments/:id', requireAuth, requireRole('investor'),
     return res.status(400).json({ error: 'Invalid assignment status.' });
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE assignments SET status = COALESCE(?, status), review_comments = COALESCE(?, review_comments), updated_at = ?
     WHERE id = ?
   `).run(status || null, reviewComments?.trim() || null, new Date().toISOString(), asg.id);
 
   if (status === 'Revision Requested' || status === 'Completed') {
-    const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(asg.founder_user_id);
+    const founder = await db.prepare('SELECT * FROM users WHERE id = ?').get(asg.founder_user_id);
     if (founder) {
       await createNotificationAndEmail({
         userId: founder.id,
@@ -3281,12 +3302,12 @@ app.post('/api/investor/meetings', requireAuth, requireRole('investor'), async (
   if (!applicationId || !title?.trim() || !scheduledAt) {
     return res.status(400).json({ error: 'Application, title, and date/time are required.' });
   }
-  const appRow = db
+  const appRow = await db
     .prepare('SELECT * FROM startup_applications WHERE id = ? AND investor_user_id = ?')
     .get(applicationId, req.user.id);
   if (!appRow) return res.status(404).json({ error: 'Application not found.' });
 
-  const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
+  const founder = await db.prepare('SELECT * FROM users WHERE id = ?').get(appRow.founder_user_id);
 
   let calendarResult = null;
   let effectiveLink = meetingLink.trim();
@@ -3305,7 +3326,7 @@ app.post('/api/investor/meetings', requireAuth, requireRole('investor'), async (
 
   const id = `mtg-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO meetings (
       id, application_id, startup_id, investor_user_id, founder_user_id,
       title, agenda, description, scheduled_at, timezone, duration_minutes,
@@ -3331,7 +3352,7 @@ app.post('/api/investor/meetings', requireAuth, requireRole('investor'), async (
     now
   );
 
-  db.prepare("UPDATE startup_applications SET status = 'Meeting Scheduled', updated_at = ? WHERE id = ? AND status IN ('Received', 'Under Review', 'Shortlisted')").run(
+  await db.prepare("UPDATE startup_applications SET status = 'Meeting Scheduled', updated_at = ? WHERE id = ? AND status IN ('Received', 'Under Review', 'Shortlisted')").run(
     now,
     appRow.id
   );
@@ -3351,13 +3372,13 @@ app.post('/api/investor/meetings', requireAuth, requireRole('investor'), async (
 });
 
 app.patch('/api/investor/meetings/:id', requireAuth, requireRole('investor'), async (req, res) => {
-  const mtg = db
+  const mtg = await db
     .prepare('SELECT * FROM meetings WHERE id = ? AND investor_user_id = ?')
     .get(req.params.id, req.user.id);
   if (!mtg) return res.status(404).json({ error: 'Meeting not found.' });
 
   const { status, scheduledAt, notes, attendanceStatus, meetingLink } = req.body || {};
-  db.prepare(`
+  await db.prepare(`
     UPDATE meetings
     SET status = COALESCE(?, status),
         scheduled_at = COALESCE(?, scheduled_at),
@@ -3368,7 +3389,7 @@ app.patch('/api/investor/meetings/:id', requireAuth, requireRole('investor'), as
   `).run(status || null, scheduledAt || null, notes?.trim() || null, attendanceStatus || null, meetingLink?.trim() || null, mtg.id);
 
   if (status || scheduledAt) {
-    const founder = db.prepare('SELECT * FROM users WHERE id = ?').get(mtg.founder_user_id);
+    const founder = await db.prepare('SELECT * FROM users WHERE id = ?').get(mtg.founder_user_id);
     if (founder) {
       await createNotificationAndEmail({
         userId: founder.id,
@@ -3385,13 +3406,13 @@ app.patch('/api/investor/meetings/:id', requireAuth, requireRole('investor'), as
 // ------------------------------------------------------------------
 // TAGS & STUDYLF AI (STRICT REAL LLM INTEGRATION)
 // ------------------------------------------------------------------
-app.post('/api/tags', requireAuth, (req, res) => {
+app.post('/api/tags', requireAuth, async (req, res) => {
   const { startupId, applicationId, tag, source = 'manual', approved = 1 } = req.body || {};
   if (!tag?.trim() || (!startupId && !applicationId)) {
     return res.status(400).json({ error: 'Tag and target startup/application are required.' });
   }
   const id = `tag-${crypto.randomUUID()}`;
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO tags (id, startup_id, application_id, tag, source, approved, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, startupId || null, applicationId || null, tag.trim(), source, approved ? 1 : 0, new Date().toISOString());
@@ -3399,9 +3420,9 @@ app.post('/api/tags', requireAuth, (req, res) => {
   res.status(201).json({ id, tag: tag.trim(), source, approved: Boolean(approved) });
 });
 
-app.patch('/api/tags/:id', requireAuth, (req, res) => {
+app.patch('/api/tags/:id', requireAuth, async (req, res) => {
   const { tag, approved } = req.body || {};
-  db.prepare('UPDATE tags SET tag = COALESCE(?, tag), approved = COALESCE(?, approved) WHERE id = ?').run(
+  await db.prepare('UPDATE tags SET tag = COALESCE(?, tag), approved = COALESCE(?, approved) WHERE id = ?').run(
     tag?.trim() || null,
     approved !== undefined ? (approved ? 1 : 0) : null,
     req.params.id
@@ -3409,8 +3430,8 @@ app.patch('/api/tags/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-app.delete('/api/tags/:id', requireAuth, (req, res) => {
-  db.prepare('DELETE FROM tags WHERE id = ?').run(req.params.id);
+app.delete('/api/tags/:id', requireAuth, async (req, res) => {
+  await db.prepare('DELETE FROM tags WHERE id = ?').run(req.params.id);
   res.json({ ok: true });
 });
 
@@ -3434,7 +3455,7 @@ app.post('/api/ai/assist', requireAuth, async (req, res) => {
     });
 
     const reportId = `air-${crypto.randomUUID()}`;
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO ai_analysis_reports (id, user_id, startup_id, application_id, report_type, ai_mode, summary, structured_json, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -3464,8 +3485,8 @@ app.post('/api/ai/assist', requireAuth, async (req, res) => {
   }
 });
 
-app.patch('/api/notifications/:id/read', requireAuth, (req, res) => {
-  db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(
+app.patch('/api/notifications/:id/read', requireAuth, async (req, res) => {
+  await db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(
     req.params.id,
     req.user.id
   );
@@ -3475,28 +3496,28 @@ app.patch('/api/notifications/:id/read', requireAuth, (req, res) => {
 // ------------------------------------------------------------------
 // ADMIN WORKSPACE & MODERATION (RBAC: ADMIN ONLY)
 // ------------------------------------------------------------------
-app.get('/api/admin/overview', requireAuth, requireRole('admin'), (req, res) => {
-  const users = db
+app.get('/api/admin/overview', requireAuth, requireRole('admin'), async (req, res) => {
+  const users = await db
     .prepare('SELECT id, full_name, email, role, email_verified, created_at FROM users ORDER BY created_at DESC')
     .all();
 
-  const startups = db
+  const startups = await db
     .prepare('SELECT * FROM startup_profiles ORDER BY is_reported DESC, is_verified ASC, updated_at DESC')
     .all()
     .map((s) => formatStartupRow(s, true));
 
-  const investors = db
+  const investors = await db
     .prepare(`
       SELECT u.id, u.full_name, u.email, ip.*
       FROM users u JOIN investor_profiles ip ON ip.user_id = u.id
     `)
     .all();
-  const mentors = db.prepare('SELECT * FROM mentors').all();
-  const experts = db.prepare('SELECT * FROM experts').all();
-  const grants = db.prepare('SELECT * FROM grants').all();
-  const dataSources = db.prepare('SELECT * FROM data_sources').all();
-  const emailLogs = db.prepare('SELECT * FROM email_logs ORDER BY created_at DESC LIMIT 50').all();
-  const auditLogs = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 50').all();
+  const mentors = await db.prepare('SELECT * FROM mentors').all();
+  const experts = await db.prepare('SELECT * FROM experts').all();
+  const grants = await db.prepare('SELECT * FROM grants').all();
+  const dataSources = await db.prepare('SELECT * FROM data_sources').all();
+  const emailLogs = await db.prepare('SELECT * FROM email_logs ORDER BY created_at DESC LIMIT 50').all();
+  const auditLogs = await db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 50').all();
 
   res.json({
     users,
@@ -3516,7 +3537,7 @@ app.get('/api/admin/overview', requireAuth, requireRole('admin'), (req, res) => 
   });
 });
 
-app.patch('/api/admin/startups/:id/verify', requireAuth, requireRole('admin'), (req, res) => {
+app.patch('/api/admin/startups/:id/verify', requireAuth, requireRole('admin'), async (req, res) => {
   const { status, note = '' } = req.body || {};
   if (!['Verified', 'Rejected'].includes(status)) {
     return res.status(400).json({ error: 'Status must be Verified or Rejected.' });
@@ -3525,7 +3546,7 @@ app.patch('/api/admin/startups/:id/verify', requireAuth, requireRole('admin'), (
   const isVerified = status === 'Verified' ? 1 : 0;
   const verificationStatus = status === 'Verified' ? 'Admin Verified' : 'Rejected';
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE startup_profiles
     SET is_verified = ?, verification_status = ?, verification_note = ?, last_verified_at = ?, is_reported = 0, updated_at = ?
     WHERE id = ?
@@ -3543,9 +3564,9 @@ app.patch('/api/admin/startups/:id/verify', requireAuth, requireRole('admin'), (
   res.json({ ok: true });
 });
 
-app.patch('/api/admin/investors/:userId/verify', requireAuth, requireRole('admin'), (req, res) => {
+app.patch('/api/admin/investors/:userId/verify', requireAuth, requireRole('admin'), async (req, res) => {
   const verified = req.body?.verified ? 1 : 0;
-  db.prepare('UPDATE investor_profiles SET is_verified = ? WHERE user_id = ?').run(verified, req.params.userId);
+  await db.prepare('UPDATE investor_profiles SET is_verified = ? WHERE user_id = ?').run(verified, req.params.userId);
   recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
@@ -3556,7 +3577,7 @@ app.patch('/api/admin/investors/:userId/verify', requireAuth, requireRole('admin
   res.json({ ok: true });
 });
 
-app.post('/api/admin/grants', requireAuth, requireRole('admin'), (req, res) => {
+app.post('/api/admin/grants', requireAuth, requireRole('admin'), async (req, res) => {
   const {
     title,
     provider,
@@ -3577,7 +3598,7 @@ app.post('/api/admin/grants', requireAuth, requireRole('admin'), (req, res) => {
   }
   const id = `grant-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO grants (
       id, title, provider, grant_type, support_summary, funding_amount, eligibility,
       industry, startup_stage, location_restriction, deadline, website, source_name,
@@ -3605,14 +3626,14 @@ app.post('/api/admin/grants', requireAuth, requireRole('admin'), (req, res) => {
   res.status(201).json({ id });
 });
 
-app.post('/api/admin/data-sources', requireAuth, requireRole('admin'), (req, res) => {
+app.post('/api/admin/data-sources', requireAuth, requireRole('admin'), async (req, res) => {
   const { sourceName, sourceUrl, provenanceType, limitations = '' } = req.body || {};
   if (!sourceName?.trim() || !sourceUrl?.trim() || !provenanceType?.trim()) {
     return res.status(400).json({ error: 'Source name, URL, and provenance type are required.' });
   }
   const now = new Date().toISOString();
   const id = `src-${crypto.randomUUID()}`;
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO data_sources (id, source_name, source_url, provenance_type, limitations, retrieved_at, last_verified_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, sourceName.trim(), sourceUrl.trim(), provenanceType.trim(), limitations.trim(), now, now.slice(0, 10));
@@ -3620,7 +3641,7 @@ app.post('/api/admin/data-sources', requireAuth, requireRole('admin'), (req, res
 });
 
 app.post('/api/admin/email-logs/:id/retry', requireAuth, requireRole('admin'), async (req, res) => {
-  const log = db.prepare('SELECT * FROM email_logs WHERE id = ?').get(req.params.id);
+  const log = await db.prepare('SELECT * FROM email_logs WHERE id = ?').get(req.params.id);
   if (!log) return res.status(404).json({ error: 'Email log not found.' });
   const retryRes = await sendTransactionalEmail({
     userId: log.user_id,
@@ -3629,7 +3650,7 @@ app.post('/api/admin/email-logs/:id/retry', requireAuth, requireRole('admin'), a
     subject: log.subject,
     text: `Retry delivery for ${log.subject}. Please check your STUDYLF workspace notifications for details.`,
   });
-  db.prepare('UPDATE email_logs SET attempt_count = attempt_count + 1, updated_at = ? WHERE id = ?').run(
+  await db.prepare('UPDATE email_logs SET attempt_count = attempt_count + 1, updated_at = ? WHERE id = ?').run(
     new Date().toISOString(),
     log.id
   );
@@ -3639,7 +3660,7 @@ app.post('/api/admin/email-logs/:id/retry', requireAuth, requireRole('admin'), a
 // ------------------------------------------------------------------
 // FIELD PROVENANCE (PROOF LADDER) & DPDPA PRIVACY CONTROLS
 // ------------------------------------------------------------------
-app.get('/api/provenance/:entityType/:entityId', (req, res) => {
+app.get('/api/provenance/:entityType/:entityId', async (req, res) => {
   const { entityType, entityId } = req.params;
   let isAdminOrOwner = false;
   const authHeader = req.headers.authorization || '';
@@ -3648,7 +3669,7 @@ app.get('/api/provenance/:entityType/:entityId', (req, res) => {
       const payload = verifyToken(authHeader.slice(7).trim());
       if (payload?.role === 'admin') isAdminOrOwner = true;
       if (!isAdminOrOwner && entityType === 'Startup') {
-        const owned = db
+        const owned = await db
           .prepare('SELECT id FROM startup_profiles WHERE id = ? AND owner_user_id = ?')
           .get(entityId, payload.sub);
         if (owned) isAdminOrOwner = true;
@@ -3659,10 +3680,10 @@ app.get('/api/provenance/:entityType/:entityId', (req, res) => {
   }
 
   const rows = isAdminOrOwner
-    ? db
+    ? await db
         .prepare('SELECT * FROM field_provenance WHERE entity_type = ? AND entity_id = ?')
         .all(entityType, entityId)
-    : db
+    : await db
         .prepare(
           "SELECT * FROM field_provenance WHERE entity_type = ? AND entity_id = ? AND visibility_scope = 'PUBLIC'"
         )
@@ -3671,7 +3692,7 @@ app.get('/api/provenance/:entityType/:entityId', (req, res) => {
   res.json({ provenance: rows });
 });
 
-app.post('/api/provenance', requireAuth, (req, res) => {
+app.post('/api/provenance', requireAuth, async (req, res) => {
   const {
     entityType,
     entityId,
@@ -3708,7 +3729,7 @@ app.post('/api/provenance', requireAuth, (req, res) => {
   // Ownership / RBAC check: non-admins may only update provenance for their own entity
   if (req.user.role !== 'admin') {
     if (entityType === 'Startup') {
-      const owned = db
+      const owned = await db
         .prepare('SELECT id FROM startup_profiles WHERE id = ? AND owner_user_id = ?')
         .get(entityId, req.user.id);
       if (!owned) {
@@ -3732,7 +3753,7 @@ app.post('/api/provenance', requireAuth, (req, res) => {
   const now = new Date().toISOString();
   const id = `prov-${crypto.randomUUID()}`;
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO field_provenance (
       id, entity_type, entity_id, field_name, proof_tier, verification_status,
       source_name, source_url, reporting_period, collected_at, last_checked_at,
@@ -3773,19 +3794,19 @@ app.post('/api/provenance', requireAuth, (req, res) => {
   res.status(201).json({ ok: true, entityType, entityId, fieldName, proofTier });
 });
 
-app.get('/api/privacy/consents', requireAuth, (req, res) => {
-  const consents = db
+app.get('/api/privacy/consents', requireAuth, async (req, res) => {
+  const consents = await db
     .prepare('SELECT * FROM consent_records WHERE user_id = ? ORDER BY granted_at DESC')
     .all(req.user.id);
   res.json({ consents });
 });
 
-app.post('/api/privacy/consents', requireAuth, (req, res) => {
+app.post('/api/privacy/consents', requireAuth, async (req, res) => {
   const { purpose, granted = true } = req.body || {};
   if (!purpose) return res.status(400).json({ error: 'Consent purpose is required.' });
   const now = new Date().toISOString();
   const id = `cons-${crypto.randomUUID()}`;
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO consent_records (id, user_id, purpose, granted, policy_version, granted_at, withdrawn_at)
     VALUES (?, ?, ?, ?, '2026.1', ?, ?)
   `).run(id, req.user.id, purpose, granted ? 1 : 0, now, granted ? null : now);
@@ -3802,14 +3823,17 @@ app.post('/api/privacy/consents', requireAuth, (req, res) => {
   res.status(201).json({ id, purpose, granted: Boolean(granted), timestamp: now });
 });
 
-app.get('/api/privacy/export', requireAuth, (req, res) => {
-  const user = db
+app.get('/api/privacy/export', requireAuth, async (req, res) => {
+  const user = await db
     .prepare('SELECT id, full_name, email, phone, role, created_at FROM users WHERE id = ?')
     .get(req.user.id);
-  const consents = db.prepare('SELECT * FROM consent_records WHERE user_id = ?').all(req.user.id);
-  const startups = db.prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ?').all(req.user.id);
+  const consents = await db.prepare('SELECT * FROM consent_records WHERE user_id = ?').all(req.user.id);
+  const startups = await db.prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ?').all(req.user.id);
   res.json({ exportedAt: new Date().toISOString(), user, consents, startups });
 });
+
+// Ecosystem platform workflows (messaging, scheduling, opportunity CMS, notifications)
+registerEcosystemRoutes(app, { audit: recordAudit, activity: recordActivity, formatStartupRow });
 
 // Error handler
 app.use((err, req, res, next) => {

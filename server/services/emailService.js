@@ -28,7 +28,7 @@ export function getEmailProviderConfig() {
   };
 }
 
-function logEmailAttempt({
+async function logEmailAttempt({
   userId = null,
   recipientEmail,
   eventType = 'notification',
@@ -40,7 +40,7 @@ function logEmailAttempt({
 }) {
   const id = `eml-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO email_logs (
       id, user_id, recipient_email, event_type, subject, provider, status,
       provider_message_id, error_message, attempt_count, created_at, updated_at
@@ -239,7 +239,7 @@ export async function createNotificationAndEmail({
   const id = `ntf-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO notifications (id, user_id, type, title, body, email_status, email_detail, is_read, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
   `).run(

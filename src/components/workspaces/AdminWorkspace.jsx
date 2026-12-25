@@ -3,266 +3,201 @@ import { ArrowLeft, CheckCircle2, LogOut, RefreshCw, ShieldCheck } from 'lucide-
 import { api } from '../../services/api';
 import { BrandLogo } from '../BrandLogo';
 import { FounderStoriesManager } from './FounderStoriesManager';
+import AdminDashboardPanel from './AdminDashboardPanel';
+import AdminOpportunitiesCMS from './AdminOpportunitiesCMS';
+import AdminApplicationsPanel from './AdminApplicationsPanel';
+import AdminApprovalsPanel from './AdminApprovalsPanel';
+import { EmptyNote, ErrorNote, LoadingNote, PanelHeader, StatusPill } from './WorkspaceBits';
 
-export function AdminWorkspace({ user, onCloseWorkspace, onSignOut }) {
+const TABS = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'opportunities', label: 'Opportunities CMS' },
+  { id: 'applications', label: 'Applications' },
+  { id: 'approvals', label: 'Approvals & Users' },
+  { id: 'stories', label: 'Founder Stories' },
+  { id: 'startups', label: 'Startup Verification' },
+  { id: 'sources', label: 'Data Sources' },
+  { id: 'email', label: 'Email Logs & Integrations' },
+  { id: 'audit', label: 'Audit Logs' },
+];
+
+export function AdminWorkspace({ user, onCloseWorkspace, onSignOut, onDataUpdated }) {
   const [data, setData] = useState(null);
-  const [tab, setTab] = useState('startups');
+  const [tab, setTab] = useState('dashboard');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await api.getAdminOverview();
       setData(res);
+    } catch (err) {
+      setError(err?.message || 'Unable to load admin overview.');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const notify = (msg) => {
     setFeedback(msg);
     setTimeout(() => setFeedback(''), 4500);
+    onDataUpdated?.();
   };
 
+  const navigateTab = (id) => setTab(id);
+
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#0E1012]">
-      <header className="sticky top-0 z-30 border-b border-[#DCDCD4] bg-white px-4 py-3 sm:px-6">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen sw-root" style={{ background: 'var(--bg)', color: 'var(--text)' }}>
+      <header className="sticky top-0 z-30 border-b bg-white px-3 py-3 sm:px-6" style={{ borderColor: 'var(--border)' }}>
+        <div className="sw-shell flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <BrandLogo />
             <span className="rounded-full bg-[#2F3CC8] px-2.5 py-0.5 text-xs font-semibold text-white">
               Admin &amp; Verification Console
             </span>
           </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onCloseWorkspace}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#DCDCD4] px-3 py-1.5 text-xs font-semibold"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Public Platform</span>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={onCloseWorkspace} className="sw-btn sw-btn-sm">
+              <ArrowLeft className="h-3.5 w-3.5" /> <span className="sw-hide-mobile">Public Platform</span>
             </button>
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#4E5258]"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
+            <button type="button" onClick={onSignOut} className="sw-btn sw-btn-sm">
+              <LogOut className="h-3.5 w-3.5" /> <span className="sw-hide-mobile">Sign Out</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-        {feedback && (
-          <div className="flex items-center gap-2 rounded-xl border border-[#2F3CC8]/30 bg-[#2F3CC8]/10 p-3 text-xs font-semibold text-[#2530A8]">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{feedback}</span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'startups', label: 'Startup Verification' },
-            { id: 'investors', label: 'Investor Verification' },
-            { id: 'stories', label: 'Founder Stories' },
-            { id: 'sources', label: 'Data Sources & Grants' },
-            { id: 'email', label: 'Email Logs & Integrations' },
-            { id: 'audit', label: 'Audit Logs' },
-          ].map((t) => (
+      <main className="sw-shell py-5 sm:py-7">
+        <div className="mb-5 flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: 'var(--border)' }}>
+          {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`rounded-lg px-3.5 py-2 text-xs font-semibold ${
-                tab === t.id ? 'bg-[#2F3CC8] text-white' : 'border border-[#DCDCD4] bg-white hover:border-[#2F3CC8]/35'
-              }`}
+              className={`sw-btn sw-btn-sm ${tab === t.id ? 'sw-btn-primary' : ''}`}
             >
               {t.label}
             </button>
           ))}
         </div>
 
-        {loading ? (
-          <p className="text-sm text-[#4E5258]">Loading admin overview...</p>
-        ) : (
-          <>
-            {tab === 'startups' && (
+        {feedback && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#2F3CC8]/30 bg-[#EEF0FC] p-3 text-xs font-semibold text-[#2530A8]">
+            <CheckCircle2 className="h-4 w-4 shrink-0" /> <span>{feedback}</span>
+          </div>
+        )}
+        <ErrorNote message={error} onRetry={load} />
+
+        {tab === 'dashboard' && <AdminDashboardPanel onNavigate={navigateTab} />}
+        {tab === 'opportunities' && <AdminOpportunitiesCMS onNotify={() => { notify('Opportunity catalogue updated.'); }} />}
+        {tab === 'applications' && <AdminApplicationsPanel />}
+        {tab === 'approvals' && <AdminApprovalsPanel />}
+        {tab === 'stories' && <FounderStoriesManager onNotify={notify} />}
+
+        {['startups', 'sources', 'email', 'audit'].includes(tab) && loading && <LoadingNote label="Loading admin overview…" />}
+
+        {tab === 'startups' && !loading && (
+          <div>
+            <PanelHeader eyebrow="Verification" title="Startup Verification" description="Review reported and self-submitted startup profiles." />
+            {(data?.startups || []).length === 0 ? <EmptyNote title="No startup profiles" /> : (
               <div className="space-y-3">
-                {(data?.startups || []).map((st) => (
-                  <div
-                    key={st.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCDCD4] bg-white p-4"
-                  >
-                    <div>
-                      <p className="font-bold text-[#0E1012]">
-                        {st.name} ({st.verificationStatus})
-                      </p>
-                      <p className="text-xs text-[#4E5258]">
+                {data.startups.map((st) => (
+                  <div key={st.id} className="sw-card flex flex-wrap items-start justify-between gap-3 p-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[14px] font-semibold sw-wrap">{st.name}</p>
+                        <StatusPill status={st.verificationStatus} />
+                      </div>
+                      <p className="mt-1 text-[12px] sw-wrap" style={{ color: 'var(--text-muted)' }}>
                         {st.industry} · {st.location} · Source: {st.sourceName}
                       </p>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await api.verifyStartupAdmin(st.id, 'Verified', 'Verified by admin');
-                          await load();
-                          notify(`${st.name} verified.`);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#2F3CC8] px-3 py-1.5 text-xs font-semibold text-white"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>Verify</span>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="sw-btn sw-btn-sm sw-btn-accent" onClick={async () => { await api.verifyStartupAdmin(st.id, 'Verified', 'Verified by admin'); await load(); notify(`${st.name} verified.`); }}>
+                        <ShieldCheck className="h-3.5 w-3.5" /> Verify
                       </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await api.verifyStartupAdmin(st.id, 'Rejected', 'Rejected by admin');
-                          await load();
-                        }}
-                        className="rounded-lg border border-[#DCDCD4] px-3 py-1.5 text-xs font-semibold text-[#4E5258]"
-                      >
-                        Reject
-                      </button>
+                      <button type="button" className="sw-btn sw-btn-sm" onClick={async () => { await api.verifyStartupAdmin(st.id, 'Rejected', 'Rejected by admin'); await load(); }}>Reject</button>
                     </div>
                   </div>
                 ))}
               </div>
             )}
+          </div>
+        )}
 
-            {tab === 'investors' && (
-              <div className="space-y-3">
-                {(data?.investors || []).map((inv) => (
-                  <div
-                    key={inv.id}
-                    className="flex items-center justify-between rounded-xl border border-[#DCDCD4] bg-white p-4"
-                  >
-                    <div>
-                      <p className="font-bold">
-                        {inv.organization || inv.full_name} ({inv.investor_type})
-                      </p>
-                      <p className="text-xs text-[#4E5258]">{inv.email}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await api.verifyInvestorAdmin(inv.id, !inv.is_verified);
-                        await load();
-                      }}
-                      className="rounded-lg bg-[#0E1012] px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      {inv.is_verified ? 'Unverify' : 'Verify Investor'}
-                    </button>
-                  </div>
+        {tab === 'sources' && !loading && (
+          <div className="sw-card p-4 sm:p-5">
+            <h3 className="mb-3 font-serif text-xl">Registered Public Data Sources</h3>
+            {(data?.dataSources || []).length === 0 ? <EmptyNote title="No registered data sources" /> : (
+              <ul className="space-y-2.5">
+                {data.dataSources.map((src) => (
+                  <li key={src.id} className="rounded-lg p-3 text-[12.5px]" style={{ background: 'var(--bg)' }}>
+                    <p className="sw-wrap"><strong>{src.source_name}</strong> ({src.provenance_type}) — <span className="sw-wrap">{src.source_url}</span></p>
+                    <p className="mt-1 sw-wrap" style={{ color: 'var(--text-muted)' }}>Limitations: {src.limitations}</p>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
+          </div>
+        )}
 
-            {tab === 'stories' && <FounderStoriesManager onNotify={notify} />}
-
-            {tab === 'sources' && (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-[#DCDCD4] bg-white p-5">
-                  <h3 className="font-serif text-xl">Registered Public Data Sources</h3>
-                  <ul className="mt-3 space-y-2 text-xs">
-                    {(data?.dataSources || []).map((src) => (
-                      <li key={src.id} className="rounded bg-[#F4F4F0] p-3">
-                        <strong>{src.source_name}</strong> ({src.provenance_type}) — {src.source_url}
-                        <p className="text-[#4E5258]">Limitations: {src.limitations}</p>
-                      </li>
-                    ))}
-                  </ul>
+        {tab === 'email' && !loading && (
+          <div className="space-y-4">
+            <div className="sw-grid-3">
+              {[
+                ['Email Provider', data?.integrations?.email?.configured ? `Configured (${data.integrations.email.provider})` : 'Not Configured'],
+                ['STUDYLF AI', data?.integrations?.ai?.configured ? `Configured (${data.integrations.ai.provider})` : 'Not Configured'],
+                ['Google Calendar', data?.integrations?.calendar?.configured ? 'Configured' : 'Not Configured'],
+              ].map(([label, value]) => (
+                <div key={label} className="sw-card p-4">
+                  <p className="sw-eyebrow">{label}</p>
+                  <p className="mt-1.5 text-[13.5px] font-semibold sw-wrap">{value}</p>
                 </div>
-              </div>
-            )}
-
-            {tab === 'email' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 rounded-xl border border-[#DCDCD4] bg-white p-5 sm:grid-cols-3 text-xs">
-                  <div>
-                    <p className="font-semibold uppercase text-[#4E5258]">Email Provider</p>
-                    <p className="mt-1 font-bold">
-                      {data?.integrations?.email?.configured
-                        ? `Configured (${data.integrations.email.provider})`
-                        : 'Not Configured'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-semibold uppercase text-[#4E5258]">STUDYLF AI</p>
-                    <p className="mt-1 font-bold">
-                      {data?.integrations?.ai?.configured
-                        ? `Configured (${data.integrations.ai.provider})`
-                        : 'Not Configured'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-semibold uppercase text-[#4E5258]">Google Calendar</p>
-                    <p className="mt-1 font-bold">
-                      {data?.integrations?.calendar?.configured ? 'Configured' : 'Not Configured'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-[#DCDCD4] bg-white p-5">
-                  <h3 className="font-serif text-xl">Email Delivery Logs</h3>
-                  {(data?.emailLogs || []).length === 0 ? (
-                    <p className="mt-2 text-sm text-[#4E5258]">No email delivery logs yet.</p>
-                  ) : (
-                    <ul className="mt-3 divide-y divide-[#DCDCD4] text-xs">
-                      {data.emailLogs.map((log) => (
-                        <li key={log.id} className="flex items-center justify-between py-2.5">
-                          <div>
-                            <p className="font-semibold">
-                              {log.subject} → {log.recipient_email}
-                            </p>
-                            <p className="text-[#4E5258]">
-                              Status: <strong>{log.status}</strong> · Attempts: {log.attempt_count}{' '}
-                              {log.error_message ? `· ${log.error_message}` : ''}
-                            </p>
-                          </div>
-                          {log.status !== 'sent' && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await api.retryEmailAdmin(log.id);
-                                await load();
-                              }}
-                              className="inline-flex items-center gap-1 rounded border border-[#DCDCD4] px-2.5 py-1 font-semibold"
-                            >
-                              <RefreshCw className="h-3 w-3" />
-                              <span>Retry</span>
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {tab === 'audit' && (
-              <div className="rounded-xl border border-[#DCDCD4] bg-white p-5">
-                <h3 className="font-serif text-xl">System Audit Logs</h3>
-                <ul className="mt-3 divide-y divide-[#DCDCD4] text-xs">
-                  {(data?.auditLogs || []).map((a) => (
-                    <li key={a.id} className="py-2">
-                      <strong>{a.action}</strong> ({a.actor_role}) · {a.target_type}:{a.target_id} ·{' '}
-                      {a.created_at}
+              ))}
+            </div>
+            <div className="sw-card p-4 sm:p-5">
+              <h3 className="mb-3 font-serif text-xl">Email Delivery Logs</h3>
+              {(data?.emailLogs || []).length === 0 ? <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>No email delivery logs yet.</p> : (
+                <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+                  {data.emailLogs.map((log) => (
+                    <li key={log.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12.5px] font-semibold sw-wrap">{log.subject} → {log.recipient_email}</p>
+                        <p className="mt-0.5 text-[11.5px] sw-wrap" style={{ color: 'var(--text-muted)' }}>
+                          Status: <strong>{log.status}</strong> · Attempts: {log.attempt_count}{log.error_message ? ` · ${log.error_message}` : ''}
+                        </p>
+                      </div>
+                      {log.status !== 'sent' && (
+                        <button type="button" className="sw-btn sw-btn-sm" onClick={async () => { await api.retryEmailAdmin(log.id); await load(); }}>
+                          <RefreshCw className="h-3 w-3" /> Retry
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
-              </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'audit' && !loading && (
+          <div className="sw-card p-4 sm:p-5">
+            <h3 className="mb-3 font-serif text-xl">System Audit Logs</h3>
+            {(data?.auditLogs || []).length === 0 ? <EmptyNote title="No audit events" /> : (
+              <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+                {data.auditLogs.map((a) => (
+                  <li key={a.id} className="py-2.5 text-[12px] sw-wrap" style={{ color: 'var(--text-muted)' }}>
+                    <strong style={{ color: 'var(--text)' }}>{a.action}</strong> ({a.actor_role}) · {a.target_type}:{a.target_id} · {a.created_at}
+                  </li>
+                ))}
+              </ul>
             )}
-          </>
+          </div>
         )}
       </main>
     </div>

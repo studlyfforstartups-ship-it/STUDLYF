@@ -33,7 +33,7 @@ export function RolePortalHeader({
           : 'translate-y-0 opacity-100'
       }`}
     >
-      <div className="studylf-container flex min-h-16 flex-wrap items-center justify-between gap-2.5 py-2 sm:h-18 sm:flex-nowrap sm:gap-4 sm:py-0">
+      <div className="studylf-container flex min-h-16 flex-wrap items-center justify-between gap-2.5 py-2 sm:min-h-18 sm:gap-4">
         {/* Left: Dominant Official STUDLYF Logo + Lowercase Role Text */}
         <div className="flex min-w-0 items-end gap-2 sm:gap-2.5">
           <Link
@@ -52,7 +52,7 @@ export function RolePortalHeader({
         </div>
 
         {/* Right: Home | Login | Join STUDLYF */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2.5">
           <Link
             to="/"
             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 font-sans text-[11.5px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--ink)] hover:text-[var(--text)] sm:px-3 sm:text-[12.5px]"

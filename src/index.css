@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./styles/auth-ui.css";
+@import "./components/workspaces/workspace.css";
 
 @theme {
   --font-serif: var(--font-heading);
@@ -97,6 +98,8 @@
     background-color: var(--bg);
     color: var(--text);
     scroll-behavior: smooth;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {
@@ -104,6 +107,8 @@
     font-weight: 400;
     line-height: 1.6;
     letter-spacing: normal;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   @media (prefers-reduced-motion: reduce) {

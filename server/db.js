@@ -1,7 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MongoClient } from 'mongodb';
 import { STARTUP_DATABASE_BY_STATE } from '../src/data/ecosystemData.js';
+import { DB_BACKEND, MONGODB_URI, MONGODB_DB_NAME } from './dbConfig.js';
+import { MongoDatabase } from './mongo/database.js';
+import { ensureMongoIndexes } from './mongo/indexes.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'server/data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -10,13 +14,35 @@ export const UPLOAD_DIR = path.resolve(process.cwd(), 'server/uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const DB_PATH = path.join(DATA_DIR, 'studylf.db');
-export const db = new DatabaseSync(DB_PATH);
+let mongoClient = null;
 
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
+export const db = DB_BACKEND === 'mongodb'
+  ? (() => {
+      mongoClient = new MongoClient(MONGODB_URI, {
+        maxPoolSize: Number(process.env.MONGODB_POOL_MAX) || 10,
+        serverSelectionTimeoutMS: Number(process.env.MONGODB_TIMEOUT_MS) || 10000,
+      });
+      return new MongoDatabase(mongoClient, MONGODB_DB_NAME);
+    })()
+  : new DatabaseSync(DB_PATH);
 
-function tableColumns(tableName) {
-  return db
+if (DB_BACKEND === 'sqlite') {
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+}
+
+export async function connectMongo() {
+  if (!mongoClient) return null;
+  await mongoClient.connect();
+  return mongoClient;
+}
+
+export async function closeMongo() {
+  if (mongoClient) await mongoClient.close();
+}
+
+async function tableColumns(tableName) {
+  return await db
     .prepare(`PRAGMA table_info(${tableName})`)
     .all()
     .map((c) => c.name);
@@ -29,13 +55,18 @@ function ensureColumn(tableName, columnName, columnDef) {
   }
 }
 
-function getTableSql(tableName) {
-  return db
+async function getTableSql(tableName) {
+  return await db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(tableName)?.sql;
 }
 
-export function initSchema() {
+export async function initSchema() {
+  if (DB_BACKEND === 'mongodb') {
+    await connectMongo();
+    await ensureMongoIndexes(db.db);
+    return;
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -513,13 +544,89 @@ export function initSchema() {
       granted_at TEXT NOT NULL,
       withdrawn_at TEXT
     );
+
+    -- Ecosystem platform extensions (non-destructive; existing tables untouched)
+    CREATE TABLE IF NOT EXISTS availability_slots (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      start_at TEXT NOT NULL,
+      end_at TEXT NOT NULL,
+      timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+      note TEXT DEFAULT '',
+      is_booked INTEGER NOT NULL DEFAULT 0,
+      meeting_id TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS conversations (
+      id TEXT PRIMARY KEY,
+      participant_a_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      participant_b_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      context_type TEXT NOT NULL DEFAULT 'ecosystem',
+      context_id TEXT DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      last_message_at TEXT,
+      UNIQUE(participant_a_user_id, participant_b_user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      sender_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL,
+      attachment_doc_id TEXT,
+      created_at TEXT NOT NULL,
+      read_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS investment_interests (
+      id TEXT PRIMARY KEY,
+      investor_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      founder_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      startup_id TEXT NOT NULL REFERENCES startup_profiles(id) ON DELETE CASCADE,
+      message TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Expressed' CHECK(status IN ('Expressed', 'Responded', 'Converted', 'Closed')),
+      founder_response TEXT DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS opportunity_application_history (
+      id TEXT PRIMARY KEY,
+      application_id TEXT NOT NULL REFERENCES grant_applications(id) ON DELETE CASCADE,
+      from_status TEXT,
+      to_status TEXT NOT NULL,
+      note TEXT DEFAULT '',
+      actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS founder_journey_progress (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      stage_key TEXT NOT NULL,
+      step_key TEXT NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 0,
+      completed_at TEXT,
+      PRIMARY KEY (user_id, stage_key, step_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS announcements (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      target_roles_json TEXT NOT NULL DEFAULT '[]',
+      created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      is_published INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
   `);
 
   runSafeMigrations();
 }
 
-function relaxUsersRoleConstraint() {
-  const columns = db.prepare('PRAGMA table_info(users)').all();
+async function relaxUsersRoleConstraint() {
+  const columns = await db.prepare('PRAGMA table_info(users)').all();
   const role = columns.find((column) => column.name === 'role');
   const passwordHash = columns.find((column) => column.name === 'password_hash');
   if (!role || !passwordHash || (!role.notnull && !passwordHash.notnull)) return;
@@ -563,7 +670,7 @@ function relaxUsersRoleConstraint() {
   }
 }
 
-function runSafeMigrations() {
+async function runSafeMigrations() {
   // 1. Safe non-destructive column additions on existing tables
   ensureColumn('users', 'username', 'TEXT');
   ensureColumn('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');
@@ -579,6 +686,7 @@ function runSafeMigrations() {
   ensureColumn('investor_profiles', 'investment_experience', "TEXT DEFAULT ''");
   ensureColumn('investor_profiles', 'preferred_locations_json', "TEXT DEFAULT '[]'");
   ensureColumn('investor_profiles', 'bio', "TEXT DEFAULT ''");
+  ensureColumn('investor_profiles', 'contact_preferences', "TEXT DEFAULT ''");
 
   ensureColumn('startup_profiles', 'logo_doc_id', 'TEXT');
   ensureColumn('startup_profiles', 'short_description', "TEXT DEFAULT ''");
@@ -656,6 +764,59 @@ function runSafeMigrations() {
   ensureColumn('meetings', 'calendar_event_id', "TEXT DEFAULT ''");
   ensureColumn('meetings', 'notes', "TEXT DEFAULT ''");
   ensureColumn('meetings', 'attendance_status', "TEXT DEFAULT 'Pending'");
+
+  // Ecosystem platform extension columns (safe additive migrations)
+  ensureColumn('founder_profiles', 'website', "TEXT DEFAULT ''");
+  ensureColumn('founder_profiles', 'twitter', "TEXT DEFAULT ''");
+  ensureColumn('founder_profiles', 'github', "TEXT DEFAULT ''");
+  ensureColumn('founder_profiles', 'instagram', "TEXT DEFAULT ''");
+  ensureColumn('founder_profiles', 'startup_sector', "TEXT DEFAULT ''");
+  ensureColumn('founder_profiles', 'startup_stage', "TEXT DEFAULT ''");
+  ensureColumn('startup_profiles', 'startup_status', "TEXT NOT NULL DEFAULT 'Active'");
+
+  ensureColumn('grants', 'category', "TEXT NOT NULL DEFAULT 'Grant'");
+  ensureColumn('grants', 'publish_status', "TEXT NOT NULL DEFAULT 'Published'");
+  ensureColumn('grants', 'is_featured', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('grants', 'logo_url', "TEXT DEFAULT ''");
+  ensureColumn('grants', 'logo_doc_id', 'TEXT');
+  ensureColumn('grants', 'application_url', "TEXT DEFAULT ''");
+  ensureColumn('grants', 'expiry_date', "TEXT DEFAULT ''");
+  ensureColumn('grants', 'offer_text', "TEXT DEFAULT ''");
+  ensureColumn('grants', 'sectors_json', "TEXT DEFAULT '[]'");
+  ensureColumn('grants', 'stages_json', "TEXT DEFAULT '[]'");
+  ensureColumn('grants', 'created_at', 'TEXT');
+  ensureColumn('grants', 'updated_at', 'TEXT');
+
+  ensureColumn('grant_applications', 'notes', "TEXT DEFAULT ''");
+  ensureColumn('grant_applications', 'next_action', "TEXT DEFAULT ''");
+  ensureColumn('grant_applications', 'updated_at', 'TEXT');
+
+  ensureColumn('meetings', 'requester_user_id', 'TEXT');
+  ensureColumn('meetings', 'target_user_id', 'TEXT');
+  ensureColumn('meetings', 'meeting_type', "TEXT NOT NULL DEFAULT 'investor'");
+  ensureColumn('meetings', 'mentorship_request_id', 'TEXT');
+  ensureColumn('meetings', 'updated_at', 'TEXT');
+  ensureColumn('meetings', 'proposed_scheduled_at', 'TEXT');
+  ensureColumn('investor_profiles', 'is_published', 'INTEGER NOT NULL DEFAULT 1');
+
+  ensureColumn('investment_offers', 'workflow_stage', "TEXT NOT NULL DEFAULT 'Proposal'");
+  ensureColumn('investment_offers', 'stage_notes', "TEXT DEFAULT ''");
+
+  const legacyMentorColumns = !tableColumns('mentors').includes('approval_status');
+  const legacyExpertColumns = !tableColumns('experts').includes('approval_status');
+  ensureColumn('mentors', 'approval_status', "TEXT NOT NULL DEFAULT 'Pending'");
+  ensureColumn('mentors', 'is_published', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('experts', 'approval_status', "TEXT NOT NULL DEFAULT 'Pending'");
+  ensureColumn('experts', 'is_published', 'INTEGER NOT NULL DEFAULT 0');
+
+  // One-time migration: existing verified/seeded public mentors and experts stay visible;
+  // newly self-registered profiles require admin approval before publication.
+  if (legacyMentorColumns) {
+    await db.prepare("UPDATE mentors SET approval_status = 'Approved', is_published = 1 WHERE COALESCE(is_verified, 0) = 1").run();
+  }
+  if (legacyExpertColumns) {
+    await db.prepare("UPDATE experts SET approval_status = 'Approved', is_published = 1 WHERE COALESCE(is_verified, 0) = 1").run();
+  }
 
   // 2. Rebuild CHECK constraints cleanly if older tables lack 'admin', 'institution', or 'Withdrawn'
   const usersSql = getTableSql('users') || '';
@@ -896,8 +1057,70 @@ function runSafeMigrations() {
     }
   }
 
+  const meetingsStatusSql = getTableSql('meetings') || '';
+  if (!meetingsStatusSql.includes("'Requested'") || !meetingsStatusSql.includes("'Confirmed'")) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec('BEGIN TRANSACTION;');
+    try {
+      db.exec(`
+        CREATE TABLE meetings_status_new (
+          id TEXT PRIMARY KEY,
+          application_id TEXT REFERENCES startup_applications(id) ON DELETE SET NULL,
+          startup_id TEXT REFERENCES startup_profiles(id) ON DELETE SET NULL,
+          investor_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+          founder_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          agenda TEXT DEFAULT '',
+          description TEXT,
+          scheduled_at TEXT NOT NULL,
+          timezone TEXT DEFAULT 'Asia/Kolkata (IST)',
+          duration_minutes INTEGER DEFAULT 30,
+          participants_json TEXT DEFAULT '[]',
+          meeting_link TEXT,
+          calendar_provider TEXT DEFAULT '',
+          calendar_event_id TEXT DEFAULT '',
+          notes TEXT DEFAULT '',
+          attendance_status TEXT DEFAULT 'Pending',
+          status TEXT NOT NULL DEFAULT 'Requested' CHECK(status IN (
+            'Requested', 'Scheduled', 'Confirmed', 'Accepted', 'Declined',
+            'Reschedule Requested', 'Cancelled', 'Completed'
+          )),
+          reschedule_note TEXT,
+          proposed_scheduled_at TEXT,
+          requester_user_id TEXT,
+          target_user_id TEXT,
+          meeting_type TEXT NOT NULL DEFAULT 'investor',
+          mentorship_request_id TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT
+        );
+        INSERT INTO meetings_status_new (
+          id, application_id, startup_id, investor_user_id, founder_user_id, title, agenda, description,
+          scheduled_at, timezone, duration_minutes, participants_json, meeting_link, calendar_provider,
+          calendar_event_id, notes, attendance_status, status, reschedule_note, proposed_scheduled_at,
+          requester_user_id, target_user_id, meeting_type, mentorship_request_id, created_at, updated_at
+        )
+        SELECT id, application_id, startup_id, investor_user_id, founder_user_id, title, agenda, description,
+               scheduled_at, COALESCE(timezone, 'Asia/Kolkata (IST)'), COALESCE(duration_minutes, 30),
+               COALESCE(participants_json, '[]'), meeting_link, calendar_provider, calendar_event_id, notes,
+               COALESCE(attendance_status, 'Pending'), status, reschedule_note, proposed_scheduled_at,
+               requester_user_id, target_user_id, COALESCE(meeting_type, 'investor'), mentorship_request_id,
+               created_at, updated_at
+        FROM meetings;
+        DROP TABLE meetings;
+        ALTER TABLE meetings_status_new RENAME TO meetings;
+      `);
+      db.exec('COMMIT;');
+    } catch (e) {
+      db.exec('ROLLBACK;');
+      throw e;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
+  }
+
   // 3. Clean demo label from Aarav Kulkarni's existing startup row without deleting his data
-  db.prepare(`
+  await db.prepare(`
     UPDATE startup_profiles
     SET name = 'VaaniStack AI',
         traction = CASE WHEN traction LIKE '%Demo Workspace Record%' THEN '' ELSE traction END,
@@ -907,7 +1130,7 @@ function runSafeMigrations() {
   `).run();
 
   // Remove the synthetic demo-labeled grant cohort if present
-  db.prepare("DELETE FROM grants WHERE id = 'grant-social-alpha' AND provider LIKE '%(Demo)%'").run();
+  await db.prepare("DELETE FROM grants WHERE id = 'grant-social-alpha' AND provider LIKE '%(Demo)%'").run();
 
   // 4. Create performance indexes
   db.exec(`
@@ -923,6 +1146,15 @@ function runSafeMigrations() {
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username
       ON users(username) WHERE username IS NOT NULL AND username <> '';
+    CREATE INDEX IF NOT EXISTS idx_grants_publish_category ON grants(publish_status, category, is_featured);
+    CREATE INDEX IF NOT EXISTS idx_availability_user_start ON availability_slots(user_id, start_at);
+    CREATE INDEX IF NOT EXISTS idx_conversations_participants ON conversations(participant_a_user_id, participant_b_user_id);
+    CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(conversation_id, read_at);
+    CREATE INDEX IF NOT EXISTS idx_meetings_participants ON meetings(founder_user_id, target_user_id, investor_user_id, scheduled_at);
+    CREATE INDEX IF NOT EXISTS idx_interests_founder ON investment_interests(founder_user_id, investor_user_id);
+    CREATE INDEX IF NOT EXISTS idx_opp_app_history ON opportunity_application_history(application_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_journey_user ON founder_journey_progress(user_id, stage_key);
   `);
 }
 
@@ -931,18 +1163,18 @@ function runSafeMigrations() {
  * and official Government of India grant portals with explicit provenance).
  * Never injects fake founder/investor accounts or demo applications in production.
  */
-export function seedPublicReferenceData() {
+export async function seedPublicReferenceData() {
   const now = new Date().toISOString();
   const today = now.slice(0, 10);
 
   // Public Data Sources Registry
-  const srcCount = db.prepare('SELECT COUNT(*) AS cnt FROM data_sources').get().cnt;
+  const srcCount = await db.prepare('SELECT COUNT(*) AS cnt FROM data_sources').get().cnt;
   if (srcCount === 0) {
-    const insertSource = db.prepare(`
+    const insertSource = await db.prepare(`
       INSERT INTO data_sources (id, source_name, source_url, provenance_type, limitations, retrieved_at, last_verified_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
-    insertSource.run(
+    await insertSource.run(
       'src-startup-india',
       'Startup India Seed Fund Scheme (DPIIT)',
       'https://seedfund.startupindia.gov.in',
@@ -951,7 +1183,7 @@ export function seedPublicReferenceData() {
       now,
       today
     );
-    insertSource.run(
+    await insertSource.run(
       'src-birac',
       'BIRAC Official Scheme Portal',
       'https://birac.nic.in',
@@ -960,7 +1192,7 @@ export function seedPublicReferenceData() {
       now,
       today
     );
-    insertSource.run(
+    await insertSource.run(
       'src-meity',
       'MeitY Startup Hub (TIDE 2.0)',
       'https://meitystartuphub.in',
@@ -969,7 +1201,7 @@ export function seedPublicReferenceData() {
       now,
       today
     );
-    insertSource.run(
+    await insertSource.run(
       'src-dst-nidhi',
       'DST NIDHI-PRAYAS Portal',
       'https://www.nidhi-prayas.org',
@@ -978,7 +1210,7 @@ export function seedPublicReferenceData() {
       now,
       today
     );
-    insertSource.run(
+    await insertSource.run(
       'src-public-companies',
       'Official Corporate Websites & Public Disclosures',
       'https://www.startupindia.gov.in',
@@ -990,9 +1222,9 @@ export function seedPublicReferenceData() {
   }
 
   // Ensure verified public companies have provenance metadata populated
-  const startupCount = db.prepare('SELECT COUNT(*) AS cnt FROM startup_profiles WHERE owner_user_id IS NULL').get().cnt;
+  const startupCount = await db.prepare('SELECT COUNT(*) AS cnt FROM startup_profiles WHERE owner_user_id IS NULL').get().cnt;
   if (startupCount === 0) {
-    const insertStartup = db.prepare(`
+    const insertStartup = await db.prepare(`
       INSERT INTO startup_profiles (
         id, owner_user_id, name, logo_url, short_description, description, website, industry,
         state_id, state_name, headquarters, founder_details, business_model, product_info,
@@ -1003,7 +1235,7 @@ export function seedPublicReferenceData() {
 
     for (const list of Object.values(STARTUP_DATABASE_BY_STATE)) {
       for (const s of list) {
-        insertStartup.run(
+        await insertStartup.run(
           s.id,
           s.name,
           s.logo,
@@ -1031,7 +1263,7 @@ export function seedPublicReferenceData() {
       }
     }
   } else {
-    db.prepare(`
+    await db.prepare(`
       UPDATE startup_profiles
       SET verification_status = 'Verified Public Record',
           source_name = COALESCE(NULLIF(source_name, 'User submitted'), 'Official Company Website'),
@@ -1043,9 +1275,9 @@ export function seedPublicReferenceData() {
   }
 
   // Ensure official Government of India grants have complete provenance metadata
-  const grantsCount = db.prepare('SELECT COUNT(*) AS cnt FROM grants').get().cnt;
+  const grantsCount = await db.prepare('SELECT COUNT(*) AS cnt FROM grants').get().cnt;
   if (grantsCount === 0) {
-    const insertGrant = db.prepare(`
+    const insertGrant = await db.prepare(`
       INSERT INTO grants (
         id, title, provider, grant_type, support_summary, funding_amount, eligibility,
         industry, startup_stage, location_restriction, opening_date, deadline,
@@ -1141,10 +1373,10 @@ export function seedPublicReferenceData() {
       ],
     ];
 
-    for (const g of officialGrants) insertGrant.run(...g);
-    db.prepare(`UPDATE grants SET status = 'Closed' WHERE id = 'grant-sisfs'`).run();
+    for (const g of officialGrants) await insertGrant.run(...g);
+    await db.prepare(`UPDATE grants SET status = 'Closed' WHERE id = 'grant-sisfs'`).run();
   } else {
-    db.prepare(`
+    await db.prepare(`
       UPDATE grants
       SET source_name = COALESCE(NULLIF(source_name, ''), provider),
           source_url = COALESCE(NULLIF(source_url, ''), website),
@@ -1152,7 +1384,7 @@ export function seedPublicReferenceData() {
           verification_status = 'Verified Public Scheme'
       WHERE source_name = '' OR source_name IS NULL
     `).run(today);
-    db.prepare(`
+    await db.prepare(`
       UPDATE grants
       SET status = 'Closed',
           opening_date = 'Closed (31 May 2026)',

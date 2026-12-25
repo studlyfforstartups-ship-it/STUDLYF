@@ -1,22 +1,23 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { db, initSchema, seedPublicReferenceData } from './db.js';
+import { seedAdminAccount } from './seedAdmin.js';
 
 /**
  * Development-only seed script (`npm run seed:dev`).
  * Creates sample accounts ONLY in local development when explicitly executed.
  */
-export function runDevSeed() {
+export async function runDevSeed() {
   initSchema();
   seedPublicReferenceData();
 
   const now = new Date().toISOString();
   const pwHash = bcrypt.hashSync('Studylf@2026', 10);
 
-  const ensureUser = (id, fullName, email, phone, role) => {
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  const ensureUser = async (id, fullName, email, phone, role) => {
+    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(email);
     if (!existing) {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO users (id, full_name, email, phone, password_hash, role, email_verified, created_at)
         VALUES (?, ?, ?, ?, ?, ?, 1, ?)
       `).run(id, fullName, email, phone, pwHash, role, now);
@@ -39,17 +40,12 @@ export function runDevSeed() {
     '+91 98201 44556',
     'investor'
   );
-  const adminId = ensureUser(
-    'usr-admin-dev',
-    'STUDYLF Moderator',
-    'admin@studylf.in',
-    '+91 98000 00001',
-    'admin'
-  );
+  // Only the single server-configured admin account may hold the admin role.
+  const adminId = seedAdminAccount();
 
-  const hasFounderProfile = db.prepare('SELECT user_id FROM founder_profiles WHERE user_id = ?').get(founderId);
+  const hasFounderProfile = await db.prepare('SELECT user_id FROM founder_profiles WHERE user_id = ?').get(founderId);
   if (!hasFounderProfile) {
-    db.prepare('INSERT INTO founder_profiles (user_id, bio, linkedin, location) VALUES (?, ?, ?, ?)').run(
+    await db.prepare('INSERT INTO founder_profiles (user_id, bio, linkedin, location) VALUES (?, ?, ?, ?)').run(
       founderId,
       'Building Indic voice AI infrastructure for Indian enterprises.',
       'https://www.linkedin.com',
@@ -57,9 +53,9 @@ export function runDevSeed() {
     );
   }
 
-  const hasInvestorProfile = db.prepare('SELECT user_id FROM investor_profiles WHERE user_id = ?').get(investorId);
+  const hasInvestorProfile = await db.prepare('SELECT user_id FROM investor_profiles WHERE user_id = ?').get(investorId);
   if (!hasInvestorProfile) {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO investor_profiles (
         user_id, organization, investor_type, website, location,
         preferred_industries_json, investment_stages_json, investment_range,
@@ -79,9 +75,9 @@ export function runDevSeed() {
     );
   }
 
-  const hasStartup = db.prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ?').get(founderId);
+  const hasStartup = await db.prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ?').get(founderId);
   if (!hasStartup) {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO startup_profiles (
         id, owner_user_id, name, short_description, description, website, industry,
         state_id, state_name, headquarters, founding_year, founder_details,
@@ -112,10 +108,10 @@ export function runDevSeed() {
   }
 
   // Ensure mentor/expert reference directory exists in dev if empty
-  const mCount = db.prepare('SELECT COUNT(*) AS cnt FROM mentors').get().cnt;
+  const mCount = await db.prepare('SELECT COUNT(*) AS cnt FROM mentors').get().cnt;
   if (mCount === 0) {
     ensureUser('usr-mentor-dev', 'Raghavendra Iyer', 'raghav.mentor@studylf.in', '+91 98100 11221', 'mentor');
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO mentors (id, user_id, name, email, experience_years, expertise, industry, organization, description, availability, linkedin, is_verified)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
     `).run(
@@ -133,10 +129,10 @@ export function runDevSeed() {
     );
   }
 
-  const eCount = db.prepare('SELECT COUNT(*) AS cnt FROM experts').get().cnt;
+  const eCount = await db.prepare('SELECT COUNT(*) AS cnt FROM experts').get().cnt;
   if (eCount === 0) {
     ensureUser('usr-expert-dev', 'Adv. Shalini Menon', 'shalini.legal@studylf.in', '+91 98200 22334', 'expert');
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO experts (id, user_id, name, email, category, experience_years, expertise, industry, organization, description, availability, linkedin, is_verified)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
     `).run(

@@ -206,9 +206,17 @@ export const PROGRAMS_DATA = [
 
 export function buildUnifiedOpportunities(opportunities = {}) {
   const rawGrants = Array.isArray(opportunities?.grants) ? opportunities.grants : [];
+  const PUBLIC_CATEGORY_MAP = {
+    Grant: 'Grants',
+    'Government Scheme': 'Grants',
+    Accelerator: 'Accelerators',
+    Incubator: 'Programs',
+    Competition: 'Programs',
+    'Startup Credits': 'Programs',
+  };
   const dbGrants = rawGrants.map((g, idx) => ({
     id: g.id || `db-grant-${idx}`,
-    category: 'Grants',
+    category: PUBLIC_CATEGORY_MAP[g.category || g.grant_type] || 'Grants',
     title: g.title || g.name || 'Startup Grant Scheme',
     provider: g.provider || g.organization || 'Public Innovation Mission',
     stage: g.startup_stage || 'Pre-Seed',
@@ -220,8 +228,8 @@ export function buildUnifiedOpportunities(opportunities = {}) {
     description: g.description || g.support_summary || 'Official startup support program.',
     eligibility: g.eligibility || 'Registered Indian startups meeting scheme criteria.',
     requirements: g.required_documents || 'DPIIT certificate, pitch brief, incorporation docs.',
-    officialWebsite: g.website || g.source_url || 'https://www.startupindia.gov.in/',
-    tags: [g.grant_type || 'Grant', 'Non-Dilutive'],
+    officialWebsite: g.application_url || g.website || g.source_url || 'https://www.startupindia.gov.in/',
+    tags: [g.category || g.grant_type || 'Grant', g.is_featured ? 'Featured' : 'Non-Dilutive'].filter(Boolean),
   }));
 
   const seenGrantTitles = new Set(dbGrants.map((g) => g.title.toLowerCase()));

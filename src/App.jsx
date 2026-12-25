@@ -544,6 +544,28 @@ export default function App() {
     }
     return getStoredToken() ? node : loginRedirect;
   };
+  const adminAccessDenied = (
+    <div className="flex min-h-[65vh] items-center justify-center px-4 py-12">
+      <div className="sw-card max-w-md p-6 text-center sm:p-8">
+        <p className="sw-eyebrow mb-2">Access restricted</p>
+        <h1 className="font-serif text-3xl">Admin Portal Access Denied</h1>
+        <p className="mt-3 text-[13px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+          Your account does not have administrator permissions. Sign out and log in with the configured administrator account to access this portal.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button type="button" className="sw-btn sw-btn-primary" onClick={() => navigate('/')}>Return to STUDYLF</button>
+          <button type="button" className="sw-btn" onClick={handleSignOut}>Sign out</button>
+        </div>
+      </div>
+    </div>
+  );
+  const renderAdminRoute = (node) => {
+    if (authChecking) {
+      return <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>;
+    }
+    if (userSession?.role === 'admin' && getStoredToken()) return node;
+    return getStoredToken() ? adminAccessDenied : loginRedirect;
+  };
 
   // Render dedicated SaaS Workspace when open (auth/onboarding pages always stay reachable).
   // Admin-only URLs must not be satisfied by a non-admin's full-screen workspace.
@@ -910,7 +932,7 @@ export default function App() {
                     <FounderWorkspace
                       user={userSession}
                       opportunities={opportunities}
-                      onCloseWorkspace={() => navigate('/')}
+                      onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
                       onSignOut={handleSignOut}
                       onStartupUpdated={refreshPublicData}
                     />
@@ -929,7 +951,7 @@ export default function App() {
                   <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Investor Workspace...</div>}>
                     <InvestorWorkspace
                       user={userSession}
-                      onCloseWorkspace={() => navigate('/')}
+                      onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
                       onSignOut={handleSignOut}
                       onViewStartup={handleViewDetails}
                     />
@@ -948,7 +970,7 @@ export default function App() {
                   <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Mentor Workspace...</div>}>
                     <MentorExpertWorkspace
                       user={userSession}
-                      onCloseWorkspace={() => navigate('/')}
+                      onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
                       onSignOut={handleSignOut}
                     />
                   </Suspense>
@@ -964,7 +986,7 @@ export default function App() {
                   <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
                 ) : userSession?.role === 'institution' ? (
                   <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Institutional Workspace...</div>}>
-                    <InstitutionWorkspace userSession={userSession} onClose={() => navigate('/')} />
+                    <InstitutionWorkspace userSession={userSession} onClose={() => { setWorkspaceOpen(false); navigate('/'); }} />
                   </Suspense>
                 ) : (
                   loginRedirect
@@ -973,36 +995,30 @@ export default function App() {
             />
             <Route
               path="/workspace/admin"
-              element={
-                authChecking ? (
-                  <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
-                ) : userSession?.role === 'admin' ? (
-                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Workspace...</div>}>
-                    <AdminWorkspace user={userSession} onCloseWorkspace={() => navigate('/')} onSignOut={handleSignOut} />
-                  </Suspense>
-                ) : (
-                  loginRedirect
-                )
-              }
+              element={renderAdminRoute(
+                <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Workspace...</div>}>
+                  <AdminWorkspace
+                    user={userSession}
+                    onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
+                    onSignOut={handleSignOut}
+                    onDataUpdated={refreshPublicData}
+                  />
+                </Suspense>
+              )}
             />
 
             <Route
               path="/adminportal"
-              element={
-                authChecking ? (
-                  <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
-                ) : userSession?.role === 'admin' ? (
-                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Portal...</div>}>
-                    <AdminWorkspace
-                      user={userSession}
-                      onCloseWorkspace={() => navigate('/')}
-                      onSignOut={handleSignOut}
-                    />
-                  </Suspense>
-                ) : (
-                  loginRedirect
-                )
-              }
+              element={renderAdminRoute(
+                <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Portal...</div>}>
+                  <AdminWorkspace
+                    user={userSession}
+                    onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
+                    onSignOut={handleSignOut}
+                    onDataUpdated={refreshPublicData}
+                  />
+                </Suspense>
+              )}
             />
 
             <Route

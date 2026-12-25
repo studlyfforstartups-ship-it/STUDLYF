@@ -7,8 +7,15 @@ import { db } from './db.js';
 const SECRET_FILE = path.resolve(process.cwd(), 'server/data/.jwt_secret');
 
 function getJwtSecret() {
-  if (process.env.JWT_SECRET && process.env.JWT_SECRET !== 'replace_with_strong_random_secret') {
-    return process.env.JWT_SECRET;
+  const configured = (process.env.JWT_SECRET || '').trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!configured || configured === 'replace_with_strong_random_secret' || configured === 'studlyff-2026') {
+      throw new Error('PRODUCTION_CONFIG_ERROR: JWT_SECRET must be set to a strong production value.');
+    }
+    return configured;
+  }
+  if (configured && configured !== 'replace_with_strong_random_secret') {
+    return configured;
   }
   if (fs.existsSync(SECRET_FILE)) {
     return fs.readFileSync(SECRET_FILE, 'utf8').trim();
@@ -33,7 +40,7 @@ export function verifyToken(token) {
   return jwt.verify(token, JWT_SECRET);
 }
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : req.query.token;
   if (!token) {
@@ -41,7 +48,7 @@ export function requireAuth(req, res, next) {
   }
   try {
     const payload = verifyToken(String(token));
-    const user = db
+    const user = await db
       .prepare('SELECT id, full_name, email, phone, role, email_verified, avatar_url, username, created_at FROM users WHERE id = ?')
       .get(payload.sub);
     if (!user) {
