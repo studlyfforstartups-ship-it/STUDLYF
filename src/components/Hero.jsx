@@ -127,7 +127,7 @@ export const Hero = React.forwardRef(function Hero(
             INDIA STARTUP NETWORK
           </motion.span>
 
-          <h1 className="mt-5 font-serif text-[clamp(3rem,5.8vw,5.75rem)] leading-[0.98] tracking-[-0.025em] text-[var(--text)]">
+          <h1 className="mt-5 font-sans text-[clamp(2.75rem,5.4vw,5.25rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-[var(--text)]">
             {HEADLINE_WORDS.map((word, idx) => (
               <React.Fragment key={`${word}-${idx}`}>
                 <span className="inline-block overflow-hidden align-bottom pb-[0.06em]">
@@ -155,7 +155,7 @@ export const Hero = React.forwardRef(function Hero(
                   delay: shouldReduceMotion ? 0 : 0.54,
                   ease: EASE_OUT_EXPO,
                 }}
-                className="inline-block italic text-[var(--accent)]"
+                className="font-editorial inline-block text-[var(--accent)]"
               >
                 hard.
               </motion.span>
@@ -176,7 +176,7 @@ export const Hero = React.forwardRef(function Hero(
               initial={shouldReduceMotion ? false : { opacity: 0, x: 14 }}
               animate={shouldReduceMotion ? undefined : { opacity: 1, x: 0 }}
               transition={{ duration: 0.45, delay: 0.86, ease: EASE_OUT_EXPO }}
-              className="font-serif text-[clamp(1.5rem,2.1vw,2rem)] leading-[1.25] text-[var(--text)]"
+              className="text-[clamp(1.5rem,2.1vw,2rem)] leading-[1.3] font-medium tracking-[-0.018em] text-[var(--text)]"
             >
               Finding the right opportunities shouldn&apos;t be.
             </motion.p>

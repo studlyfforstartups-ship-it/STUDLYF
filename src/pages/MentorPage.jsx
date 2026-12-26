@@ -190,7 +190,7 @@ export function MentorPage({
 
             <h1 className="mt-5 font-serif text-[clamp(2.5rem,4.6vw,4rem)] leading-[1.04] tracking-[-0.02em] text-[var(--text)]">
               Turn Hard-Won Operator Lessons Into{' '}
-              <span className="italic text-[#3B49DF]">Breakthroughs</span>.
+              <span className="font-editorial text-[#3B49DF]">Breakthroughs</span>.
             </h1>
             <p className="mt-4 max-w-xl text-[16px] leading-[1.68] text-[var(--text-muted)]">
               Match directly with high-intent Indian startups facing specific product, GTM,

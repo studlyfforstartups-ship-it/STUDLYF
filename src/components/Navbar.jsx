@@ -42,13 +42,13 @@ export function Navbar({ visible = true, activeSection, onNavigateSection, onNav
               boxShadow: '0 10px 30px rgba(14, 16, 18, 0.10)',
               fontFamily: 'var(--font-body)',
             }}
-            className="pointer-events-auto flex h-[48px] w-[calc(100%-24px)] items-center justify-center px-3 md:w-fit md:px-5"
+            className="pointer-events-auto flex h-[48px] w-[calc(100%-24px)] max-w-[calc(100%-24px)] items-center justify-center px-3 md:w-fit md:px-5"
           >
             {/* Single-Row Minimal Navigation Links */}
             <nav
               aria-label="Primary Navigation"
               onMouseLeave={() => setHoveredId(null)}
-              className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:gap-3 md:overflow-visible"
+              className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:gap-3"
             >
               {NAV_LINKS.map((link) => {
                 const isActive = activeSection === link.id;

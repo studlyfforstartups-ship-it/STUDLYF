@@ -119,7 +119,7 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
             <span className="studylf-eyebrow">About STUDYLF</span>
             <h1 className="mt-4 font-serif text-[clamp(2.6rem,4.8vw,4.25rem)] leading-[1.03] tracking-[-0.02em] text-[var(--text)]">
               Building India&apos;s Open{' '}
-              <span className="italic text-[#3B49DF]">Startup</span> Infrastructure.
+              <span className="font-editorial text-[#3B49DF]">Startup</span> Infrastructure.
             </h1>
             <p className="mt-5 max-w-2xl text-[17px] leading-[1.7] text-[var(--text-muted)]">
               STUDYLF&apos;s mission is to ensure ambitious Indian founders—whether in Bengaluru or

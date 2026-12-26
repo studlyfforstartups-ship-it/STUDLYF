@@ -40,8 +40,8 @@ export function EditorialBanner() {
           <span className="font-mono text-[11px] font-medium tracking-[0.26em] text-[var(--accent)] uppercase">
             Built Across India&apos;s Innovation Hubs
           </span>
-          <p className="mt-3 font-serif text-[clamp(1.75rem,3.6vw,2.75rem)] leading-[1.18] tracking-[-0.01em] text-[var(--text-on-dark)]">
-            Where India&apos;s next-generation builders meet aligned capital.
+          <p className="mt-3 text-[clamp(1.75rem,3.6vw,2.75rem)] leading-[1.2] font-medium tracking-[-0.018em] text-[var(--text-on-dark)]">
+            Where India&apos;s <span className="font-editorial">next-generation</span> builders meet aligned capital.
           </p>
         </motion.div>
       </div>

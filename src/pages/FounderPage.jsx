@@ -554,7 +554,7 @@ export function FounderPage({
 
             <h1 className="mt-5 font-serif text-[clamp(2.5rem,4.6vw,4rem)] leading-[1.04] tracking-[-0.02em] text-[var(--text)]">
               Build Once. Unlock Every{' '}
-              <span className="italic text-[#3B49DF]">Opportunity</span> Across India.
+              <span className="font-editorial text-[#3B49DF]">Opportunity</span> Across India.
             </h1>
 
             <p className="mt-4 max-w-xl text-[16px] leading-[1.68] text-[var(--text-muted)]">

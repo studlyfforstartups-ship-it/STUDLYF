@@ -641,7 +641,7 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
         </a>
 
         <div className="mt-2.5 inline-block -rotate-1 rounded-lg border border-[#818CF8]/40 bg-[#3B49DF]/90 px-3.5 py-1 shadow-md">
-          <p className="font-serif text-[14px] text-white italic sm:text-[15.5px]">
+          <p className="font-editorial text-[15px] text-white sm:text-[16px]">
             Where ideas meet the right opportunities.
           </p>
         </div>

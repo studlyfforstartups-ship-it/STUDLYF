@@ -146,7 +146,7 @@ export function EcosystemVideoSection({
               className="mt-4 font-serif text-[1.75rem] leading-[1.12] tracking-[-0.02em] text-[var(--text)] sm:text-[2.25rem] lg:text-[2.75rem]"
             >
               One network.{' '}
-              <span className="italic text-[var(--accent)]">Many possibilities.</span>
+              <span className="font-editorial text-[var(--accent)]">Many possibilities.</span>
             </motion.h2>
 
             {/* Supporting sentence */}

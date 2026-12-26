@@ -580,7 +580,7 @@ export function InvestorPage({
 
             <h1 className="mt-5 font-serif text-[clamp(2.5rem,4.6vw,4rem)] leading-[1.04] tracking-[-0.02em] text-white">
               Evaluate India&apos;s Highest-Signal{' '}
-              <span className="italic text-[#818CF8]">Ventures</span> Early.
+              <span className="font-editorial text-[#818CF8]">Ventures</span> Early.
             </h1>
             <p className="mt-4 max-w-xl text-[16px] leading-[1.68] text-[var(--muted-on-dark)]">
               Screen startups by sector, stage, and funding ask—preview problem statements, pitch
