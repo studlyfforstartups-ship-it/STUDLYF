@@ -108,7 +108,7 @@ export async function runDevSeed() {
   }
 
   // Ensure mentor/expert reference directory exists in dev if empty
-  const mCount = await db.prepare('SELECT COUNT(*) AS cnt FROM mentors').get().cnt;
+  const mCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM mentors').get()).cnt;
   if (mCount === 0) {
     ensureUser('usr-mentor-dev', 'Raghavendra Iyer', 'raghav.mentor@studylf.in', '+91 98100 11221', 'mentor');
     await db.prepare(`
@@ -129,7 +129,7 @@ export async function runDevSeed() {
     );
   }
 
-  const eCount = await db.prepare('SELECT COUNT(*) AS cnt FROM experts').get().cnt;
+  const eCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM experts').get()).cnt;
   if (eCount === 0) {
     ensureUser('usr-expert-dev', 'Adv. Shalini Menon', 'shalini.legal@studylf.in', '+91 98200 22334', 'expert');
     await db.prepare(`

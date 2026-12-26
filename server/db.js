@@ -41,8 +41,8 @@ export async function closeMongo() {
   if (mongoClient) await mongoClient.close();
 }
 
-async function tableColumns(tableName) {
-  return await db
+function tableColumns(tableName) {
+  return db
     .prepare(`PRAGMA table_info(${tableName})`)
     .all()
     .map((c) => c.name);
@@ -55,8 +55,8 @@ function ensureColumn(tableName, columnName, columnDef) {
   }
 }
 
-async function getTableSql(tableName) {
-  return await db
+function getTableSql(tableName) {
+  return db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(tableName)?.sql;
 }
@@ -1168,7 +1168,7 @@ export async function seedPublicReferenceData() {
   const today = now.slice(0, 10);
 
   // Public Data Sources Registry
-  const srcCount = await db.prepare('SELECT COUNT(*) AS cnt FROM data_sources').get().cnt;
+  const srcCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM data_sources').get()).cnt;
   if (srcCount === 0) {
     const insertSource = await db.prepare(`
       INSERT INTO data_sources (id, source_name, source_url, provenance_type, limitations, retrieved_at, last_verified_at)
@@ -1222,7 +1222,7 @@ export async function seedPublicReferenceData() {
   }
 
   // Ensure verified public companies have provenance metadata populated
-  const startupCount = await db.prepare('SELECT COUNT(*) AS cnt FROM startup_profiles WHERE owner_user_id IS NULL').get().cnt;
+  const startupCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM startup_profiles WHERE owner_user_id IS NULL').get()).cnt;
   if (startupCount === 0) {
     const insertStartup = await db.prepare(`
       INSERT INTO startup_profiles (
@@ -1275,7 +1275,7 @@ export async function seedPublicReferenceData() {
   }
 
   // Ensure official Government of India grants have complete provenance metadata
-  const grantsCount = await db.prepare('SELECT COUNT(*) AS cnt FROM grants').get().cnt;
+  const grantsCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM grants').get()).cnt;
   if (grantsCount === 0) {
     const insertGrant = await db.prepare(`
       INSERT INTO grants (

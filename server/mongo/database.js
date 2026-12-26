@@ -14,6 +14,7 @@ export class MongoDatabase {
   constructor(client, dbName) {
     this.client = client;
     this.dbName = dbName;
+    this.db = client.db(dbName);
     this.engine = new MongoSqlEngine(client, dbName);
     this.txQueue = null;
   }
@@ -24,7 +25,7 @@ export class MongoDatabase {
     return {
       all(...args) {
         const { params, named } = normalizeArgs(args);
-        return db._withTxOrDirect(() => engine.runSql(sql, params, named));
+        return db._withTxOrDirect(async () => (await engine.runSql(sql, params, named)).rows);
       },
       get(...args) {
         const { params, named } = normalizeArgs(args);
@@ -62,14 +63,20 @@ export class MongoDatabase {
       const queue = this.txQueue;
       this.txQueue = null;
       if (!queue?.length) return;
+      const topologyType = this.client.topology?.description?.type;
+      if (topologyType === 'Single') {
+        // Standalone local MongoDB has no replica-set transactions; apply sequentially.
+        for (const fn of queue) await fn();
+        return;
+      }
+      const session = this.client.startSession();
       try {
-        await this.client.withTransaction(async (session) => {
+        await session.withTransaction(async () => {
           this.engine.session = session;
           for (const fn of queue) await fn();
         });
       } catch (err) {
-        // Standalone local MongoDB has no replica-set transactions; apply sequentially.
-        if (/Transaction numbers are only allowed/i.test(err?.message)) {
+        if (/Transaction numbers are only allowed|does not support retryable writes/i.test(err?.message)) {
           this.engine.session = null;
           for (const fn of queue) await fn();
         } else {
@@ -77,6 +84,7 @@ export class MongoDatabase {
         }
       } finally {
         this.engine.session = null;
+        await session.endSession();
       }
       return;
     }

@@ -87,8 +87,8 @@ test('Admin seed is idempotent, uses configured credentials, and stores only a b
   const usersBefore = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
   const otherUserBefore = db.prepare('SELECT role, email FROM users WHERE id = ?').get(adminId);
 
-  const firstId = seedAdminAccount();
-  const secondId = seedAdminAccount();
+  const firstId = await seedAdminAccount();
+  const secondId = await seedAdminAccount();
   assert.equal(firstId, secondId);
 
   const matches = db

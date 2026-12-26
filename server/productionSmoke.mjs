@@ -2,15 +2,33 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, initSchema } from './db.js';
 import { ADMIN_USERNAME, ADMIN_PASSWORD } from './adminConfig.js';
+
+const suffix = crypto.randomUUID().slice(0, 8);
+const useMongo = process.argv.includes('--mongodb');
+let mongod = null;
+let db;
+let closeMongo;
+
+if (useMongo) {
+  const { MongoMemoryServer } = await import('mongodb-memory-server');
+  mongod = await MongoMemoryServer.create({ instance: { dbName: `smoke_${suffix}` } });
+  process.env.MONGODB_URI = `${mongod.getUri()}?retryWrites=false`;
+  process.env.MONGODB_DB_NAME = `smoke_${suffix}`;
+  process.env.JWT_SECRET = `smoke-secret-${suffix}`;
+  process.env.FRONTEND_ORIGIN = 'https://studlyf-five.vercel.app';
+  process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || 'smoke-google-client-id';
+}
+
+({ db, closeMongo } = await import('./db.js'));
+const { initSchema } = await import('./db.js');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 3199;
 const BASE = `http://127.0.0.1:${PORT}`;
-const suffix = crypto.randomUUID().slice(0, 8);
 const createdUserIds = [];
 const createdOppIds = [];
+const createdStoryIds = [];
 
 function startServer() {
   return new Promise((resolve, reject) => {
@@ -22,7 +40,7 @@ function startServer() {
     let out = '';
     const timer = setTimeout(() => reject(new Error('Server did not become healthy: ' + out)), 30000);
     child.stdout.on('data', (d) => { out += d.toString(); });
-    child.stderr.on('data', (d) => { out += d.toString(); });
+    child.stderr.on('data', (d) => { out += d.toString(); if (d.toString().includes('API_ERROR_STACK')) process.stderr.write(d); });
     const poll = setInterval(async () => {
       try {
         const res = await fetch(`${BASE}/api/health`);
@@ -49,10 +67,10 @@ async function req(p, { method = 'GET', body, token } = {}) {
   const res = await fetch(`${BASE}${p}`, {
     method,
     headers: {
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => null);
   return { status: res.status, data };
@@ -79,7 +97,7 @@ async function register(role, tag, extra = {}) {
 
 let server;
 try {
-  initSchema();
+  await initSchema();
   console.log('Starting backend process (round 1)…');
   server = await startServer();
 
@@ -193,7 +211,7 @@ try {
   });
   assert(rescheduled.status === 200 && rescheduled.data.scheduledAt === newTime, 'meeting rescheduled');
 
-  const startupId = db.prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ?').get(founder.user.id).id;
+  const startupId = (await db.prepare('SELECT id FROM startup_profiles WHERE owner_user_id = ?').get(founder.user.id)).id;
   const interest = await req('/api/investor/interests', {
     method: 'POST', token: investor.token, body: { startupId, message: 'Persisted interest' },
   });
@@ -222,6 +240,26 @@ try {
   });
   assert(stage.status === 200, 'proposal advances to due diligence');
 
+  // Founder Stories + GridFS upload / byte-range streaming
+  const fd = new FormData();
+  fd.append('file', new Blob([Buffer.from('smoke-gridfs-bytes')], { type: 'video/mp4' }), 'smoke.mp4');
+  fd.append('kind', 'video');
+  const media = await req('/api/admin/founder-stories/media', { method: 'POST', token: admin.data.token, body: fd });
+  assert(media.status === 201 && media.data.storage === (useMongo ? 'gridfs' : 'document-store'), 'Founder Story media upload');
+  const story = await req('/api/admin/founder-stories', {
+    method: 'POST', token: admin.data.token,
+    body: { title: `Smoke Story ${suffix}`, founderName: 'Smoke Founder', videoDocId: media.data.id, isPublished: true },
+  });
+  assert(story.status === 201, 'Founder Story published');
+  createdStoryIds.push(story.data.story.id);
+  const rangeRes = await fetch(`${BASE}/api/founder-stories/media/${media.data.id}`, { headers: { Range: 'bytes=0-4' } });
+  assert(rangeRes.status === 206 && (await rangeRes.text()) === 'smoke', 'GridFS byte-range stream');
+  const reel = await req('/api/admin/founder-stories', {
+    method: 'POST', token: admin.data.token,
+    body: { title: `Smoke Reel ${suffix}`, instagramUrl: 'https://www.instagram.com/reel/DgfwNP9PgUw/', isPublished: true },
+  });
+  assert(reel.status === 201 && reel.data.story.mediaType === 'instagram', 'Instagram Reel story');
+
   console.log('Stopping backend process and restarting to verify persistence…');
   await stopServer(server);
   server = await startServer();
@@ -245,6 +283,7 @@ try {
   assert(savedMtg?.status === 'Confirmed' && savedMtg.scheduled_at === newTime, 'meeting confirmation + reschedule persist after restart');
 
   const offersAfter = await req('/api/investor/workspace', { token: investor.token });
+  assert(offersAfter.status === 200, 'investor workspace after restart', JSON.stringify(offersAfter.data));
   const savedOffer = offersAfter.data.offers.find((o) => o.id === offer.data.offer.id);
   assert(savedOffer?.status === 'Accepted' && savedOffer?.workflow_stage === 'Due Diligence', 'offer status + stage persist after restart');
 
@@ -254,6 +293,11 @@ try {
   console.log('\nPRODUCTION-STYLE SMOKE TEST: ALL CHECKS PASSED');
 } finally {
   await stopServer(server);
-  for (const id of createdOppIds) db.prepare('DELETE FROM grants WHERE id = ?').run(id);
-  for (const id of createdUserIds) db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  for (const id of createdStoryIds) await db.prepare('DELETE FROM founder_stories WHERE id = ?').run(id);
+  for (const id of createdOppIds) await db.prepare('DELETE FROM grants WHERE id = ?').run(id);
+  for (const id of createdUserIds) await db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  if (useMongo) {
+    await closeMongo?.();
+    await mongod?.stop();
+  }
 }

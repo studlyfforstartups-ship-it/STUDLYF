@@ -27,13 +27,15 @@ import {
   deleteFounderMedia,
   getFounderMediaMeta,
   isGridFsConfigured,
+  openDocumentMediaStream,
   openFounderMediaStream,
+  uploadDocumentMedia,
   uploadFounderMedia,
 } from './services/gridfsStorage.js';
 import { normalizeExternalMediaUrl, parseInstagramUrl } from '../src/lib/instagramUrl.js';
 import { seedAdminAccount } from './seedAdmin.js';
 import { registerEcosystemRoutes } from './ecosystem.js';
-import { FRONTEND_ORIGIN } from './dbConfig.js';
+import { FRONTEND_ORIGIN, DB_BACKEND } from './dbConfig.js';
 
 await initSchema();
 try {
@@ -99,13 +101,15 @@ const ALLOWED_MIME = new Set([
   'text/csv',
 ]);
 
-const storage = multer.diskStorage({
-  destination: (_, __, cb) => cb(null, UPLOAD_DIR),
-  filename: (_, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
-    cb(null, `${crypto.randomUUID()}${ext}`);
-  },
-});
+const storage = isGridFsConfigured()
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (_, __, cb) => cb(null, UPLOAD_DIR),
+      filename: (_, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase().replace(/[^a-z0-9.]/g, '');
+        cb(null, `${crypto.randomUUID()}${ext}`);
+      },
+    });
 
 const upload = multer({
   storage,
@@ -244,7 +248,7 @@ app.get('/api/health', async (req, res) => {
     await db.prepare('SELECT 1').get();
     res.json({
       ok: true,
-      database: 'sqlite',
+      database: DB_BACKEND,
       ai: getAiProviderStatus(),
       email: getEmailProviderConfig(),
       calendar: getCalendarConfigStatus(),
@@ -483,7 +487,7 @@ app.post('/api/auth/register', async (req, res) => {
       throw txErr;
     }
 
-    recordAudit({
+    await recordAudit({
       actorUserId: userId,
       actorRole: requestedRole || 'member',
       action: 'USER_REGISTERED',
@@ -978,7 +982,7 @@ app.get('/api/startups', async (req, res) => {
   const pageNum = Math.max(1, Number(page) || 1);
   const limitNum = Math.max(1, Math.min(100, Number(limit) || 50));
   const total = rows.length;
-  const paginated = rows.slice((pageNum - 1) * limitNum, pageNum * limitNum).map((r) => formatStartupRow(r, false));
+  const paginated = await Promise.all(rows.slice((pageNum - 1) * limitNum, pageNum * limitNum).map((r) => formatStartupRow(r, false)));
 
   res.json({ total, page: pageNum, limit: limitNum, startups: paginated });
 });
@@ -1009,7 +1013,7 @@ app.get('/api/startups/:id', async (req, res) => {
     }
   }
 
-  const formatted = formatStartupRow(row, authorized);
+  const formatted = await formatStartupRow(row, authorized);
   res.json({
     startup: {
       ...formatted,
@@ -1050,7 +1054,7 @@ app.get('/api/opportunities', async (req, res) => {
   const experts = await db.prepare('SELECT * FROM experts WHERE COALESCE(is_published, 1) = 1').all();
   const dataSources = await db.prepare('SELECT * FROM data_sources').all();
 
-  const investors = await db
+  const investors = (await db
     .prepare(`
       SELECT u.id, u.full_name, ip.organization, ip.investor_type, ip.website,
              ip.location, ip.preferred_industries_json, ip.investment_stages_json,
@@ -1060,7 +1064,7 @@ app.get('/api/opportunities', async (req, res) => {
       JOIN investor_profiles ip ON ip.user_id = u.id
       WHERE u.role = 'investor' AND COALESCE(ip.is_published, 1) = 1
     `)
-    .all()
+    .all())
     .map((inv) => ({
       id: inv.id,
       name: inv.full_name,
@@ -1086,7 +1090,7 @@ app.post('/api/startups/:id/report', requireAuth, async (req, res) => {
   if (!startup) return res.status(404).json({ error: 'Startup not found.' });
   const reason = req.body?.reason?.trim() || 'Flagged for admin verification review.';
   await db.prepare('UPDATE startup_profiles SET is_reported = 1, report_reason = ? WHERE id = ?').run(reason, startup.id);
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: 'PROFILE_REPORTED',
@@ -1140,10 +1144,23 @@ function validateFileMagicBytes(filePath, mimeType) {
 app.post('/api/documents/upload', requireAuth, upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No valid file provided.' });
 
-  const uploadedPath = path.resolve(UPLOAD_DIR, path.basename(req.file.filename));
-  if (!validateFileMagicBytes(uploadedPath, req.file.mimetype)) {
+  const isMemoryUpload = Boolean(req.file.buffer);
+  let uploadedPath = path.resolve(UPLOAD_DIR, path.basename(req.file.filename || ''));
+  if (isMemoryUpload) {
+    uploadedPath = path.resolve(UPLOAD_DIR, `validate-${crypto.randomUUID()}`);
+    fs.writeFileSync(uploadedPath, req.file.buffer);
+  }
+  let validSignature = false;
+  try {
+    validSignature = validateFileMagicBytes(uploadedPath, req.file.mimetype);
+  } finally {
+    if (isMemoryUpload) {
+      try { fs.unlinkSync(uploadedPath); } catch { /* ignore */ }
+    }
+  }
+  if (!validSignature) {
     try {
-      fs.unlinkSync(uploadedPath);
+      if (!isMemoryUpload) fs.unlinkSync(uploadedPath);
     } catch {
       // ignore cleanup error
     }
@@ -1152,21 +1169,39 @@ app.post('/api/documents/upload', requireAuth, upload.single('file'), async (req
 
   const category = req.body?.category || 'general';
   const ownerId = req.user.id;
-
   const docId = `doc-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
+  let gridfsFileId = null;
+  let storedName = req.file.filename || req.file.originalname;
+
+  if (isMemoryUpload) {
+    try {
+      gridfsFileId = await uploadDocumentMedia({
+        buffer: req.file.buffer,
+        filename: req.file.originalname,
+        contentType: req.file.mimetype,
+        metadata: { documentId: docId, ownerUserId: ownerId, category },
+      });
+      storedName = req.file.originalname;
+      try { fs.unlinkSync(uploadedPath); } catch { /* already removed */ }
+    } catch (err) {
+      console.error('[DOCUMENT_GRIDFS_UPLOAD_ERROR]', { message: err?.message });
+      return res.status(503).json({ error: 'Document storage is temporarily unavailable.', code: 'GRIDFS_UNAVAILABLE' });
+    }
+  }
 
   await db.prepare(`
-    INSERT INTO uploaded_documents (id, owner_user_id, original_name, stored_name, mime_type, size_bytes, category, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO uploaded_documents (id, owner_user_id, original_name, stored_name, mime_type, size_bytes, category, gridfs_file_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     docId,
     ownerId,
     req.file.originalname,
-    req.file.filename,
+    storedName,
     req.file.mimetype,
     req.file.size,
     category,
+    gridfsFileId,
     now
   );
 
@@ -1212,12 +1247,46 @@ app.get('/api/documents/:id', requireAuth, async (req, res) => {
     return res.status(403).json({ error: 'You are not authorized to access this private document.' });
   }
 
+  if (doc.gridfs_file_id) {
+    let meta;
+    try {
+      meta = await getFounderMediaMeta(doc.gridfs_file_id);
+    } catch {
+      return res.status(503).json({ error: 'Document storage is temporarily unavailable.', code: 'GRIDFS_UNAVAILABLE' });
+    }
+    if (!meta) return res.status(404).json({ error: 'File missing on storage.' });
+    const size = meta.length;
+    const range = parseFounderMediaRange(req.headers.range, size);
+    if (range === 'invalid') {
+      res.status(416).setHeader('Content-Range', `bytes */${size}`).end();
+      return;
+    }
+    res.setHeader('Content-Type', meta.contentType || doc.mime_type);
+    if (doc.mime_type === 'image/svg+xml') res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(doc.original_name)}"`);
+    res.setHeader('Accept-Ranges', 'bytes');
+    if (range) {
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`);
+      res.setHeader('Content-Length', range.end - range.start + 1);
+    } else res.setHeader('Content-Length', size);
+    try {
+      const stream = await openDocumentMediaStream(doc.gridfs_file_id, range || {});
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
+    } catch {
+      if (!res.headersSent) return res.status(503).json({ error: 'Document storage unavailable.', code: 'GRIDFS_UNAVAILABLE' });
+      res.destroy();
+    }
+    return;
+  }
+
   const filePath = path.resolve(UPLOAD_DIR, path.basename(doc.stored_name));
   if (!filePath.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(filePath)) {
     return res.status(404).json({ error: 'File missing on storage.' });
   }
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: 'DOCUMENT_ACCESSED',
@@ -1540,9 +1609,10 @@ app.get('/api/founder-stories/media/:docId', async (req, res) => {
 
     try {
       const stream = await openFounderMediaStream(doc.gridfs_file_id, range || {});
-      stream.on('error', () => res.destroy());
+      stream.on('error', (err) => { console.error('[FOUNDER_STORY_GRIDFS_STREAM_ERROR]', { message: err?.message }); res.destroy(); });
       stream.pipe(res);
     } catch (err) {
+      console.error('[FOUNDER_STORY_GRIDFS_STREAM_SETUP_ERROR]', { message: err?.message });
       if (!res.headersSent) {
         return res.status(503).json({ error: 'Founder story media unavailable.', code: 'GRIDFS_UNAVAILABLE' });
       }
@@ -1638,7 +1708,7 @@ app.post(
       new Date().toISOString()
     );
 
-    recordAudit({
+    await recordAudit({
       actorUserId: req.user.id,
       actorRole: req.user.role,
       action: 'FOUNDER_STORY_MEDIA_UPLOADED',
@@ -1700,7 +1770,7 @@ app.post('/api/admin/founder-stories', requireAuth, requireRole('admin'), async 
     now
   );
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: input.isPublished ? 'FOUNDER_STORY_PUBLISHED' : 'FOUNDER_STORY_CREATED',
@@ -1709,7 +1779,7 @@ app.post('/api/admin/founder-stories', requireAuth, requireRole('admin'), async 
     metadata: { title: input.title },
   });
 
-  res.status(201).json({ story: serializeFounderStory(getFounderStoryRow(id), { admin: true }) });
+  res.status(201).json({ story: serializeFounderStory(await getFounderStoryRow(id), { admin: true }) });
 });
 
 app.patch('/api/admin/founder-stories/reorder', requireAuth, requireRole('admin'), async (req, res) => {
@@ -1720,7 +1790,7 @@ app.patch('/api/admin/founder-stories/reorder', requireAuth, requireRole('admin'
   const now = new Date().toISOString();
   for (let index = 0; index < ids.length; index++) await update.run(index, now, ids[index]);
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: 'FOUNDER_STORY_REORDERED',
@@ -1734,7 +1804,7 @@ app.patch('/api/admin/founder-stories/reorder', requireAuth, requireRole('admin'
 });
 
 app.patch('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), async (req, res) => {
-  const existing = getFounderStoryRow(req.params.id);
+  const existing = await getFounderStoryRow(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
 
   const input = normalizeFounderStoryInput(req.body, existing);
@@ -1769,7 +1839,7 @@ app.patch('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), a
   let action = 'FOUNDER_STORY_UPDATED';
   if (!existing.is_published && input.isPublished) action = 'FOUNDER_STORY_PUBLISHED';
   if (existing.is_published && !input.isPublished) action = 'FOUNDER_STORY_UNPUBLISHED';
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action,
@@ -1784,11 +1854,11 @@ app.patch('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), a
     if (!stillReferenced.has(oldDocId)) await removeFounderMediaDoc(oldDocId);
   }
 
-  res.json({ story: serializeFounderStory(getFounderStoryRow(existing.id), { admin: true }) });
+  res.json({ story: serializeFounderStory(await getFounderStoryRow(existing.id), { admin: true }) });
 });
 
 app.delete('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), async (req, res) => {
-  const existing = getFounderStoryRow(req.params.id);
+  const existing = await getFounderStoryRow(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Founder story not found.' });
 
   await db.prepare('DELETE FROM founder_stories WHERE id = ?').run(existing.id);
@@ -1802,7 +1872,7 @@ app.delete('/api/admin/founder-stories/:id', requireAuth, requireRole('admin'), 
     await removeFounderMediaDoc(docId);
   }
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: 'FOUNDER_STORY_DELETED',
@@ -1927,7 +1997,7 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (re
     .prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 1')
     .get(req.user.id);
 
-  const applications = await db
+  const applications = await Promise.all(((await db
     .prepare(`
       SELECT a.*, sp.name AS startup_name, u.full_name AS investor_name, ip.organization AS investor_org
       FROM startup_applications a
@@ -1937,13 +2007,13 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (re
       WHERE a.founder_user_id = ?
       ORDER BY a.updated_at DESC
     `)
-    .all(req.user.id)
+    .all(req.user.id))
     .map(async (appRow) => ({
       ...appRow,
       history: await db
         .prepare("SELECT * FROM activity_history WHERE entity_type = 'application' AND entity_id = ? ORDER BY created_at DESC")
         .all(appRow.id),
-    }));
+    }))));
 
   const grantApplications = await db
     .prepare(`
@@ -1955,12 +2025,12 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (re
     `)
     .all(req.user.id);
 
-  const savedGrantIds = await db
+  const savedGrantIds = (await db
     .prepare('SELECT grant_id FROM saved_grants WHERE user_id = ?')
-    .all(req.user.id)
+    .all(req.user.id))
     .map((r) => r.grant_id);
 
-  const assignments = await db
+  const assignments = await Promise.all(((await db
     .prepare(`
       SELECT asg.*, sp.name AS startup_name, u.full_name AS investor_name, ip.organization AS investor_org
       FROM assignments asg
@@ -1970,13 +2040,13 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (re
       WHERE asg.founder_user_id = ?
       ORDER BY asg.due_date ASC
     `)
-    .all(req.user.id)
+    .all(req.user.id))
     .map(async (asg) => ({
       ...asg,
       comments: await db
         .prepare('SELECT * FROM assignment_comments WHERE assignment_id = ? ORDER BY created_at ASC')
         .all(asg.id),
-    }));
+    }))));
 
   const meetings = await db
     .prepare(`
@@ -1989,7 +2059,7 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (re
     `)
     .all(req.user.id);
 
-  const offers = await db
+  const offers = await Promise.all(((await db
     .prepare(`
       SELECT o.*, sp.name AS startup_name, u.full_name AS investor_name, u.email AS investor_email, ip.organization AS investor_org
       FROM investment_offers o
@@ -1999,13 +2069,13 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (re
       WHERE o.founder_user_id = ? AND o.status != 'Draft'
       ORDER BY o.updated_at DESC
     `)
-    .all(req.user.id)
+    .all(req.user.id))
     .map(async (o) => ({
       ...o,
       history: await db
         .prepare('SELECT * FROM offer_status_history WHERE offer_id = ? ORDER BY created_at DESC')
         .all(o.id),
-    }));
+    }))));
 
   const documents = await db
     .prepare('SELECT id, original_name, mime_type, size_bytes, category, created_at FROM uploaded_documents WHERE owner_user_id = ? ORDER BY created_at DESC')
@@ -2052,7 +2122,7 @@ app.get('/api/founder/workspace', requireAuth, requireRole('founder'), async (re
 
   res.json({
     overview,
-    startup: formatStartupRow(startupRow, true),
+    startup: await formatStartupRow(startupRow, true),
     applications,
     grantApplications,
     savedGrantIds,
@@ -2174,7 +2244,7 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), async (req,
       existing.id,
       req.user.id
     );
-    recordActivity({
+    await recordActivity({
       entityType: 'startup',
       entityId: existing.id,
       actorUserId: req.user.id,
@@ -2183,7 +2253,7 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), async (req,
       details: `Updated startup profile for ${name.trim()}`,
     });
     const updated = await db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(existing.id);
-    return res.json({ startup: formatStartupRow(updated, true) });
+    return res.json({ startup: await formatStartupRow(updated, true) });
   }
 
   const id = `stp-${crypto.randomUUID()}`;
@@ -2237,7 +2307,7 @@ app.put('/api/founder/startup', requireAuth, requireRole('founder'), async (req,
     now
   );
   const created = await db.prepare('SELECT * FROM startup_profiles WHERE id = ?').get(id);
-  res.status(201).json({ startup: formatStartupRow(created, true) });
+  res.status(201).json({ startup: await formatStartupRow(created, true) });
 });
 
 app.post('/api/founder/applications', requireAuth, requireRole('founder'), async (req, res) => {
@@ -2285,7 +2355,7 @@ app.post('/api/founder/applications', requireAuth, requireRole('founder'), async
     now
   );
 
-  recordActivity({
+  await recordActivity({
     entityType: 'application',
     entityId: id,
     actorUserId: req.user.id,
@@ -2321,7 +2391,7 @@ app.post('/api/founder/applications/:id/respond', requireAuth, requireRole('foun
     now,
     appRow.id
   );
-  recordActivity({
+  await recordActivity({
     entityType: 'application',
     entityId: appRow.id,
     actorUserId: req.user.id,
@@ -2356,7 +2426,7 @@ app.patch('/api/founder/applications/:id/withdraw', requireAuth, requireRole('fo
     new Date().toISOString(),
     appRow.id
   );
-  recordActivity({
+  await recordActivity({
     entityType: 'application',
     entityId: appRow.id,
     actorUserId: req.user.id,
@@ -2566,7 +2636,7 @@ app.patch('/api/founder/offers/:id', requireAuth, requireRole('founder'), async 
 app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (req, res) => {
   const profile = await db.prepare('SELECT * FROM investor_profiles WHERE user_id = ?').get(req.user.id);
 
-  const applications = await db
+  const applications = await Promise.all(((await db
     .prepare(`
       SELECT a.*,
              sp.name AS startup_name, sp.industry AS startup_industry, sp.sub_industry AS startup_sub_industry,
@@ -2583,7 +2653,7 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (
       WHERE a.investor_user_id = ?
       ORDER BY a.updated_at DESC
     `)
-    .all(req.user.id)
+    .all(req.user.id))
     .map(async (appRow) => ({
       ...appRow,
       teamMembers: JSON.parse(appRow.startup_team_json || '[]'),
@@ -2593,13 +2663,13 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (
       history: await db
         .prepare("SELECT * FROM activity_history WHERE entity_type = 'application' AND entity_id = ? ORDER BY created_at DESC")
         .all(appRow.id),
-    }));
+    }))));
 
-  const shortlists = await db
+  const shortlists = await Promise.all((await db
     .prepare('SELECT * FROM shortlists WHERE investor_user_id = ? ORDER BY created_at DESC')
-    .all(req.user.id)
+    .all(req.user.id))
     .map(async (sl) => {
-      const items = await db
+      const rawItems = await db
         .prepare(`
           SELECT si.private_notes, si.added_at, sp.*
           FROM shortlist_items si
@@ -2607,16 +2677,16 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (
           WHERE si.shortlist_id = ?
           ORDER BY si.added_at DESC
         `)
-        .all(sl.id)
-        .map((row) => ({
-          ...formatStartupRow(row, false),
-          privateNotes: row.private_notes,
-          addedAt: row.added_at,
-        }));
+        .all(sl.id);
+      const items = await Promise.all(rawItems.map(async (row) => ({
+        ...(await formatStartupRow(row, false)),
+        privateNotes: row.private_notes,
+        addedAt: row.added_at,
+      })));
       return { ...sl, items };
-    });
+    }));
 
-  const offers = await db
+  const offers = await Promise.all(((await db
     .prepare(`
       SELECT o.*, sp.name AS startup_name, u.full_name AS founder_name, u.email AS founder_email
       FROM investment_offers o
@@ -2625,15 +2695,15 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (
       WHERE o.investor_user_id = ?
       ORDER BY o.updated_at DESC
     `)
-    .all(req.user.id)
+    .all(req.user.id))
     .map(async (o) => ({
       ...o,
       history: await db
         .prepare('SELECT * FROM offer_status_history WHERE offer_id = ? ORDER BY created_at DESC')
         .all(o.id),
-    }));
+    }))));
 
-  const assignments = await db
+  const assignments = await Promise.all(((await db
     .prepare(`
       SELECT asg.*, sp.name AS startup_name, u.full_name AS founder_name
       FROM assignments asg
@@ -2642,13 +2712,13 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (
       WHERE asg.investor_user_id = ?
       ORDER BY asg.due_date ASC
     `)
-    .all(req.user.id)
+    .all(req.user.id))
     .map(async (asg) => ({
       ...asg,
       comments: await db
         .prepare('SELECT * FROM assignment_comments WHERE assignment_id = ? ORDER BY created_at ASC')
         .all(asg.id),
-    }));
+    }))));
 
   const meetings = await db
     .prepare(`
@@ -2661,9 +2731,9 @@ app.get('/api/investor/workspace', requireAuth, requireRole('investor'), async (
     `)
     .all(req.user.id);
 
-  const aiConversations = await db
+  const aiConversations = (await db
     .prepare('SELECT * FROM ai_conversations WHERE user_id = ? ORDER BY created_at DESC LIMIT 20')
-    .all(req.user.id)
+    .all(req.user.id))
     .map((r) => ({ ...r, response: JSON.parse(r.response_json || '{}') }));
 
   const notifications = await db
@@ -2829,7 +2899,7 @@ app.patch('/api/investor/applications/:id', requireAuth, requireRole('investor')
     req.user.id
   );
 
-  recordActivity({
+  await recordActivity({
     entityType: 'application',
     entityId: appRow.id,
     actorUserId: req.user.id,
@@ -2871,7 +2941,7 @@ app.post('/api/investor/applications/:id/request-info', requireAuth, requireRole
     now,
     appRow.id
   );
-  recordActivity({
+  await recordActivity({
     entityType: 'application',
     entityId: appRow.id,
     actorUserId: req.user.id,
@@ -3501,10 +3571,10 @@ app.get('/api/admin/overview', requireAuth, requireRole('admin'), async (req, re
     .prepare('SELECT id, full_name, email, role, email_verified, created_at FROM users ORDER BY created_at DESC')
     .all();
 
-  const startups = await db
+  const startups = await Promise.all((await db
     .prepare('SELECT * FROM startup_profiles ORDER BY is_reported DESC, is_verified ASC, updated_at DESC')
-    .all()
-    .map((s) => formatStartupRow(s, true));
+    .all())
+    .map((s) => formatStartupRow(s, true)));
 
   const investors = await db
     .prepare(`
@@ -3552,7 +3622,7 @@ app.patch('/api/admin/startups/:id/verify', requireAuth, requireRole('admin'), a
     WHERE id = ?
   `).run(isVerified, verificationStatus, note.trim(), now.slice(0, 10), now, req.params.id);
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: `STARTUP_${status.toUpperCase()}`,
@@ -3567,7 +3637,7 @@ app.patch('/api/admin/startups/:id/verify', requireAuth, requireRole('admin'), a
 app.patch('/api/admin/investors/:userId/verify', requireAuth, requireRole('admin'), async (req, res) => {
   const verified = req.body?.verified ? 1 : 0;
   await db.prepare('UPDATE investor_profiles SET is_verified = ? WHERE user_id = ?').run(verified, req.params.userId);
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: verified ? 'INVESTOR_VERIFIED' : 'INVESTOR_UNVERIFIED',
@@ -3782,7 +3852,7 @@ app.post('/api/provenance', requireAuth, async (req, res) => {
     visibilityScope
   );
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: 'PROVENANCE_UPSERTED',
@@ -3811,7 +3881,7 @@ app.post('/api/privacy/consents', requireAuth, async (req, res) => {
     VALUES (?, ?, ?, ?, '2026.1', ?, ?)
   `).run(id, req.user.id, purpose, granted ? 1 : 0, now, granted ? null : now);
 
-  recordAudit({
+  await recordAudit({
     actorUserId: req.user.id,
     actorRole: req.user.role,
     action: granted ? 'CONSENT_GRANTED' : 'CONSENT_WITHDRAWN',
@@ -3838,6 +3908,7 @@ registerEcosystemRoutes(app, { audit: recordAudit, activity: recordActivity, for
 // Error handler
 app.use((err, req, res, next) => {
   if (err) {
+    if (process.env.NODE_ENV !== 'production') console.error('[API_ERROR_STACK]', err?.stack);
     return res.status(400).json({ error: err.message || 'Request failed' });
   }
   next();

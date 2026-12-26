@@ -12,7 +12,10 @@
     "dev:full": "concurrently -n API,WEB -c yellow,cyan \"node server/index.js\" \"vite\"",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test --test-concurrency=1 server/phase1.test.js server/founderStories.test.js server/instagramStories.test.js server/ecosystem.test.js tests/authFlow.test.js"
+    "test": "node --test --test-concurrency=1 server/phase1.test.js server/founderStories.test.js server/instagramStories.test.js server/ecosystem.test.js tests/authFlow.test.js",
+    "test:mongodb": "node --test --test-concurrency=1 server/mongodb.integration.test.js",
+    "migrate:mongodb": "node scripts/migrateMongo.mjs",
+    "smoke:mongodb": "node server/productionSmoke.mjs --mongodb"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -36,6 +39,7 @@
     "@tailwindcss/vite": "^4.0.0",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
+    "mongodb-memory-server": "^12.1.0",
     "vite": "^6.1.0"
   }
 }

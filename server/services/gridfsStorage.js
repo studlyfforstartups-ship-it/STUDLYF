@@ -82,7 +82,8 @@ export async function openFounderMediaStream(fileId, { start, end } = {}) {
   const bucket = await getBucket();
   const options = {};
   if (Number.isFinite(start)) options.start = start;
-  if (Number.isFinite(end)) options.end = end;
+  // GridFSBucket.openDownloadStream treats `end` as exclusive; HTTP Range is inclusive.
+  if (Number.isFinite(end)) options.end = end + 1;
   return bucket.openDownloadStream(toObjectId(fileId), options);
 }
 
@@ -98,3 +99,8 @@ export async function deleteFounderMedia(fileId) {
     }
   }
 }
+
+export const uploadDocumentMedia = uploadFounderMedia;
+export const getDocumentMediaMeta = getFounderMediaMeta;
+export const openDocumentMediaStream = openFounderMediaStream;
+export const deleteDocumentMedia = deleteFounderMedia;

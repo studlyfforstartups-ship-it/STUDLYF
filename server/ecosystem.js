@@ -134,9 +134,9 @@ function formatOpportunity(row) {
 
 async function opportunityWhere(req) {
   const { q, category, sector, stage, location, sort = 'deadline' } = req.query;
-  let rows = await db
+  let rows = (await db
     .prepare("SELECT * FROM grants WHERE COALESCE(publish_status, 'Published') = 'Published' AND COALESCE(status, 'Open') != 'Closed'")
-    .all()
+    .all())
     .map(formatOpportunity);
 
   const search = str(q).toLowerCase();
@@ -200,9 +200,9 @@ async function getConversationSummary(conversation, viewerId) {
     .prepare('SELECT id, body, sender_user_id, attachment_doc_id, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1')
     .get(conversation.id);
 
-  const unreadCount = await db
+  const unreadCount = (await db
     .prepare('SELECT COUNT(*) AS cnt FROM messages WHERE conversation_id = ? AND sender_user_id != ? AND read_at IS NULL')
-    .get(conversation.id, viewerId).cnt;
+    .get(conversation.id, viewerId)).cnt;
 
   return {
     id: conversation.id,
@@ -344,9 +344,9 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
     const notifications = await db
       .prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100')
       .all(req.user.id);
-    const unreadCount = await db
+    const unreadCount = (await db
       .prepare('SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0')
-      .get(req.user.id).cnt;
+      .get(req.user.id)).cnt;
     res.json({ notifications, unreadCount });
   });
 
@@ -358,8 +358,8 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
   // ------------------------------------------------------------------
   // OPPORTUNITY DISCOVERY (PUBLIC + FOUNDER PERSONALISATION)
   // ------------------------------------------------------------------
-  app.get('/api/opportunities/catalog', (req, res) => {
-    const opportunities = opportunityWhere(req);
+  app.get('/api/opportunities/catalog', async (req, res) => {
+    const opportunities = await opportunityWhere(req);
     res.json({ opportunities, categories: OPPORTUNITY_CATEGORIES });
   });
 
@@ -388,12 +388,12 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
   });
 
   app.get('/api/founder/opportunities', requireAuth, requireRole('founder'), async (req, res) => {
-    const opportunities = opportunityWhere(req);
-    const savedIds = await db
+    const opportunities = await opportunityWhere(req);
+    const savedIds = (await db
       .prepare('SELECT grant_id FROM saved_grants WHERE user_id = ?')
-      .all(req.user.id)
+      .all(req.user.id))
       .map((r) => r.grant_id);
-    const applications = await db
+    const applications = await Promise.all(((await db
       .prepare(`
         SELECT ga.*, g.title AS opportunity_title, g.provider AS opportunity_provider,
                g.category AS opportunity_category, g.deadline AS opportunity_deadline,
@@ -403,13 +403,13 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
         WHERE ga.founder_user_id = ?
         ORDER BY ga.created_at DESC
       `)
-      .all(req.user.id)
+      .all(req.user.id))
       .map(async (a) => ({
         ...a,
         history: await db
           .prepare('SELECT * FROM opportunity_application_history WHERE application_id = ? ORDER BY created_at DESC')
           .all(a.id),
-      }));
+      }))));
     res.json({ opportunities, savedIds, applications, categories: OPPORTUNITY_CATEGORIES });
   });
 
@@ -442,7 +442,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(id, opp.id, req.user.id, ownedStartup?.id || null, str(statement), documentId || null, status, str(notes), now, now);
 
-    recordOpportunityApplicationHistory({
+    await recordOpportunityApplicationHistory({
       applicationId: id,
       fromStatus: null,
       toStatus: status,
@@ -485,7 +485,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
     `).run(nextStatus, str(statement) || appRow.statement, str(notes) || appRow.notes, now, appRow.id);
 
     if (nextStatus !== appRow.status) {
-      recordOpportunityApplicationHistory({
+      await recordOpportunityApplicationHistory({
         applicationId: appRow.id,
         fromStatus: appRow.status,
         toStatus: nextStatus,
@@ -520,8 +520,8 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
   // ------------------------------------------------------------------
   // FOUNDER PROFILE & JOURNEY
   // ------------------------------------------------------------------
-  app.get('/api/founder/profile', requireAuth, requireRole('founder'), (req, res) => {
-    res.json(founderProfilePayload(req.user));
+  app.get('/api/founder/profile', requireAuth, requireRole('founder'), async (req, res) => {
+    res.json(await founderProfilePayload(req.user));
   });
 
   app.put('/api/founder/profile', requireAuth, requireRole('founder'), async (req, res) => {
@@ -602,7 +602,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
     }
 
     const updatedUser = await db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-    res.json(founderProfilePayload(updatedUser));
+    res.json(await founderProfilePayload(updatedUser));
   });
 
   app.get('/api/founder/journey', requireAuth, requireRole('founder'), async (req, res) => {
@@ -610,11 +610,11 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
       .prepare('SELECT * FROM startup_profiles WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 1')
       .get(req.user.id);
     const founderProfile = await db.prepare('SELECT * FROM founder_profiles WHERE user_id = ?').get(req.user.id);
-    const savedCount = await db.prepare('SELECT COUNT(*) AS cnt FROM saved_grants WHERE user_id = ?').get(req.user.id).cnt;
-    const appCount = await db.prepare('SELECT COUNT(*) AS cnt FROM grant_applications WHERE founder_user_id = ?').get(req.user.id).cnt;
-    const investorAppCount = await db.prepare('SELECT COUNT(*) AS cnt FROM startup_applications WHERE founder_user_id = ?').get(req.user.id).cnt;
-    const meetingCount = await db.prepare('SELECT COUNT(*) AS cnt FROM meetings WHERE founder_user_id = ?').get(req.user.id).cnt;
-    const mentorRequestCount = await db.prepare('SELECT COUNT(*) AS cnt FROM mentorship_requests WHERE requester_user_id = ?').get(req.user.id).cnt;
+    const savedCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM saved_grants WHERE user_id = ?').get(req.user.id)).cnt;
+    const appCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM grant_applications WHERE founder_user_id = ?').get(req.user.id)).cnt;
+    const investorAppCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM startup_applications WHERE founder_user_id = ?').get(req.user.id)).cnt;
+    const meetingCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM meetings WHERE founder_user_id = ?').get(req.user.id)).cnt;
+    const mentorRequestCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM mentorship_requests WHERE requester_user_id = ?').get(req.user.id)).cnt;
 
     const computed = {
       '01:idea:problem': Boolean(startup?.problem_statement),
@@ -633,7 +633,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
       '05:grow:grant-application': appCount > 0,
       '05:grow:mentor': mentorRequestCount > 0,
       '06:scale:meetings': meetingCount > 0,
-      '06:scale:offers': await db.prepare('SELECT COUNT(*) AS cnt FROM investment_offers WHERE founder_user_id = ?').get(req.user.id).cnt > 0,
+      '06:scale:offers': (await db.prepare('SELECT COUNT(*) AS cnt FROM investment_offers WHERE founder_user_id = ?').get(req.user.id)).cnt > 0,
       '07:growth:verified': Boolean(startup?.is_verified),
     };
 
@@ -672,10 +672,12 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
         WHERE participant_a_user_id = ? OR participant_b_user_id = ?
         ORDER BY COALESCE(last_message_at, updated_at) DESC
       `)
-      .all(req.user.id, req.user.id)
-      .map((c) => getConversationSummary(c, req.user.id));
-    const unreadCount = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
-    res.json({ conversations, unreadCount });
+      .all(req.user.id, req.user.id);
+    const conversationSummaries = await Promise.all(
+      conversations.map((c) => getConversationSummary(c, req.user.id))
+    );
+    const unreadCount = conversationSummaries.reduce((sum, c) => sum + c.unreadCount, 0);
+    res.json({ conversations: conversationSummaries, unreadCount });
   });
 
   app.post('/api/messages/conversations', requireAuth, async (req, res) => {
@@ -692,7 +694,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
       return res.status(403).json({ error: 'Messaging is available between founders, investors, mentors, and experts only.' });
     }
 
-    const conversation = getOrCreateConversation(req.user, target, { contextType, contextId });
+    const conversation = await getOrCreateConversation(req.user, target, { contextType, contextId });
     if (str(initialMessage)) {
       const now = nowIso();
       const messageId = uid('msg');
@@ -709,7 +711,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
       });
     }
     const fresh = await db.prepare('SELECT * FROM conversations WHERE id = ?').get(conversation.id);
-    res.status(201).json({ conversation: getConversationSummary(fresh, req.user.id) });
+    res.status(201).json({ conversation: await getConversationSummary(fresh, req.user.id) });
   });
 
   app.get('/api/messages/conversations/:id', requireAuth, async (req, res) => {
@@ -718,15 +720,15 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
     if (conversation.participant_a_user_id !== req.user.id && conversation.participant_b_user_id !== req.user.id) {
       return res.status(403).json({ error: 'You cannot access this conversation.' });
     }
-    const messages = await db
+    const messages = (await db
       .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC')
-      .all(conversation.id)
+      .all(conversation.id))
       .map((m) => ({
         ...m,
         isMine: m.sender_user_id === req.user.id,
         attachmentUrl: m.attachment_doc_id ? `/api/documents/${m.attachment_doc_id}?token=` : null,
       }));
-    res.json({ conversation: getConversationSummary(conversation, req.user.id), messages });
+    res.json({ conversation: await getConversationSummary(conversation, req.user.id), messages });
   });
 
   app.post('/api/messages/conversations/:id/messages', requireAuth, async (req, res) => {
@@ -872,7 +874,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
         ORDER BY scheduled_at ASC
       `)
       .all(req.user.id, req.user.id, req.user.id);
-    const meetings = rows.map((r) => formatMeeting(r, req.user.id));
+    const meetings = await Promise.all(rows.map((r) => formatMeeting(r, req.user.id)));
     res.json({
       meetings,
       upcoming: meetings.filter((m) => !m.isPast && !['Cancelled', 'Declined', 'Completed'].includes(m.status)),
@@ -1192,26 +1194,38 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
   // ------------------------------------------------------------------
   app.get('/api/admin/ecosystem-stats', requireAuth, requireRole('admin'), async (req, res) => {
     const count = async (sql, ...params) => (await db.prepare(sql).get(...params))?.cnt ?? 0;
+    const [
+      totalUsers, founders, investors, mentors, experts, adminAccounts,
+      publishedOpportunities, draftOpportunities, archivedOpportunities,
+      startupApps, grantApps, meetings, messages, conversations,
+      founderStories, publishedStories, pendingMentors, pendingExperts, pendingStartups,
+    ] = await Promise.all([
+      count('SELECT COUNT(*) AS cnt FROM users'),
+      count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'founder'"),
+      count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'investor'"),
+      count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'mentor'"),
+      count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'expert'"),
+      count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'"),
+      count("SELECT COUNT(*) AS cnt FROM grants WHERE COALESCE(publish_status, 'Published') = 'Published'"),
+      count("SELECT COUNT(*) AS cnt FROM grants WHERE publish_status = 'Draft'"),
+      count("SELECT COUNT(*) AS cnt FROM grants WHERE publish_status = 'Archived'"),
+      count('SELECT COUNT(*) AS cnt FROM startup_applications'),
+      count('SELECT COUNT(*) AS cnt FROM grant_applications'),
+      count('SELECT COUNT(*) AS cnt FROM meetings'),
+      count('SELECT COUNT(*) AS cnt FROM messages'),
+      count('SELECT COUNT(*) AS cnt FROM conversations'),
+      count('SELECT COUNT(*) AS cnt FROM founder_stories'),
+      count('SELECT COUNT(*) AS cnt FROM founder_stories WHERE is_published = 1'),
+      count("SELECT COUNT(*) AS cnt FROM mentors WHERE approval_status = 'Pending'"),
+      count("SELECT COUNT(*) AS cnt FROM experts WHERE approval_status = 'Pending'"),
+      count("SELECT COUNT(*) AS cnt FROM startup_profiles WHERE verification_status = 'User submitted'"),
+    ]);
     res.json({
-      totalUsers: count('SELECT COUNT(*) AS cnt FROM users'),
-      founders: count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'founder'"),
-      investors: count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'investor'"),
-      mentors: count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'mentor'"),
-      experts: count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'expert'"),
-      adminAccounts: count("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'"),
-      publishedOpportunities: count("SELECT COUNT(*) AS cnt FROM grants WHERE COALESCE(publish_status, 'Published') = 'Published'"),
-      draftOpportunities: count("SELECT COUNT(*) AS cnt FROM grants WHERE publish_status = 'Draft'"),
-      archivedOpportunities: count("SELECT COUNT(*) AS cnt FROM grants WHERE publish_status = 'Archived'"),
-      applications: count('SELECT COUNT(*) AS cnt FROM startup_applications') + count('SELECT COUNT(*) AS cnt FROM grant_applications'),
-      meetings: count('SELECT COUNT(*) AS cnt FROM meetings'),
-      messages: count('SELECT COUNT(*) AS cnt FROM messages'),
-      conversations: count('SELECT COUNT(*) AS cnt FROM conversations'),
-      founderStories: count('SELECT COUNT(*) AS cnt FROM founder_stories'),
-      publishedStories: count('SELECT COUNT(*) AS cnt FROM founder_stories WHERE is_published = 1'),
-      pendingApprovals:
-        count("SELECT COUNT(*) AS cnt FROM mentors WHERE approval_status = 'Pending'") +
-        count("SELECT COUNT(*) AS cnt FROM experts WHERE approval_status = 'Pending'") +
-        count("SELECT COUNT(*) AS cnt FROM startup_profiles WHERE verification_status = 'User submitted'"),
+      totalUsers, founders, investors, mentors, experts, adminAccounts,
+      publishedOpportunities, draftOpportunities, archivedOpportunities,
+      applications: startupApps + grantApps,
+      meetings, messages, conversations, founderStories, publishedStories,
+      pendingApprovals: pendingMentors + pendingExperts + pendingStartups,
     });
   });
 
@@ -1353,7 +1367,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
   });
 
   app.get('/api/admin/opportunity-applications', requireAuth, requireRole('admin'), async (req, res) => {
-    const applications = await db
+    const applications = await Promise.all(((await db
       .prepare(`
         SELECT ga.*, g.title AS opportunity_title, g.category AS opportunity_category,
                u.full_name AS founder_name, u.email AS founder_email
@@ -1362,13 +1376,13 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
         JOIN users u ON u.id = ga.founder_user_id
         ORDER BY ga.created_at DESC
       `)
-      .all()
+      .all())
       .map(async (a) => ({
         ...a,
         history: await db
           .prepare('SELECT * FROM opportunity_application_history WHERE application_id = ? ORDER BY created_at DESC')
           .all(a.id),
-      }));
+      }))));
     res.json({ applications, statuses: OPPORTUNITY_APPLICATION_STATUSES });
   });
 
@@ -1387,7 +1401,7 @@ export async function registerEcosystemRoutes(app, helpers = {}) {
       now,
       appRow.id
     );
-    recordOpportunityApplicationHistory({
+    await recordOpportunityApplicationHistory({
       applicationId: appRow.id,
       fromStatus: appRow.status,
       toStatus: status,

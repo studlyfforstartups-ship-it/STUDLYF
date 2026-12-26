@@ -1,4 +1,5 @@
 import { getTableDefaults } from './schema.js';
+import { primaryKeyField } from './keys.js';
 
 /**
  * MongoDB-backed SQL compatibility engine.
@@ -228,7 +229,10 @@ function splitTopLevel(tokens, separator) {
   for (const t of tokens) {
     if (t.type === 'op' && t.value === '(') depth++;
     if (t.type === 'op' && t.value === ')') depth--;
-    if (depth === 0 && t.type === 'word' && t.value.toUpperCase() === separator.toUpperCase()) {
+    if (depth === 0 && (
+      (separator === ',' && t.type === 'op' && t.value === ',') ||
+      (t.type === 'word' && t.value.toUpperCase() === separator.toUpperCase())
+    )) {
       parts.push(cur); cur = [];
     } else cur.push(t);
   }
@@ -315,12 +319,30 @@ function parseSelect(tokens, start = 0, state = { paramIndex: 0 }) {
       && (chunk[chunk.length - 2].type === 'word' || chunk[chunk.length - 2].type === 'op' && chunk[chunk.length - 2].value === ')')) {
       alias = chunk.pop().value;
     }
-    const expr = parseExpression(chunk, 0, state);
-    columns.push({ expr, alias, star: expr.kind === 'col' && expr.name === '*', starTable: expr.kind === 'col' && expr.name === '*' ? expr.table : null });
+    let expr;
+    let star = false;
+    let starTable = null;
+    const bareStar =
+      chunk.length === 1 && chunk[0].type === 'op' && chunk[0].value === '*' ||
+      chunk.length === 3 && chunk[0].type === 'word' && chunk[1].type === 'op' && chunk[1].value === '.' && chunk[2].type === 'op' && chunk[2].value === '*';
+    if (bareStar) {
+      star = true;
+      starTable = chunk.length === 3 ? chunk[0].value : null;
+      expr = { kind: 'col', table: starTable, name: '*' };
+    } else {
+      expr = parseExpression(chunk, 0, state);
+    }
+    columns.push({ expr, alias, star, starTable });
     if (tokens[p]?.type === 'op' && tokens[p].value === ',') { p++; continue; }
     break;
   }
-  if (!expectWord('FROM')) throw new Error('SQL parse: expected FROM');
+  if (!expectWord('FROM')) {
+    return {
+      kind: 'select', distinct, columns,
+      from: { table: '__dual', alias: '__dual', joins: [] },
+      where: null, orderBy: [], limit: null, unionAll: null,
+    };
+  }
   const fromStart = p;
   let depth = 0;
   while (p < tokens.length) {
@@ -377,9 +399,10 @@ function parseInsert(tokens, state) {
   let p = 1;
   if (tokens[p]?.type === 'word' && tokens[p].value.toUpperCase() === 'INTO') p++;
   const table = tokens[p++].value;
+  let ignore = false;
   if (tokens[p]?.type === 'word' && tokens[p].value.toUpperCase() === 'OR') {
     p++;
-    if (tokens[p]?.type === 'word' && tokens[p].value.toUpperCase() === 'IGNORE') p++;
+    if (tokens[p]?.type === 'word' && tokens[p].value.toUpperCase() === 'IGNORE') { ignore = true; p++; }
   }
   const cols = [];
   if (tokens[p]?.type === 'op' && tokens[p].value === '(') {
@@ -396,12 +419,12 @@ function parseInsert(tokens, state) {
     p++;
     const vals = [];
     let depth = 0;
-    const start = p;
+    let start = p;
     while (p < tokens.length) {
       const t = tokens[p];
       if (t.type === 'op' && t.value === '(') depth++;
       else if (t.type === 'op' && t.value === ')') { if (depth === 0) break; depth--; }
-      if (depth === 0 && t.type === 'op' && t.value === ',') { vals.push(parseExpression(tokens.slice(start, p), 0, state)); p++; continue; }
+      if (depth === 0 && t.type === 'op' && t.value === ',') { vals.push(parseExpression(tokens.slice(start, p), 0, state)); p++; start = p; continue; }
       p++;
     }
     if (p > start) vals.push(parseExpression(tokens.slice(start, p), 0, state));
@@ -410,7 +433,7 @@ function parseInsert(tokens, state) {
     if (tokens[p]?.type === 'op' && tokens[p].value === ',') p++;
     else break;
   }
-  let onConflict = null;
+  let onConflict = ignore ? { target: [], action: 'NOTHING', updates: [] } : null;
   if (tokens[p]?.type === 'word' && tokens[p].value.toUpperCase() === 'ON') {
     p++;
     if (tokens[p]?.type === 'word' && tokens[p].value.toUpperCase() === 'CONFLICT') {
@@ -457,7 +480,7 @@ function parseUpdate(tokens, state) {
     let i = 0;
     const name = part[i++].value;
     if (part[i]?.type === 'op' && part[i].value === '=') i++;
-    updates.push({ name, expr: parseExpression(part.slice(i)) });
+    updates.push({ name, expr: parseExpression(part.slice(i), 0, state) });
   }
   const where = whereTokens.length ? parseExpression(whereTokens, 0, state) : { kind: 'literal', value: 1 };
   return { kind: 'update', table, alias, updates, where };
@@ -494,6 +517,9 @@ function rowValue(row, node, aliasMap) {
     case 'named': return row.__named[node.name];
     case 'col': {
       const alias = node.table ? aliasMap[node.table] : null;
+      if (node.table === 'excluded') {
+        return row.__excluded ? row.__excluded[node.name] ?? null : null;
+      }
       if (node.table && alias) {
         const key = `${alias}.${node.name}`;
         return key in row ? row[key] : null;
@@ -514,7 +540,7 @@ function rowValue(row, node, aliasMap) {
         const len = args[2] !== undefined ? Number(args[2]) : undefined;
         return len !== undefined ? s.slice(start - 1, start - 1 + len) : s.slice(start - 1);
       }
-      if (node.name === 'COUNT') return 1;
+      if (node.name === 'COUNT') return row.__count ?? 1;
       if (node.name === 'LOWER') return String(args[0] ?? '').toLowerCase();
       if (node.name === 'UPPER') return String(args[0] ?? '').toUpperCase();
       if (node.name === 'LENGTH') return String(args[0] ?? '').length;
@@ -592,10 +618,8 @@ export function evalExpr(node, row, aliasMap = {}) {
       const v = evalExpr(node.arg, row, aliasMap);
       const values = [];
       for (const item of node.list) {
-        if (item.kind === 'subquery') {
-          const res = item.query.__subqueryExecutor ? item.query.__subqueryExecutor(row.__params, row.__named) : [];
-          for (const r of res) values.push(Object.values(r)[0]);
-        } else values.push(evalExpr(item, row, aliasMap));
+        if (item.kind === 'inValues') values.push(...item.values);
+        else values.push(evalExpr(item, row, aliasMap));
       }
       return values.some((x) => sqlEquals(x, v)) ? 1 : 0;
     }
@@ -636,7 +660,9 @@ export class MongoSqlEngine {
   col(name) { return this.db.collection(name); }
 
   async findDocs(table, where, params, named, alias = table) {
-    const docs = await this.col(table).find({}, this.session ? { session: this.session } : {}).toArray();
+    const docs = table === '__dual'
+      ? [{}]
+      : await this.col(table).find({}, this.session ? { session: this.session } : {}).toArray();
     if (!where) return docs.map((d) => ({ ...d, __alias: alias, __params: params, __named: named }));
     const aliasMap = { [alias]: alias };
     return docs.filter((d) => truthy(evalExpr(where, { ...d, __alias: alias, __params: params, __named: named }, aliasMap)));
@@ -652,22 +678,29 @@ export class MongoSqlEngine {
       __alias: from.alias,
       __params: params,
       __named: named,
-      ...Object.fromEntries(Object.keys(d).filter((k) => k !== '_id').map((k) => [`${from.alias}.${k}`, d[k]])),
+      ...Object.fromEntries(
+        Object.keys(d)
+          .filter((k) => k !== '_id' && !k.startsWith('__'))
+          .map((k) => [`${from.alias}.${k}`, d[k]])
+      ),
     }));
-    // Attach subquery executors for IN (SELECT ...) before evaluating any expressions.
-    const attachSubqueries = (node) => {
+    // Resolve IN (SELECT ...) subqueries to literal value lists before sync evaluation.
+    const resolveSubqueries = async (node) => {
       if (!node || typeof node !== 'object') return;
       if (node.kind === 'subquery') {
-        node.query.__subqueryExecutor = (p, n) => this.executeSelect(node.query, p, n).then((res) => res.rows);
+        const res = await this.executeSelect(node.query, params, named);
+        node.kind = 'inValues';
+        node.values = res.rows.map((r) => Object.values(r)[0]);
+        delete node.query;
         return;
       }
       for (const v of Object.values(node)) {
-        if (Array.isArray(v)) v.forEach(attachSubqueries);
-        else if (v && typeof v === 'object') attachSubqueries(v);
+        if (Array.isArray(v)) for (const item of v) await resolveSubqueries(item);
+        else if (v && typeof v === 'object') await resolveSubqueries(v);
       }
     };
-    attachSubqueries(stmt.where);
-    for (const j of from.joins) attachSubqueries(j.on);
+    await resolveSubqueries(stmt.where);
+    for (const j of from.joins) await resolveSubqueries(j.on);
 
     for (const j of from.joins) {
       const rightDocs = await this.findDocs(j.table, null, params, named, j.alias);
@@ -735,6 +768,12 @@ export class MongoSqlEngine {
       return out;
     };
 
+    const hasAggregate = stmt.columns.some((c) => c.expr?.kind === 'func' && c.expr.name === 'COUNT');
+    if (hasAggregate) {
+      const context = rows[0] || { __params: params, __named: named, __alias: from.alias };
+      rows = [{ ...context, __count: rows.length }];
+    }
+
     let projected = rows.map(project);
     if (stmt.distinct) {
       const seen = new Set();
@@ -773,7 +812,7 @@ export class MongoSqlEngine {
         if (existing) {
           const $set = {};
           for (const u of stmt.onConflict.updates) {
-            $set[u.name] = evalExpr(u.expr, { ...existing, __params: params, __named: named }, {});
+            $set[u.name] = evalExpr(u.expr, { ...existing, __excluded: doc, __params: params, __named: named }, {});
           }
           await this.col(stmt.table).updateOne({ _id }, { $set }, this.session ? { session: this.session } : {});
           continue;
@@ -822,16 +861,4 @@ export class MongoSqlEngine {
   async replaceOne(table, _id, doc) { return this.col(table).replaceOne({ _id }, { ...doc, _id }, { upsert: true }); }
 }
 
-const SINGLE_KEY_TABLES = new Set([
-  'founder_profiles', 'investor_profiles', 'institution_profiles',
-]);
-const COMPOSITE_KEY_TABLES = {
-  saved_grants: ['user_id', 'grant_id'],
-  shortlist_items: ['shortlist_id', 'startup_id'],
-  founder_journey_progress: ['user_id', 'stage_key', 'step_key'],
-};
-
-export function primaryKeyField(table) {
-  if (COMPOSITE_KEY_TABLES[table]) return COMPOSITE_KEY_TABLES[table][0];
-  return SINGLE_KEY_TABLES.has(table) ? 'user_id' : 'id';
-}
+export { primaryKeyField } from './keys.js';
