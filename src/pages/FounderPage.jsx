@@ -32,8 +32,6 @@ import {
   INDIAN_STATES,
   INVESTMENT_RANGES,
   INVESTOR_TYPES,
-  SAMPLE_INVESTORS,
-  SAMPLE_MENTORS_EXPERTS,
   STAGE_OPTIONS,
   STARTUP_RESOURCES,
 } from '../data/pagesData';
@@ -192,21 +190,14 @@ export function FounderPage({
       .catch(() => {});
   }, [userSession]);
 
-  // Combine DB investors with clearly marked sample investors
-  const allInvestors = useMemo(() => {
-    const live = (opportunities?.investors || []).map((inv) => ({
-      ...inv,
-      isSample: false,
-      previousInvestments:
-        inv.portfolioInfo || inv.investmentPreferences || 'Active ecosystem investor',
-      linkedin: inv.linkedin || '',
-    }));
-    const seen = new Set(live.map((i) => `${i.name}|${i.organization}`.toLowerCase()));
-    const extras = SAMPLE_INVESTORS.filter(
-      (s) => !seen.has(`${s.name}|${s.organization}`.toLowerCase())
-    );
-    return [...live, ...extras];
-  }, [opportunities]);
+  // Only genuinely registered investors from the backend database
+  const allInvestors = useMemo(() => (opportunities?.investors || []).map((inv) => ({
+    ...inv,
+    isSample: false,
+    previousInvestments:
+      inv.portfolioInfo || inv.investmentPreferences || 'Active ecosystem investor',
+    linkedin: inv.linkedin || '',
+  })), [opportunities]);
 
   const investorLocations = useMemo(() => {
     const set = new Set(allInvestors.map((i) => i.location).filter(Boolean));
@@ -277,7 +268,7 @@ export function FounderPage({
     return [...liveGrants, ...rest];
   }, [opportunities]);
 
-  // Combine DB mentors/experts with sample profiles
+  // Only genuinely registered mentors/experts published from the backend database
   const allMentorsExperts = useMemo(() => {
     const rawMentors = Array.isArray(opportunities?.mentors) ? opportunities.mentors : [];
     const rawExperts = Array.isArray(opportunities?.experts) ? opportunities.experts : [];
@@ -301,12 +292,7 @@ export function FounderPage({
       organization: ex.organization || 'STUDYLF Network',
       isSample: false,
     }));
-    const merged = [...liveMentors, ...liveExperts];
-    const seen = new Set(merged.map((m) => String(m.name || '').toLowerCase()));
-    const extras = SAMPLE_MENTORS_EXPERTS.filter(
-      (s) => !seen.has(String(s.name || '').toLowerCase())
-    );
-    return [...merged, ...extras];
+    return [...liveMentors, ...liveExperts];
   }, [opportunities]);
 
   const filteredMentors = useMemo(() => {
@@ -328,15 +314,17 @@ export function FounderPage({
         stage: 'Pre-Seed / Prototype',
         location: 'Pan-India TBIs',
       },
-      {
-        category: 'Investor',
-        title: allInvestors[0]?.organization || 'Deccan Seed Collective',
-        provider: `${allInvestors[0]?.name || 'Meera Nair'} · ${allInvestors[0]?.investorType || 'Angel'}`,
-        badge: 'Thesis Match 94%',
-        amount: allInvestors[0]?.investmentRange || '₹50L – ₹2Cr',
-        stage: (allInvestors[0]?.investmentStages || ['Pre-Seed', 'Seed']).join(', '),
-        location: allInvestors[0]?.location || 'Bengaluru',
-      },
+      ...(allInvestors[0]
+        ? [{
+            category: 'Investor',
+            title: allInvestors[0].organization || allInvestors[0].name,
+            provider: `${allInvestors[0].name} · ${allInvestors[0].investorType || 'Investor'}`,
+            badge: 'Registered Investor',
+            amount: allInvestors[0].investmentRange || 'Mandate on request',
+            stage: (allInvestors[0].investmentStages || []).join(', ') || 'Flexible',
+            location: allInvestors[0].location || 'India',
+          }]
+        : []),
       {
         category: 'Accelerator',
         title: ACCELERATORS_DATA[0].title,
@@ -378,13 +366,15 @@ export function FounderPage({
         org: allGrants[1]?.organization || 'DST',
         amount: 'Prototype Grant',
       },
-      {
-        id: 'flow-inv-1',
-        type: 'Investor',
-        title: allInvestors[0]?.organization || 'Deccan Seed Collective',
-        org: allInvestors[0]?.name || 'Meera Nair',
-        amount: allInvestors[0]?.investmentRange || '₹50L – ₹2Cr',
-      },
+      ...(allInvestors[0]
+        ? [{
+            id: 'flow-inv-1',
+            type: 'Investor',
+            title: allInvestors[0].organization || allInvestors[0].name,
+            org: allInvestors[0].name,
+            amount: allInvestors[0].investmentRange || 'Mandate on request',
+          }]
+        : []),
       {
         id: 'flow-acc-1',
         type: 'Accelerator',
@@ -1168,11 +1158,11 @@ export function FounderPage({
                 <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
                   <div className="flex items-center gap-3.5">
                     <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#3B49DF] font-mono text-sm font-bold text-white">
-                      {(form.startupName || 'VS').slice(0, 2).toUpperCase()}
+                      {(form.startupName || 'ST').slice(0, 2).toUpperCase()}
                     </div>
                     <div>
                       <h3 className="text-lg font-bold text-white">
-                        {form.startupName || 'VaaniStack AI'}
+                        {form.startupName || 'Your startup'}
                       </h3>
                       <p className="text-xs text-[#B6B9BF]">
                         {form.industry} · {form.fundingStage} ·{' '}
@@ -1357,8 +1347,7 @@ export function FounderPage({
               Discover Aligned Indian Investors
             </h2>
             <p className="mt-2 max-w-2xl text-sm text-[var(--text-muted)]">
-              Verified investor accounts appear alongside clearly marked sample profiles for layout
-              demonstration.
+              Browse genuinely registered STUDLYF investor accounts and their published mandates.
             </p>
           </SectionReveal>
 
@@ -1452,7 +1441,9 @@ export function FounderPage({
 
           {filteredInvestors.length === 0 ? (
             <div className="mt-6 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-10 text-center">
-              <p className="font-semibold text-[var(--text)]">No investors match these filters</p>
+              <p className="font-semibold text-[var(--text)]">
+                {allInvestors.length === 0 ? 'No investors are available yet.' : 'No investors match these filters'}
+              </p>
               <button
                 type="button"
                 onClick={() => {
@@ -1490,14 +1481,8 @@ export function FounderPage({
                           </p>
                         </div>
                       </div>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
-                          inv.isSample
-                            ? 'bg-[var(--bg)] text-[var(--text-muted)]'
-                            : 'bg-[#EEF0FC] text-[#2F3CC8]'
-                        }`}
-                      >
-                        {inv.isSample ? 'Sample' : inv.investorType || 'Investor'}
+                      <span className="rounded-full bg-[#EEF0FC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#2F3CC8]">
+                        {inv.investorType || 'Investor'}
                       </span>
                     </div>
 
@@ -1617,11 +1602,6 @@ export function FounderPage({
                     <span className="rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[#2F3CC8]">
                       {person.category}
                     </span>
-                    {person.isSample && (
-                      <span className="text-[10.5px] font-medium text-[var(--text-muted)]">
-                        Sample profile
-                      </span>
-                    )}
                   </div>
                   <h3 className="mt-3 text-base font-semibold text-[var(--text)]">
                     {person.name}
@@ -1647,6 +1627,11 @@ export function FounderPage({
               </div>
             ))}
           </div>
+          {allMentorsExperts.length === 0 && (
+            <p className="mt-6 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg)] p-8 text-center text-[13px] text-[var(--text-muted)]">
+              No mentors are available yet.
+            </p>
+          )}
 
           <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {STARTUP_RESOURCES.map((res) => (
@@ -1694,7 +1679,7 @@ export function FounderPage({
                     required
                     value={form.startupName}
                     onChange={(e) => setForm((p) => ({ ...p, startupName: e.target.value }))}
-                    placeholder="VaaniStack AI"
+                    placeholder="Your startup name"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1705,7 +1690,7 @@ export function FounderPage({
                     required
                     value={form.fullName}
                     onChange={(e) => setForm((p) => ({ ...p, fullName: e.target.value }))}
-                    placeholder="Aarav Kulkarni"
+                    placeholder="Your full name"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1716,7 +1701,7 @@ export function FounderPage({
                     required
                     value={form.email}
                     onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                    placeholder="aarav@vaanistack.in"
+                    placeholder="you@company.com"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1748,7 +1733,7 @@ export function FounderPage({
                     type="url"
                     value={form.website}
                     onChange={(e) => setForm((p) => ({ ...p, website: e.target.value }))}
-                    placeholder="https://vaanistack.in"
+                    placeholder="https://yourstartup.com"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>

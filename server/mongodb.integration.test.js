@@ -52,7 +52,7 @@ async function register(role, tag, extra = {}) {
 }
 
 test.before(async () => {
-  mongod = await MongoMemoryServer.create({ instance: { dbName: `studlyf_${suffix}` } });
+  mongod = await MongoMemoryServer.create({ instance: { dbName: `studlyf_${suffix}`, launchTimeout: 60000 } });
   process.env.MONGODB_URI = `${mongod.getUri()}?retryWrites=false`;
   process.env.MONGODB_DB_NAME = `studlyf_${suffix}`;
   process.env.JWT_SECRET = `test-secret-${suffix}`;
@@ -93,7 +93,7 @@ test.before(async () => {
 
 test.after(async () => {
   for (const id of createdOppIds) await db.prepare('DELETE FROM grants WHERE id = ?').run(id);
-  server.closeAllConnections?.();
+  server?.closeAllConnections?.();
   await new Promise((resolve) => server.close(resolve));
   await new Promise((resolve) => setTimeout(resolve, 300));
   await closeMongo();

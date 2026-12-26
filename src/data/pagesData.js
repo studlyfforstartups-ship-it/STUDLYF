@@ -1,8 +1,7 @@
 /**
- * Curated sample & public reference datasets used to enrich /investors and /founders
- * alongside live SQLite records from /api/startups and /api/opportunities.
- * All sample entries are explicitly flagged with `isSample: true` and never presented
- * as verified real-time government deadlines or active commitments.
+ * Public reference datasets (options, verified government schemes, resources).
+ * Real founder/investor/mentor profiles are loaded exclusively from the
+ * backend database; no fabricated profile arrays exist in the frontend.
  */
 
 export const INVESTOR_TYPES = [
@@ -33,84 +32,6 @@ export const INDIAN_STATES = [
   { id: 'wb', name: 'West Bengal' },
   { id: 'up', name: 'Uttar Pradesh' },
   { id: 'rj', name: 'Rajasthan' },
-];
-
-export const SAMPLE_INVESTORS = [
-  {
-    id: 'inv-sample-1',
-    name: 'Meera Nair',
-    organization: 'Deccan Seed Collective',
-    investorType: 'Angel Investor',
-    preferredIndustries: ['AI', 'FinTech', 'SaaS', 'DeepTech'],
-    investmentRange: '₹50L – ₹2Cr',
-    investmentStages: ['Pre-Seed', 'Seed'],
-    location: 'Bengaluru, Karnataka',
-    previousInvestments: 'Backed early-stage enterprise SaaS & vernacular AI teams across South India',
-    linkedin: 'https://www.linkedin.com',
-    website: 'https://studylf.in',
-    isVerified: true,
-    isSample: false,
-  },
-  {
-    id: 'inv-sample-2',
-    name: 'Vikramaditya Rao',
-    organization: 'Sahyadri Frontier Ventures',
-    investorType: 'VC',
-    preferredIndustries: ['DeepTech', 'CleanTech', 'AI'],
-    investmentRange: '₹2Cr – ₹10Cr',
-    investmentStages: ['Seed', 'Series A'],
-    location: 'Mumbai, Maharashtra',
-    previousInvestments: 'Campus robotics, battery recycling & industrial IoT (Sample profile)',
-    linkedin: 'https://www.linkedin.com',
-    website: 'https://studylf.in',
-    isVerified: false,
-    isSample: true,
-  },
-  {
-    id: 'inv-sample-3',
-    name: 'Ananya Deshmukh',
-    organization: 'Indus Corporate Innovation Arm',
-    investorType: 'Corporate Investor',
-    preferredIndustries: ['FinTech', 'HealthTech', 'SaaS'],
-    investmentRange: '₹10Cr+',
-    investmentStages: ['Series A', 'Series B'],
-    location: 'Hyderabad, Telangana',
-    previousInvestments: 'B2B healthcare supply chain & embedded payments (Sample profile)',
-    linkedin: 'https://www.linkedin.com',
-    website: 'https://studylf.in',
-    isVerified: false,
-    isSample: true,
-  },
-  {
-    id: 'inv-sample-4',
-    name: 'Raghavendra Iyer',
-    organization: 'Cauvery Family Office',
-    investorType: 'Family Office',
-    preferredIndustries: ['E-commerce', 'CleanTech', 'EdTech'],
-    investmentRange: '₹2Cr – ₹10Cr',
-    investmentStages: ['Seed', 'Series A'],
-    location: 'Chennai, Tamil Nadu',
-    previousInvestments: 'Consumer sustainability brands & vocational skilling (Sample profile)',
-    linkedin: 'https://www.linkedin.com',
-    website: 'https://studylf.in',
-    isVerified: false,
-    isSample: true,
-  },
-  {
-    id: 'inv-sample-5',
-    name: 'Karan Malhotra',
-    organization: 'Yamuna Operator Angels',
-    investorType: 'Angel Investor',
-    preferredIndustries: ['AI', 'SaaS', 'EdTech'],
-    investmentRange: '₹10L – ₹50L',
-    investmentStages: ['Pre-Seed'],
-    location: 'Delhi NCR',
-    previousInvestments: 'Developer tools, B2B workflow automation & EdTech (Sample profile)',
-    linkedin: 'https://www.linkedin.com',
-    website: 'https://studylf.in',
-    isVerified: false,
-    isSample: true,
-  },
 ];
 
 export const INDIAN_GRANT_SCHEMES = [
@@ -186,59 +107,6 @@ export const INDIAN_GRANT_SCHEMES = [
     deadline: null,
     deadlineNote: 'Ongoing policy portals — confirm active state circulars.',
     isSample: false,
-  },
-];
-
-export const SAMPLE_MENTORS_EXPERTS = [
-  {
-    id: 'ment-sample-1',
-    name: 'Dr. Kavitha Subramanian',
-    category: 'Technical experts',
-    roleTitle: 'AI & Distributed Systems Architect',
-    expertise: 'LLM inference cost optimization, MLOps & enterprise architecture',
-    experience: '14+ yrs (Ex-Principal Engineer)',
-    organization: 'Bengaluru DeepTech Guild (Sample)',
-    isSample: true,
-  },
-  {
-    id: 'ment-sample-2',
-    name: 'Siddharth Kulkarni',
-    category: 'Startup mentors',
-    roleTitle: '2x B2B SaaS Founder',
-    expertise: 'Zero-to-one enterprise sales, pricing & design partner playbooks',
-    experience: '11+ yrs operating SaaS',
-    organization: 'Pune SaaS Collective (Sample)',
-    isSample: true,
-  },
-  {
-    id: 'ment-sample-3',
-    name: 'Neha Chawla',
-    category: 'Business advisors',
-    roleTitle: 'Fundraising & Strategy Advisor',
-    expertise: 'Seed-to-Series A data rooms, cap table hygiene & board narratives',
-    experience: '12+ yrs venture advisory',
-    organization: 'Delhi NCR Founders Circle (Sample)',
-    isSample: true,
-  },
-  {
-    id: 'ment-sample-4',
-    name: 'Rohan Banerjee',
-    category: 'Marketing experts',
-    roleTitle: 'Growth & GTM Lead',
-    expertise: 'PLG funnels, Bharat distribution & B2B demand generation',
-    experience: '9+ yrs scaling FinTech & SaaS',
-    organization: 'GrowthCraft India (Sample)',
-    isSample: true,
-  },
-  {
-    id: 'ment-sample-5',
-    name: 'Adv. Shruti Menon',
-    category: 'Legal and financial consultants',
-    roleTitle: 'Startup Counsel & Compliance Lead',
-    expertise: 'DPIIT recognition, SHA/SSA terms, ESOP pools & IP filings',
-    experience: '10+ yrs startup legal & tax',
-    organization: 'LexVenture Advisory (Sample)',
-    isSample: true,
   },
 ];
 

@@ -1452,6 +1452,11 @@ export function FounderWorkspace({
                           </div>
                         ))}
                       </div>
+                      {filteredInvestors.length === 0 && (
+                        <p className="mt-4 rounded-xl border border-dashed border-[#DCDCD4] bg-[#F8F8FA] p-8 text-center text-[13px] text-[#4E5258]">
+                          {investors.length === 0 ? 'No investors are available yet.' : 'No investors match your filters.'}
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -1708,6 +1713,11 @@ export function FounderWorkspace({
                           </div>
                         ))}
                       </div>
+                      {networkList.length === 0 && (
+                        <p className="mt-4 rounded-xl border border-dashed border-[#DCDCD4] bg-[#F8F8FA] p-8 text-center text-[13px] text-[#4E5258]">
+                          No mentors are available yet.
+                        </p>
+                      )}
 
                       {requestTarget && (
                         <form

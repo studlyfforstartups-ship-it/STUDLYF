@@ -150,7 +150,7 @@ export default function App() {
     mentors: [],
     experts: [],
   });
-  const [savedIds, setSavedIds] = useState(['razorpay']);
+  const [savedIds, setSavedIds] = useState([]);
   const [viewCounts, setViewCounts] = useState({});
   const [selectedStartup, setSelectedStartup] = useState(null);
   const [legalModalType, setLegalModalType] = useState(null);

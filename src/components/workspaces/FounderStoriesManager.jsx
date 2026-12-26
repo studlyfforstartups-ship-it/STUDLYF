@@ -304,7 +304,7 @@ export function FounderStoriesManager({ onNotify }) {
                 className={inputClass}
                 value={draft.founderName}
                 onChange={(e) => updateDraft('founderName', e.target.value)}
-                placeholder="Aarav Kulkarni"
+                placeholder="Founder full name"
                 maxLength={160}
               />
             </div>
@@ -315,7 +315,7 @@ export function FounderStoriesManager({ onNotify }) {
                 className={inputClass}
                 value={draft.startupName}
                 onChange={(e) => updateDraft('startupName', e.target.value)}
-                placeholder="VaaniStack AI"
+                placeholder="Startup or company name"
                 maxLength={160}
               />
             </div>

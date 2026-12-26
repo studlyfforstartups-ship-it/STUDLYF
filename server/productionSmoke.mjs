@@ -12,7 +12,7 @@ let closeMongo;
 
 if (useMongo) {
   const { MongoMemoryServer } = await import('mongodb-memory-server');
-  mongod = await MongoMemoryServer.create({ instance: { dbName: `smoke_${suffix}` } });
+  mongod = await MongoMemoryServer.create({ instance: { dbName: `smoke_${suffix}`, launchTimeout: 60000 } });
   process.env.MONGODB_URI = `${mongod.getUri()}?retryWrites=false`;
   process.env.MONGODB_DB_NAME = `smoke_${suffix}`;
   process.env.JWT_SECRET = `smoke-secret-${suffix}`;

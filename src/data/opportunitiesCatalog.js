@@ -1,4 +1,4 @@
-import { INDIAN_GRANT_SCHEMES, SAMPLE_INVESTORS } from './pagesData';
+import { INDIAN_GRANT_SCHEMES } from './pagesData';
 
 export const ACCELERATORS_DATA = [
   {
@@ -276,36 +276,11 @@ export function buildUnifiedOpportunities(opportunities = {}) {
     rawInvestor: inv,
   }));
 
-  const seenInvNames = new Set(
-    dbInvestors.map((i) => `${i.title}|${i.provider}`.toLowerCase())
-  );
-  const fallbackInvestors = SAMPLE_INVESTORS.filter(
-    (s) => !seenInvNames.has(`${s.organization}|${s.name}`.toLowerCase())
-  ).map((s) => ({
-    id: s.id,
-    category: 'Investors',
-    title: s.organization,
-    provider: `${s.name} · ${s.investorType}`,
-    stage: (s.investmentStages || [])[0] || 'Seed',
-    industry: (s.preferredIndustries || [])[0] || 'AI',
-    location: s.location,
-    fundingAmount: s.investmentRange,
-    status: 'Open',
-    deadline: 'Rolling Thesis Match',
-    description: s.previousInvestments,
-    eligibility: `Focus stages: ${(s.investmentStages || []).join(', ')}`,
-    requirements: 'Structured startup profile & investor deck.',
-    officialWebsite: s.website || '',
-    tags: [s.investorType, ...(s.preferredIndustries || []).slice(0, 2)],
-    isSample: s.isSample,
-    rawInvestor: s,
-  }));
-
+  // Only genuinely registered investors from the backend database are shown.
   return [
     ...dbGrants,
     ...fallbackGrants,
     ...dbInvestors,
-    ...fallbackInvestors,
     ...ACCELERATORS_DATA,
     ...PROGRAMS_DATA,
   ];
@@ -347,86 +322,5 @@ export const MENTOR_EXPERTISE_CATEGORIES = [
     title: 'Unit Economics & Ops',
     description: 'Working capital management, CAC/LTV discipline, and supply chain scaling.',
     activeChallenges: 6,
-  },
-];
-
-export const STARTUP_PROBLEM_CARDS = [
-  {
-    id: 'prob-1',
-    startupName: 'KisanPulse AgriTech',
-    city: 'Pune, Maharashtra',
-    industry: 'CleanTech',
-    stage: 'Pre-Seed',
-    domain: 'product-gtm',
-    urgency: 'High Priority',
-    problemTitle: 'Structuring FPO pilot pricing & hardware-SaaS bundling',
-    problemBrief:
-      'Deploying low-cost soil telemetry across 18 farmer collectives; need GTM mentorship to convert 90-day pilots into annual SaaS renewals.',
-    bandwidthNeeded: '2 hrs / month',
-  },
-  {
-    id: 'prob-2',
-    startupName: 'VaaniStack AI',
-    city: 'Bengaluru, Karnataka',
-    industry: 'AI',
-    stage: 'Seed',
-    domain: 'ai-architecture',
-    urgency: 'Active Match',
-    problemTitle: 'Reducing Indic voice-LLM latency under 320ms on edge GPUs',
-    problemBrief:
-      'Handling 40K daily customer support calls in 6 regional languages; seeking systems architecture guidance to cut inference cost by 40%.',
-    bandwidthNeeded: '1 hr / week',
-  },
-  {
-    id: 'prob-3',
-    startupName: 'ArogyaGrid Labs',
-    city: 'Hyderabad, Telangana',
-    industry: 'HealthTech',
-    stage: 'Pre-Seed',
-    domain: 'fundraising',
-    urgency: 'Grant + Seed',
-    problemTitle: 'Preparing BIRAC BIG & pre-seed investor data room',
-    problemBrief:
-      'Completed clinical bench validation for point-of-care diagnostics; need guidance aligning non-dilutive grant milestones with angel round.',
-    bandwidthNeeded: '2 hrs / month',
-  },
-  {
-    id: 'prob-4',
-    startupName: 'LedgerSetu FinTech',
-    city: 'Ahmedabad, Gujarat',
-    industry: 'FinTech',
-    stage: 'Seed',
-    domain: 'legal-compliance',
-    urgency: 'Active Match',
-    problemTitle: 'NBFC co-lending compliance & iSAFE cap-table cleanup',
-    problemBrief:
-      'Scaling MSME invoice reconciliation to 1,200 textile suppliers; looking for legal/fintech compliance review prior to Series A diligence.',
-    bandwidthNeeded: '2 sessions',
-  },
-  {
-    id: 'prob-5',
-    startupName: 'SkillForge Bharat',
-    city: 'Jaipur, Rajasthan',
-    industry: 'EdTech',
-    stage: 'Pre-Seed',
-    domain: 'growth-bharat',
-    urgency: 'High Priority',
-    problemTitle: 'Reducing Tier-2/Tier-3 learner CAC via college ambassadors',
-    problemBrief:
-      'Delivering vernacular semiconductor & EV technician bootcamps; seeking repeatable B2B2C campus distribution playbooks.',
-    bandwidthNeeded: '1 hr / biweekly',
-  },
-  {
-    id: 'prob-6',
-    startupName: 'AeroFlux Propulsion',
-    city: 'Chennai, Tamil Nadu',
-    industry: 'DeepTech',
-    stage: 'Series A',
-    domain: 'finance-ops',
-    urgency: 'Scale Review',
-    problemTitle: 'Manufacturing vendor localization & working capital runway',
-    problemBrief:
-      'Moving UAV propulsion motors from prototype batch to 200-unit monthly production; need supply-chain & CFO-level ops mentoring.',
-    bandwidthNeeded: '2 hrs / month',
   },
 ];
