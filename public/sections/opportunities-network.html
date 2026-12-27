@@ -98,9 +98,28 @@
   .cta svg{ width:13px; height:13px; transition:transform .18s; } .cta:hover svg{ transform:translateX(2px); }
   .cta.full{ width:100%; justify-content:center; }
   .empty{ grid-column:1/-1; text-align:center; padding:40px; font-size:14px; color:var(--ink-3); }
+  .more-wrap{ margin-top:24px; display:flex; justify-content:center; }
+  .more-btn{ display:inline-flex; align-items:center; gap:8px; font-family:var(--sans); font-size:13px; font-weight:600; padding:11px 22px; border-radius:999px; border:1px solid var(--line-strong); background:var(--surface); color:var(--ink); cursor:pointer; transition:border-color .18s, color .18s, box-shadow .18s, transform .18s; }
+  .more-btn:hover{ border-color:var(--accent); color:var(--accent); box-shadow:0 14px 28px -20px rgba(79,70,229,.45); transform:translateY(-1px); }
+  .more-btn svg{ width:14px; height:14px; transition:transform .18s; }
+  .more-btn[aria-expanded="true"] svg{ transform:rotate(180deg); }
 
   @media (max-width:980px){ .grid,.grid.two{ grid-template-columns:repeat(2,1fr); } .cats{ grid-template-columns:repeat(2,1fr); } }
-  @media (max-width:640px){ .grid,.grid.two{ grid-template-columns:1fr; } .cats{ grid-template-columns:1fr; } }
+  @media (max-width:640px){
+    .section{ padding:52px 0 64px; }
+    .container{ padding:0 16px; }
+    .grid,.grid.two{ grid-template-columns:1fr; }
+    .cats{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:22px; }
+    .cat{ padding:11px 10px; gap:8px; border-radius:13px; }
+    .cat .ic{ width:32px; height:32px; border-radius:9px; }
+    .cat .ic svg{ width:16px; height:16px; }
+    .cat .tx b{ font-size:13px; }
+    .cat .tx span{ font-size:9px; }
+    .cat .cn{ font-size:1.2rem; }
+    .search{ min-width:0; flex:1 1 100%; }
+    .cfoot{ flex-wrap:wrap; }
+    .more-btn{ width:100%; justify-content:center; }
+  }
 </style>
 </head>
 <body>
@@ -127,6 +146,9 @@
     </div>
 
     <div class="grid reveal" id="grid"></div>
+    <div class="more-wrap" id="moreWrap" style="display:none">
+      <button type="button" class="more-btn" id="moreBtn" aria-expanded="false"></button>
+    </div>
 
   </div>
 </section>
@@ -172,15 +194,17 @@
   };
 
   var catsEl=document.getElementById('cats'), gridEl=document.getElementById('grid'), filtersEl=document.getElementById('filters'),
-      qEl=document.getElementById('q'), clearEl=document.getElementById('clear'), totalEl=document.getElementById('total');
-  var active='grants', filter='All';
+      qEl=document.getElementById('q'), clearEl=document.getElementById('clear'), totalEl=document.getElementById('total'),
+      moreWrapEl=document.getElementById('moreWrap'), moreBtnEl=document.getElementById('moreBtn');
+  var active='grants', filter='All', expanded=false;
+  var CHEV='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
   totalEl.textContent=Object.keys(DATA).reduce(function(a,k){ return a+DATA[k].items.length; },0);
 
   Object.keys(DATA).forEach(function(k){ var c=DATA[k];
     var b=document.createElement('button'); b.className='cat'; b.setAttribute('role','tab'); b.dataset.id=k;
     b.setAttribute('aria-selected', k===active?'true':'false');
     b.innerHTML='<span class="ic">'+I[c.icon]+'</span><span class="tx"><b>'+c.label+'</b><span>'+c.sub+'</span></span><span class="cn">'+c.items.length+'</span>';
-    b.addEventListener('click',function(){ active=k; filter='All'; qEl.value=''; qEl.placeholder='Search '+c.label.toLowerCase()+'…';
+    b.addEventListener('click',function(){ active=k; filter='All'; expanded=false; qEl.value=''; qEl.placeholder='Search '+c.label.toLowerCase()+'…';
       catsEl.querySelectorAll('.cat').forEach(function(x){ x.setAttribute('aria-selected', x.dataset.id===k?'true':'false'); });
       renderFilters(); render(); });
     catsEl.appendChild(b);
@@ -188,7 +212,7 @@
 
   function renderFilters(){ var f=DATA[active].filters; filtersEl.innerHTML='';
     f.forEach(function(x){ var ch=document.createElement('button'); ch.className='chip'+(x===filter?' on':''); ch.textContent=x;
-      ch.addEventListener('click',function(){ filter=x; render(); }); filtersEl.appendChild(ch); });
+      ch.addEventListener('click',function(){ filter=x; expanded=false; render(); }); filtersEl.appendChild(ch); });
   }
 
   function cardHTML(it){
@@ -214,13 +238,23 @@
       var mq = !q || (it.name+' '+it.prov+' '+(it.desc||'')+' '+(it.s||'')).toLowerCase().indexOf(q)>-1;
       return mf && mq;
     });
+    var hasMore = items.length > 3;
+    var visible = (hasMore && !expanded) ? items.slice(0, 3) : items;
     gridEl.className='grid reveal in'+(active==='investors'?' two':'');
-    gridEl.innerHTML = items.length? items.map(cardHTML).join('') : '<div class="empty">No matches — try a different search.</div>';
+    gridEl.innerHTML = visible.length? visible.map(cardHTML).join('') : '<div class="empty">No matches — try a different search.</div>';
+    if(hasMore){
+      moreWrapEl.style.display='flex';
+      moreBtnEl.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      moreBtnEl.innerHTML = (expanded ? 'Show less' : 'View more ('+(items.length-3)+' more)') + ' ' + CHEV;
+    } else {
+      moreWrapEl.style.display='none';
+    }
     clearEl.style.display=(q||filter!=='All')?'':'none';
     filtersEl.querySelectorAll('.chip').forEach(function(ch){ ch.classList.toggle('on', ch.textContent===filter); });
   }
-  qEl.addEventListener('input',render);
-  clearEl.addEventListener('click',function(){ qEl.value=''; filter='All'; render(); });
+  moreBtnEl.addEventListener('click',function(){ expanded=!expanded; render(); });
+  qEl.addEventListener('input',function(){ expanded=false; render(); });
+  clearEl.addEventListener('click',function(){ qEl.value=''; filter='All'; expanded=false; render(); });
 
   renderFilters(); render();
 

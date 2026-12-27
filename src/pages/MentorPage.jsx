@@ -21,7 +21,11 @@ import {
   Users,
   Video,
 } from 'lucide-react';
-import { MENTOR_EXPERTISE_CATEGORIES } from '../data/opportunitiesCatalog';
+import {
+  MENTOR_EXPERTISE_CATEGORIES,
+  STARTUP_PROBLEM_CARDS,
+} from '../data/opportunitiesCatalog';
+import { SAMPLE_MENTORS_EXPERTS } from '../data/pagesData';
 import { AnimatedCounter, SectionReveal } from '../components/PageWidgets';
 
 const MENTOR_JOURNEY = [
@@ -74,7 +78,6 @@ const MENTOR_SLOTS = [
 ];
 
 export function MentorPage({
-  startups = [],
   opportunities,
   userSession,
   onOpenAuth,
@@ -87,23 +90,25 @@ export function MentorPage({
   const [preferredStage, setPreferredStage] = useState('All');
   const [weeklyHours, setWeeklyHours] = useState('2 hrs / month');
 
-  // Matching & connection flow state (real registered founder startups only)
-  const [matchedProblemId, setMatchedProblemId] = useState('');
+  // Matching & connection flow state
+  const [matchedProblemId, setMatchedProblemId] = useState(STARTUP_PROBLEM_CARDS[0].id);
   const [flowStepIdx, setFlowStepIdx] = useState(1);
 
-  // Interactive Mentor Profile Preview state (no fabricated profiles)
-  const [mentorName, setMentorName] = useState('');
-  const [mentorRole, setMentorRole] = useState('Mentor / Expert');
-  const [mentorCity, setMentorCity] = useState('India');
+  // Interactive Mentor Profile Preview state
+  const [mentorName, setMentorName] = useState('Siddharth Kulkarni');
+  const [mentorRole, setMentorRole] = useState('2x B2B SaaS Founder & GTM Advisor');
+  const [mentorCity, setMentorCity] = useState('Pune · Pan-India Remote');
 
   // Session scheduling preview state
   const [selectedSlotId, setSelectedSlotId] = useState(MENTOR_SLOTS[0].id);
   const [sessionTopic, setSessionTopic] = useState('Zero-to-one enterprise pilot pricing & GTM');
   const [sessionConfirmed, setSessionConfirmed] = useState('');
 
-  const mentorNetworkCount = useMemo(() =>
-    (opportunities?.mentors?.length || 0) + (opportunities?.experts?.length || 0)
-  , [opportunities]);
+  const mentorNetworkCount = useMemo(() => {
+    const dbCount =
+      (opportunities?.mentors?.length || 0) + (opportunities?.experts?.length || 0);
+    return Math.max(dbCount, SAMPLE_MENTORS_EXPERTS.length);
+  }, [opportunities]);
 
   const toggleDomain = (domainId) => {
     setSelectedDomains((prev) => {
@@ -114,28 +119,19 @@ export function MentorPage({
     });
   };
 
-  const realFounderStartups = useMemo(() => (startups || [])
-    .filter((s) => s.ownerUserId)
-    .map((s) => ({
-      id: s.id,
-      startupName: s.name,
-      city: s.headquarters || s.stateName || 'India',
-      stage: s.fundingStage || s.stage || 'Early Stage',
-      domain: (s.industry || '').toLowerCase().replace(/\s+/g, '-'),
-      industry: s.industry || 'Startup',
-      urgency: s.fundingStage || 'Open to Mentorship',
-      problemTitle: s.problemStatement || s.shortDescription || s.description || 'Startup advisory request',
-    })), [startups]);
-
-  const matchedProblems = useMemo(() => realFounderStartups.filter((card) => {
-    const stageMatch = preferredStage === 'All' || card.stage === preferredStage;
-    return stageMatch;
-  }), [realFounderStartups, preferredStage]);
+  const matchedProblems = useMemo(() => {
+    return STARTUP_PROBLEM_CARDS.filter((card) => {
+      const domainMatch =
+        selectedDomains.length === 0 || selectedDomains.includes(card.domain);
+      const stageMatch = preferredStage === 'All' || card.stage === preferredStage;
+      return domainMatch && stageMatch;
+    });
+  }, [selectedDomains, preferredStage]);
 
   const activeProblem =
-    matchedProblems.find((p) => p.id === matchedProblemId) ||
+    STARTUP_PROBLEM_CARDS.find((p) => p.id === matchedProblemId) ||
     matchedProblems[0] ||
-    null;
+    STARTUP_PROBLEM_CARDS[0];
 
   const handleSelectProblemToGuide = (problem) => {
     setMatchedProblemId(problem.id);
@@ -154,17 +150,12 @@ export function MentorPage({
     }
     const slot = MENTOR_SLOTS.find((s) => s.id === selectedSlotId) || MENTOR_SLOTS[0];
     setSessionConfirmed(
-      `Office hours preview locked${activeProblem ? ` for ${activeProblem.startupName}` : ''} (${slot.day} at ${slot.time}). Login or apply as a Mentor to publish your live availability.`
+      `Office hours preview locked for ${activeProblem.startupName} (${slot.day} at ${slot.time}). Login or apply as a Mentor to publish your live availability.`
     );
   };
 
   return (
-    <motion.div
-      initial={shouldReduceMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.28 }}
-      className="bg-[var(--bg)] pb-16 text-[var(--text)]"
-    >
+    <div className="bg-[var(--bg)] pb-16 text-[var(--text)]">
       {/* 1. Mentor-Focused Hero */}
       <section className="relative overflow-hidden border-b border-dashed border-[var(--border)] bg-[var(--surface)] py-14 sm:py-20">
         <div
@@ -173,7 +164,7 @@ export function MentorPage({
         />
         <div className="studylf-container relative grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
           <div className="lg:col-span-6">
-            <span className="studylf-eyebrow">STUDYLF Mentor &amp; Expert Network</span>
+            <span className="studylf-eyebrow">STUDLYF Mentor &amp; Expert Network</span>
 
             <div className="mt-4 flex flex-wrap items-center gap-1.5 font-mono text-[11px] tracking-[0.14em] text-[var(--text-muted)] uppercase">
               {MENTOR_JOURNEY.map((step, i) => (
@@ -194,7 +185,7 @@ export function MentorPage({
 
             <h1 className="mt-5 font-serif text-[clamp(2.5rem,4.6vw,4rem)] leading-[1.04] tracking-[-0.02em] text-[var(--text)]">
               Turn Hard-Won Operator Lessons Into{' '}
-              <span className="font-editorial text-[#3B49DF]">Breakthroughs</span>.
+              <span className="italic text-[#3B49DF]">Breakthroughs</span>.
             </h1>
             <p className="mt-4 max-w-xl text-[16px] leading-[1.68] text-[var(--text-muted)]">
               Match directly with high-intent Indian startups facing specific product, GTM,
@@ -245,18 +236,13 @@ export function MentorPage({
                   </span>
                 </div>
                 <span className="rounded-full bg-[#EEF0FC] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#2F3CC8]">
-                  {matchedProblems.length} Registered Startups
+                  {matchedProblems.length} Open Matches
                 </span>
               </div>
 
               <div className="mt-4 space-y-3">
-                {matchedProblems.length === 0 && (
-                  <p className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-4 text-center text-[12px] text-[var(--text-muted)]">
-                    No founders are available yet.
-                  </p>
-                )}
-                {matchedProblems.slice(0, 3).map((prob) => {
-                  const isActive = activeProblem?.id === prob.id;
+                {STARTUP_PROBLEM_CARDS.slice(0, 3).map((prob) => {
+                  const isActive = activeProblem.id === prob.id;
                   return (
                     <button
                       key={prob.id}
@@ -288,7 +274,7 @@ export function MentorPage({
               <div className="mt-4 grid grid-cols-3 gap-2.5">
                 {[
                   { label: 'Expertise Tracks', value: MENTOR_EXPERTISE_CATEGORIES.length },
-                  { label: 'Registered Startups', value: realFounderStartups.length },
+                  { label: 'Active Challenges', value: STARTUP_PROBLEM_CARDS.length },
                   { label: 'Mentor Network', value: mentorNetworkCount },
                 ].map((stat) => (
                   <div
@@ -454,7 +440,7 @@ export function MentorPage({
             ) : (
               <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
                 {matchedProblems.map((prob) => {
-                  const isCurrent = activeProblem?.id === prob.id;
+                  const isCurrent = activeProblem.id === prob.id;
                   return (
                     <motion.article
                       key={prob.id}
@@ -528,7 +514,7 @@ export function MentorPage({
               </h2>
               <p className="mt-2 text-sm text-[var(--muted-on-dark)]">
                 Customize the preview inputs below to see how your mentor profile presents across
-                STUDYLF.
+                STUDLYF.
               </p>
 
               <div className="mt-5 rounded-2xl border border-white/15 bg-[#1C1E24] p-5">
@@ -644,11 +630,11 @@ export function MentorPage({
                       Matched Startup
                     </span>
                     <span className="text-xs text-[#B6B9BF]">
-                      {activeProblem ? `${activeProblem.industry} · ${activeProblem.stage}` : 'No registered startups yet'}
+                      {activeProblem.industry} · {activeProblem.stage}
                     </span>
                   </div>
-                  <p className="mt-1 text-sm font-bold text-white">{activeProblem?.startupName || 'No founders are available yet.'}</p>
-                  {activeProblem && <p className="mt-0.5 text-xs text-[#B6B9BF]">{activeProblem.problemTitle}</p>}
+                  <p className="mt-1 text-sm font-bold text-white">{activeProblem.startupName}</p>
+                  <p className="mt-0.5 text-xs text-[#B6B9BF]">{activeProblem.problemTitle}</p>
                 </div>
 
                 {/* Office Hours Slot Selector */}
@@ -786,7 +772,7 @@ export function MentorPage({
               Share Your Operator Playbook With Founders Building for Bharat and the World.
             </h2>
             <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[var(--muted-on-dark)]">
-              Create your mentor or domain expert profile on STUDYLF, set your focus areas, and
+              Create your mentor or domain expert profile on STUDLYF, set your focus areas, and
               start receiving high-fit startup requests.
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -819,6 +805,6 @@ export function MentorPage({
           </div>
         </div>
       </section>
-    </motion.div>
+    </div>
   );
 }

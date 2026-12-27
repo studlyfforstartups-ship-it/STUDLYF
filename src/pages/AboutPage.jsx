@@ -27,7 +27,7 @@ const PROBLEM_SOLUTIONS = [
       'Founders spend weeks chasing scattered spreadsheets for government grants, angel syndicates, and accelerator cohorts.',
     solution: 'Unified, Stage-Aware Opportunity Index',
     solutionDetail:
-      'STUDYLF brings Grants, Investors, Accelerators, and Programs into one structured discovery workspace.',
+      'STUDLYF brings Grants, Investors, Accelerators, and Programs into one structured discovery workspace.',
   },
   {
     problem: 'Metro-Centric Warm-Intro Gatekeeping',
@@ -106,23 +106,18 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
   const [activePhase, setActivePhase] = useState(0);
 
   return (
-    <motion.div
-      initial={shouldReduceMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.28 }}
-      className="bg-[var(--bg)] pb-16 text-[var(--text)]"
-    >
+    <div className="bg-[var(--bg)] pb-16 text-[var(--text)]">
       {/* 1. STUDLYF Mission Hero */}
       <section className="border-b border-dashed border-[var(--border)] bg-[var(--bg)] py-16 sm:py-22">
         <div className="studylf-container grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-7">
-            <span className="studylf-eyebrow">About STUDYLF</span>
+            <span className="studylf-eyebrow">About STUDLYF</span>
             <h1 className="mt-4 font-serif text-[clamp(2.6rem,4.8vw,4.25rem)] leading-[1.03] tracking-[-0.02em] text-[var(--text)]">
               Building India&apos;s Open{' '}
-              <span className="font-editorial text-[#3B49DF]">Startup</span> Infrastructure.
+              <span className="italic text-[#3B49DF]">Startup</span> Infrastructure.
             </h1>
             <p className="mt-5 max-w-2xl text-[17px] leading-[1.7] text-[var(--text-muted)]">
-              STUDYLF&apos;s mission is to ensure ambitious Indian founders—whether in Bengaluru or
+              STUDLYF&apos;s mission is to ensure ambitious Indian founders—whether in Bengaluru or
               Tier-2 and Tier-3 innovation hubs—can discover capital, non-dilutive grants,
               accelerators, and operator mentorship on merit and clarity alone.
             </p>
@@ -143,7 +138,7 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
                 </span>
               </div>
               <p className="mt-4 text-xs leading-relaxed text-[var(--text-muted)]">
-                Every startup metric and funding program on STUDYLF carries an explicit proof
+                Every startup metric and funding program on STUDLYF carries an explicit proof
                 level and source record. Private pitch decks and financials remain locked unless
                 explicitly authorized by the founder.
               </p>
@@ -158,17 +153,17 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
         </div>
       </section>
 
-      {/* 2. What Problem STUDYLF Solves */}
+      {/* 2. What Problem STUDLYF Solves */}
       <section className="border-b border-[var(--border)] bg-[var(--surface)] py-16 sm:py-20">
         <div className="studylf-container">
           <SectionReveal>
             <span className="studylf-eyebrow">Why We Exist</span>
             <h2 className="mt-2 font-serif text-[clamp(2rem,3.4vw,2.9rem)] leading-[1.1] text-[var(--text)]">
-              What Problem STUDYLF Solves
+              What Problem STUDLYF Solves
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-muted)]">
               Great founders across India lose months navigating opaque introductions and scattered
-              program portals. STUDYLF replaces friction with structured discovery.
+              program portals. STUDLYF replaces friction with structured discovery.
             </p>
           </SectionReveal>
 
@@ -196,7 +191,7 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
 
                 <div className="rounded-xl border border-[#3B49DF]/25 bg-[var(--surface)] p-4 lg:col-span-5">
                   <span className="font-mono text-[10.5px] font-semibold text-[#2F3CC8] uppercase">
-                    STUDYLF Architecture
+                    STUDLYF Architecture
                   </span>
                   <h4 className="mt-1 text-base font-bold text-[var(--text)]">{item.solution}</h4>
                   <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
@@ -215,7 +210,7 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
           <SectionReveal>
             <span className="studylf-eyebrow">The Startup Arc</span>
             <h2 className="mt-2 font-serif text-[clamp(2rem,3.4vw,2.9rem)] leading-[1.1] text-[var(--text)]">
-              The Founder Journey Inside STUDYLF
+              The Founder Journey Inside STUDLYF
             </h2>
           </SectionReveal>
 
@@ -366,7 +361,7 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
             </h2>
             <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[var(--text-muted)] sm:text-base">
               Whether you are launching a startup, deploying early-stage capital, or mentoring
-              builders—STUDYLF brings the ecosystem within reach.
+              builders—STUDLYF brings the ecosystem within reach.
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
               {userSession ? (
@@ -401,6 +396,6 @@ export function AboutPage({ userSession, onOpenAuth, onOpenWorkspace }) {
           </div>
         </div>
       </section>
-    </motion.div>
+    </div>
   );
 }

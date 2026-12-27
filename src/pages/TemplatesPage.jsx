@@ -1,10 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Check, Copy, Download, FileText, Search, X } from 'lucide-react';
 import { STARTUP_TEMPLATES, TEMPLATE_CATEGORIES } from '../data/templatesData';
 
 export function TemplatesPage() {
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [searchParams] = useSearchParams();
+  const initialCat = searchParams.get('category');
+  const validCat = TEMPLATE_CATEGORIES.includes(initialCat) ? initialCat : 'All';
+  const [selectedCategory, setSelectedCategory] = useState(validCat);
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    const paramCat = searchParams.get('category');
+    if (paramCat && TEMPLATE_CATEGORIES.includes(paramCat)) {
+      setSelectedCategory(paramCat);
+    } else if (!paramCat) {
+      setSelectedCategory('All');
+    }
+  }, [searchParams]);
   const [activeTemplate, setActiveTemplate] = useState(null);
   const [copiedId, setCopiedId] = useState('');
 

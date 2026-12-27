@@ -23,32 +23,22 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  Users,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { STARTUP_CATEGORIES } from '../../data/ecosystemData';
 import { BrandLogo } from '../BrandLogo';
 import { StartupLogo } from '../StartupLogo';
 import { StudylfAiPanel } from './StudylfAiPanel';
-import MessagingPanel from './MessagingPanel';
-import NotificationsPanel, { NotificationBell } from './NotificationsPanel';
-import SchedulingPanel from './SchedulingPanel';
-import InvestmentWorkflowPanel from './InvestmentWorkflowPanel';
-import InvestorProfilePanel from './InvestorProfilePanel';
 
 const SIDEBAR_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'investor-profile', label: 'My Profile', icon: Users },
   { id: 'applications', label: 'Startup Applications', icon: Inbox },
   { id: 'discovery', label: 'Startup Discovery', icon: Compass },
   { id: 'shortlists', label: 'Shortlists', icon: Bookmark },
-  { id: 'interests', label: 'Interests & Investment', icon: FileText },
   { id: 'offers', label: 'Offer Letters', icon: FileText },
   { id: 'assignments', label: 'Assignments', icon: ClipboardList },
-  { id: 'meetings', label: 'Availability & Meetings', icon: Calendar },
-  { id: 'messages', label: 'Messages', icon: MessageSquare },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'ai', label: 'STUDYLF AI', icon: Sparkles },
+  { id: 'meetings', label: 'Meetings', icon: Calendar },
+  { id: 'ai', label: 'STUDLYF AI', icon: Sparkles },
 ];
 
 const APP_STATUSES = [
@@ -69,7 +59,6 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
-  const [unreadCount, setUnreadCount] = useState(0);
 
   // Startup Applications State
   const [selectedAppId, setSelectedAppId] = useState('');
@@ -189,7 +178,6 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
 
   useEffect(() => {
     loadWorkspace();
-    api.getNotifications().then((r) => setUnreadCount(r?.unreadCount || 0)).catch(() => {});
   }, [loadWorkspace]);
 
   useEffect(() => {
@@ -275,7 +263,7 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
       await loadWorkspace();
       if (sendNow && res.emailResult && !res.emailResult.sent) {
         setError(
-          `Offer delivered to founder's STUDYLF Workspace (external email NOT sent: ${res.emailResult.error}). Downloadable PDF is ready.`
+          `Offer delivered to founder's STUDLYF Workspace (external email NOT sent: ${res.emailResult.error}). Downloadable PDF is ready.`
         );
       } else {
         notifyUser(
@@ -314,28 +302,37 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
   );
 
   return (
-    <div className="min-h-screen sw-root bg-[#FFFFFF] text-[#0E1012]">
-      <header className="sticky top-0 z-30 border-b border-[#DCDCD4] bg-white px-3 py-3 sm:px-6">
-        <div className="sw-shell flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#0E1012]">
+      <header className="sticky top-0 z-30 border-b border-[#DCDCD4] bg-white px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+          <div className="flex items-center gap-4">
             <BrandLogo />
             <span className="hidden rounded-full border border-[#2F3CC8]/25 bg-[#2F3CC8]/10 px-2.5 py-0.5 text-xs font-semibold text-[#2530A8] sm:inline-block">
               Investor Workspace
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <NotificationBell onOpen={() => setActiveTab('notifications')} unreadCount={unreadCount} />
-            <button type="button" onClick={onCloseWorkspace} className="sw-btn sw-btn-sm">
-              <ArrowLeft className="h-3.5 w-3.5" /> <span className="sw-hide-mobile">Public Platform</span>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onCloseWorkspace}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-1.5 text-xs font-semibold text-[#0E1012] hover:border-[#0E1012]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Public Platform</span>
             </button>
-            <button type="button" onClick={onSignOut} className="sw-btn sw-btn-sm">
-              <LogOut className="h-3.5 w-3.5" /> <span className="sw-hide-mobile">Sign Out</span>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#4E5258] hover:text-[#3B49DF]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign Out</span>
             </button>
           </div>
         </div>
       </header>
 
-      <div className="sw-shell grid grid-cols-1 gap-6 py-6 lg:grid-cols-12">
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
         <aside className="lg:col-span-3">
           <div className="rounded-xl border border-[#DCDCD4] bg-white p-3">
             <div className="mb-3 border-b border-[#DCDCD4] px-3 pb-3">
@@ -401,8 +398,6 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
             </div>
           ) : (
             <>
-              {activeTab === 'investor-profile' && <InvestorProfilePanel onUpdated={loadWorkspace} />}
-
               {/* A. OVERVIEW */}
               {activeTab === 'overview' && (
                 <div className="space-y-5">
@@ -533,7 +528,7 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
                             : 'Not configured (SMTP / Resend API key required)'}
                         </p>
                         <p>
-                          <strong className="text-[#0E1012]">STUDYLF AI:</strong>{' '}
+                          <strong className="text-[#0E1012]">STUDLYF AI:</strong>{' '}
                           {workspace?.aiConfig?.configured
                             ? `Connected (${workspace.aiConfig.provider})`
                             : 'Not configured (GEMINI_API_KEY / OPENAI_API_KEY required)'}
@@ -678,28 +673,34 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
 
                       <div className="flex flex-wrap gap-3 text-xs">
                         {(activeApp.pitch_deck_doc_id || activeApp.startup_pitch_deck_id) && (
-                          <a
-                            href={api.getDocumentUrl(
-                              activeApp.pitch_deck_doc_id || activeApp.startup_pitch_deck_id
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              api
+                                .openDocument(
+                                  activeApp.pitch_deck_doc_id || activeApp.startup_pitch_deck_id
+                                )
+                                .catch((err) => setError(err?.message || 'Unable to open pitch deck.'))
+                            }
                             className="inline-flex items-center gap-1 font-semibold text-[#2F3CC8] hover:text-[#3B49DF] hover:underline"
                           >
                             <FileText className="h-3.5 w-3.5" />
                             <span>Review Pitch Deck</span>
-                          </a>
+                          </button>
                         )}
                         {activeApp.startup_financial_doc_id && (
-                          <a
-                            href={api.getDocumentUrl(activeApp.startup_financial_doc_id)}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              api
+                                .openDocument(activeApp.startup_financial_doc_id)
+                                .catch((err) => setError(err?.message || 'Unable to open financials.'))
+                            }
                             className="inline-flex items-center gap-1 font-semibold text-[#2F3CC8] hover:underline"
                           >
                             <FileText className="h-3.5 w-3.5" />
                             <span>Review Financials</span>
-                          </a>
+                          </button>
                         )}
                       </div>
 
@@ -1057,22 +1058,6 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
                               >
                                 {savedStartupIds.includes(st.id) ? 'Shortlisted' : '+ Shortlist'}
                               </button>
-                              {st.ownerUserId && (
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    try {
-                                      await api.expressInterest(st.id, `Interest in ${st.name}'s current round.`);
-                                      setFeedback(`Interest expressed in ${st.name}.`);
-                                    } catch (err) {
-                                      setError(err.message || 'Could not express interest.');
-                                    }
-                                  }}
-                                  className="rounded-lg border border-[#2F3CC8]/30 bg-[#EEF0FC] px-2.5 py-1 text-xs font-semibold text-[#2F3CC8]"
-                                >
-                                  Express Interest
-                                </button>
-                              )}
                               <button
                                 type="button"
                                 onClick={() => onViewStartup(st)}
@@ -1192,13 +1177,18 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
                               <Sparkles className="h-3.5 w-3.5" />
                               <span>AI Analyse</span>
                             </button>
-                            <a
-                              href={api.getShortlistExportUrl(sl.id)}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                api
+                                  .downloadShortlistExport(sl.id, `${sl.name || 'shortlist'}.csv`)
+                                  .catch((err) => setError(err?.message || 'Unable to export shortlist.'))
+                              }
                               className="inline-flex items-center gap-1 rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-1.5 text-xs font-semibold text-[#0E1012]"
                             >
                               <Download className="h-3.5 w-3.5" />
                               <span>Export CSV</span>
-                            </a>
+                            </button>
                           </div>
                         </div>
 
@@ -1223,7 +1213,7 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
                                       api.updateShortlistNote(sl.id, item.id, e.target.value)
                                     }
                                     placeholder="Private investor note (auto-saved)..."
-                                    className="mt-2 w-full min-w-0 max-w-full rounded border border-[#DCDCD4] bg-white px-2.5 py-1 text-xs sm:max-w-xs"
+                                    className="mt-2 w-full rounded border border-[#DCDCD4] bg-white px-2.5 py-1 text-xs sm:w-80"
                                   />
                                 </div>
                                 <div className="flex items-center gap-2">
@@ -1276,13 +1266,13 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
                       <h3 className="mb-3 font-serif text-xl text-[#0E1012]">
                         Shortlisted Startup Comparison
                       </h3>
-                      <table className="w-full min-w-[560px] text-left text-xs">
+                      <table className="w-full text-left text-xs">
                         <thead>
                           <tr className="border-b border-[#DCDCD4] text-[#4E5258]">
-                            <th className="py-2 pr-3">Startup</th>
-                            <th className="py-2 pr-3">Industry</th>
-                            <th className="py-2 pr-3">Location</th>
-                            <th className="py-2 pr-3">Stage</th>
+                            <th className="py-2">Startup</th>
+                            <th className="py-2">Industry</th>
+                            <th className="py-2">Location</th>
+                            <th className="py-2">Stage</th>
                             <th className="py-2">Verification</th>
                           </tr>
                         </thead>
@@ -1291,10 +1281,10 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
                             .filter((s) => compareIds.includes(s.id))
                             .map((s) => (
                               <tr key={s.id} className="border-b border-[#DCDCD4]/60">
-                                <td className="py-2 pr-3 font-bold">{s.name}</td>
-                                <td className="py-2 pr-3">{s.industry}</td>
-                                <td className="py-2 pr-3">{s.location}</td>
-                                <td className="py-2 pr-3">{s.stage}</td>
+                                <td className="py-2 font-bold">{s.name}</td>
+                                <td className="py-2">{s.industry}</td>
+                                <td className="py-2">{s.location}</td>
+                                <td className="py-2">{s.stage}</td>
                                 <td className="py-2">{s.verificationStatus}</td>
                               </tr>
                             ))}
@@ -1588,15 +1578,18 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
                                 )}
                               </div>
                               <div className="flex gap-2">
-                                <a
-                                  href={api.getOfferPdfUrl(o.id)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    api
+                                      .downloadOfferPdf(o.id)
+                                      .catch((err) => setError(err?.message || 'Unable to download offer PDF.'))
+                                  }
                                   className="inline-flex items-center gap-1 rounded-lg border border-[#DCDCD4] bg-white px-3 py-1.5 text-xs font-semibold text-[#0E1012]"
                                 >
                                   <FileText className="h-3.5 w-3.5 text-[#2F3CC8]" />
                                   <span>Download PDF</span>
-                                </a>
+                                </button>
                                 {!['Accepted', 'Declined', 'Withdrawn'].includes(o.status) && (
                                   <button
                                     type="button"
@@ -1787,14 +1780,17 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
                           <div className="mt-3 rounded-lg bg-[#F4F4F0] p-3 text-xs">
                             <strong>Founder Submission:</strong> {asg.submission_notes}
                             {asg.submission_doc_id && (
-                              <a
-                                href={api.getDocumentUrl(asg.submission_doc_id)}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  api
+                                    .openDocument(asg.submission_doc_id)
+                                    .catch((err) => setError(err?.message || 'Unable to open attachment.'))
+                                }
                                 className="ml-2 font-semibold text-[#2F3CC8] underline"
                               >
                                 View Attachment
-                              </a>
+                              </button>
                             )}
                           </div>
                         )}
@@ -1852,20 +1848,216 @@ export function InvestorWorkspace({ user, onCloseWorkspace, onSignOut, onViewSta
               )}
 
               {/* G. MEETINGS */}
-              {activeTab === 'meetings' && <SchedulingPanel user={user} />}
+              {activeTab === 'meetings' && (
+                <div className="space-y-5">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      try {
+                        const res = await api.scheduleMeeting({
+                          applicationId: mtgAppId,
+                          title: mtgTitle,
+                          agenda: mtgAgenda,
+                          description: mtgDesc,
+                          scheduledAt: mtgScheduledAt,
+                          timezone: mtgTimezone,
+                          durationMinutes: Number(mtgDuration),
+                          meetingLink: mtgLink,
+                          syncCalendar: mtgSyncCalendar,
+                        });
+                        setMtgTitle('');
+                        setMtgAgenda('');
+                        setMtgDesc('');
+                        setMtgLink('');
+                        await loadWorkspace();
+                        notifyUser(
+                          res.calendarResult?.synced
+                            ? 'Meeting scheduled and synced to Google Calendar.'
+                            : 'Meeting scheduled and invitation recorded.'
+                        );
+                      } catch (err) {
+                        setError(err.message);
+                      }
+                    }}
+                    className="space-y-3 rounded-xl border border-[#DCDCD4] bg-white p-5"
+                  >
+                    <h2 className="font-serif text-xl text-[#0E1012]">Schedule Meeting</h2>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <select
+                        value={mtgAppId}
+                        onChange={(e) => setMtgAppId(e.target.value)}
+                        className="rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-2 text-sm"
+                      >
+                        {applications.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.startup_name} ({a.founder_name})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="datetime-local"
+                        required
+                        value={mtgScheduledAt}
+                        onChange={(e) => setMtgScheduledAt(e.target.value)}
+                        className="rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-2 text-sm"
+                      />
+                      <select
+                        value={mtgTimezone}
+                        onChange={(e) => setMtgTimezone(e.target.value)}
+                        className="rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-2 text-sm"
+                      >
+                        <option>Asia/Kolkata (IST)</option>
+                        <option>UTC</option>
+                        <option>America/New_York (EST)</option>
+                        <option>Europe/London (GMT)</option>
+                      </select>
+                      <select
+                        value={mtgDuration}
+                        onChange={(e) => setMtgDuration(e.target.value)}
+                        className="rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-2 text-sm"
+                      >
+                        <option value="15">15 minutes</option>
+                        <option value="30">30 minutes</option>
+                        <option value="45">45 minutes</option>
+                        <option value="60">60 minutes</option>
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={mtgTitle}
+                      onChange={(e) => setMtgTitle(e.target.value)}
+                      placeholder="Meeting title *"
+                      className="w-full rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-2 text-sm"
+                    />
+                    <input
+                      type="text"
+                      value={mtgAgenda}
+                      onChange={(e) => setMtgAgenda(e.target.value)}
+                      placeholder="Agenda / key discussion topics"
+                      className="w-full rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-2 text-sm"
+                    />
+                    <input
+                      type="url"
+                      value={mtgLink}
+                      onChange={(e) => setMtgLink(e.target.value)}
+                      placeholder="Online meeting URL (paste your Zoom / Google Meet link)"
+                      className="w-full rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-2 text-sm"
+                    />
+                    {workspace?.calendarConfig?.configured ? (
+                      <label className="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={mtgSyncCalendar}
+                          onChange={(e) => setMtgSyncCalendar(e.target.checked)}
+                        />
+                        <span>Sync event to Google Calendar</span>
+                      </label>
+                    ) : (
+                      <p className="text-[11px] text-[#4E5258]">
+                        Google Calendar sync requires GOOGLE_CALENDAR_ACCESS_TOKEN and
+                        GOOGLE_CALENDAR_ID in server .env.
+                      </p>
+                    )}
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#2F3CC8] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#3B49DF]"
+                    >
+                      Schedule &amp; Notify Founder
+                    </button>
+                  </form>
 
-              {/* I. MESSAGING & NOTIFICATIONS */}
-              {activeTab === 'messages' && <MessagingPanel user={user} />}
-              {activeTab === 'notifications' && <NotificationsPanel onCountChange={setUnreadCount} />}
-              {activeTab === 'interests' && (
-                <InvestmentWorkflowPanel
-                  user={user}
-                  offers={workspace?.offers || []}
-                  onRefresh={loadWorkspace}
-                />
+                  {/* Upcoming & Past Meetings */}
+                  <div className="space-y-4">
+                    <h3 className="font-serif text-xl text-[#0E1012]">
+                      Upcoming Meetings ({upcomingMeetings.length})
+                    </h3>
+                    {upcomingMeetings.map((m) => (
+                      <div key={m.id} className="rounded-xl border border-[#DCDCD4] bg-white p-5">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="font-bold text-[#0E1012]">{m.title}</p>
+                            <p className="text-xs text-[#4E5258]">
+                              {m.startup_name} · {m.scheduled_at} ({m.timezone}, {m.duration_minutes}m) ·
+                              Status: <strong>{m.status}</strong> · Attendance: {m.attendance_status}
+                            </p>
+                            {m.agenda && <p className="mt-1 text-xs text-[#4E5258]">Agenda: {m.agenda}</p>}
+                            {m.meeting_link && (
+                              <a
+                                href={m.meeting_link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mt-1 inline-block text-xs font-semibold text-[#2F3CC8] underline"
+                              >
+                                Join Meeting Link
+                              </a>
+                            )}
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.updateMeetingInvestor(m.id, {
+                                  status: 'Completed',
+                                  attendanceStatus: 'Attended',
+                                  notes: mtgNotesMap[m.id] || m.notes || '',
+                                });
+                                await loadWorkspace();
+                              }}
+                              className="rounded-lg bg-[#2F3CC8] px-3 py-1.5 text-xs font-semibold text-white"
+                            >
+                              Mark Completed
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.updateMeetingInvestor(m.id, { status: 'Cancelled' });
+                                await loadWorkspace();
+                              }}
+                              className="rounded-lg border border-[#DCDCD4] px-3 py-1.5 text-xs font-semibold text-[#4E5258]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={mtgNotesMap[m.id] ?? (m.notes || '')}
+                          onChange={(e) =>
+                            setMtgNotesMap((prev) => ({ ...prev, [m.id]: e.target.value }))
+                          }
+                          onBlur={() =>
+                            api.updateMeetingInvestor(m.id, { notes: mtgNotesMap[m.id] || '' })
+                          }
+                          placeholder="Record meeting notes (auto-saves on blur)..."
+                          className="mt-3 w-full rounded-lg border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                    ))}
+
+                    {pastMeetings.length > 0 && (
+                      <>
+                        <h3 className="pt-2 font-serif text-xl text-[#0E1012]">
+                          Past &amp; Completed Meetings ({pastMeetings.length})
+                        </h3>
+                        {pastMeetings.map((m) => (
+                          <div key={m.id} className="rounded-xl border border-[#DCDCD4] bg-white p-4 text-xs">
+                            <p className="font-bold text-[#0E1012]">
+                              {m.title} ({m.status})
+                            </p>
+                            <p className="text-[#4E5258]">
+                              {m.startup_name} · {m.scheduled_at}
+                            </p>
+                            {m.notes && <p className="mt-1 text-[#0E1012]">Notes: {m.notes}</p>}
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </div>
               )}
 
-              {/* H. STUDYLF AI */}
+              {/* H. STUDLYF AI */}
               {activeTab === 'ai' && (
                 <StudylfAiPanel
                   userRole="investor"

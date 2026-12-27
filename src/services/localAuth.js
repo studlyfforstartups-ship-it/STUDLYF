@@ -50,7 +50,7 @@ export function createOpenSession({ identifier = '', fullName = '', role = 'foun
   const inferredName =
     (typeof fullName === 'string' && fullName.trim()) ||
     (cleanIdentifier.includes('@') ? cleanIdentifier.split('@')[0] : cleanIdentifier) ||
-    'StudLyf Member';
+    'STUDLYF Member';
 
   return {
     id: `local-${Date.now()}`,

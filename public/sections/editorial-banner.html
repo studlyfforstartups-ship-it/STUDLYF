@@ -51,6 +51,13 @@
   .city{ display:inline-flex; align-items:center; gap:16px; padding:0 22px; font-family:var(--mono); font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--mut); white-space:nowrap; }
   .city::after{ content:""; width:5px; height:5px; border-radius:999px; background:var(--glow); box-shadow:0 0 8px var(--glow); }
   @keyframes scroll{ 0%{ transform:translateX(0) } 100%{ transform:translateX(-50%) } }
+  @media (max-width:640px){
+    .banner{ min-height:360px; padding:52px 18px 0; }
+    .eyebrow{ letter-spacing:.18em; font-size:10px; }
+    .eyebrow::before,.eyebrow::after{ width:16px; }
+    .hubs{ margin-top:34px; }
+    .city{ padding:0 16px; font-size:11px; }
+  }
   @media (prefers-reduced-motion: reduce){ .bg,.marquee{ animation:none !important; } }
 </style>
 </head>

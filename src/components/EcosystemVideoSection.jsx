@@ -146,7 +146,7 @@ export function EcosystemVideoSection({
               className="mt-4 font-serif text-[1.75rem] leading-[1.12] tracking-[-0.02em] text-[var(--text)] sm:text-[2.25rem] lg:text-[2.75rem]"
             >
               One network.{' '}
-              <span className="font-editorial text-[var(--accent)]">Many possibilities.</span>
+              <span className="italic text-[var(--accent)]">Many possibilities.</span>
             </motion.h2>
 
             {/* Supporting sentence */}
@@ -183,9 +183,11 @@ export function EcosystemVideoSection({
                   }}
                   /* Right border between cells; bottom border on first row (mobile) */
                   className={[
-                    'group relative flex flex-col px-5 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12',
-                    /* Vertical dividers between siblings */
-                    !isLast && 'border-r border-[var(--border)]',
+                    'group relative flex flex-col px-4 py-7 sm:px-8 sm:py-10 lg:px-10 lg:py-12',
+                    /* Vertical dividers: between left/right cells on mobile 2-col, and between first 3 cells on md+ 4-col */
+                    idx % 2 === 0
+                      ? 'border-r border-[var(--border)]'
+                      : !isLast && 'md:border-r md:border-[var(--border)]',
                     /* On mobile 2-col: add bottom border to top row */
                     idx < 2 && 'border-b border-[var(--border)] md:border-b-0',
                   ]

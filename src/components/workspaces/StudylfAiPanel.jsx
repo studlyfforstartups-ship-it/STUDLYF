@@ -176,7 +176,7 @@ export function StudylfAiPanel({
           isDemoPreview: false,
           text: data.summary || data.answer || 'Analysis completed.',
           highlights: data.highlights || [],
-          provider: data.provider || 'STUDYLF AI',
+          provider: data.provider || 'STUDLYF AI',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
@@ -206,7 +206,7 @@ export function StudylfAiPanel({
             AI Workspace Assistant
           </span>
           <h1 className="mt-1 font-serif text-[28px] leading-tight text-[#0E1012] sm:text-[32px]">
-            STUDYLF AI
+            STUDLYF AI
           </h1>
           <p className="mt-1 text-sm leading-relaxed text-[#4E5258] sm:text-[15px]">
             Your AI-powered startup assistant for investor readiness, grant discovery, pitch decks
@@ -303,7 +303,7 @@ export function StudylfAiPanel({
                 <Sparkles className="h-7 w-7" aria-hidden="true" />
               </span>
               <h2 className="mt-4 font-serif text-2xl text-[#0E1012]">
-                Start a conversation with STUDYLF AI
+                Start a conversation with STUDLYF AI
               </h2>
               <p className="mt-1.5 max-w-lg text-sm text-[#4E5258]">
                 Click any suggested question above or type your startup question below. Press{' '}
@@ -339,7 +339,7 @@ export function StudylfAiPanel({
                     Demo Preview · Not Live AI
                   </span>
                 )}
-                <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                <p className="whitespace-pre-wrap">{msg.text}</p>
                 {msg.highlights?.length > 0 && (
                   <ul className="mt-2.5 space-y-1.5 border-t border-[#E2E2DC] pt-2.5 text-xs text-[#4E5258]">
                     {msg.highlights.map((h, i) => (
@@ -355,7 +355,7 @@ export function StudylfAiPanel({
                     msg.role === 'user' ? 'text-white/75' : 'text-[#6B7280]'
                   }`}
                 >
-                  {msg.role === 'user' ? 'You' : msg.provider || 'STUDYLF AI'} · {msg.timestamp}
+                  {msg.role === 'user' ? 'You' : msg.provider || 'STUDLYF AI'} · {msg.timestamp}
                 </p>
               </div>
             </motion.div>
@@ -381,21 +381,21 @@ export function StudylfAiPanel({
             e.preventDefault();
             sendMessage(prompt);
           }}
-          className="flex min-w-0 items-end gap-2 border-t border-[#DCDCD4] bg-[#FCFCFA] p-3 sm:gap-3 sm:p-4"
+          className="flex items-end gap-3 border-t border-[#DCDCD4] bg-[#FCFCFA] p-3.5 sm:p-4"
         >
           <textarea
             rows={1}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask STUDYLF AI about investors, grants, pitch decks, or milestones..."
-            aria-label="Ask STUDYLF AI"
-            className="max-h-36 min-h-[46px] min-w-0 flex-1 resize-y rounded-xl border border-[#DCDCD4] bg-white px-3 py-2.5 text-sm text-[#0E1012] placeholder:text-[#6B7280] focus:border-[#3B49DF] focus:outline-none sm:px-4"
+            placeholder="Ask STUDLYF AI about investors, grants, pitch decks, or milestones..."
+            aria-label="Ask STUDLYF AI"
+            className="max-h-36 min-h-[46px] flex-1 resize-y rounded-xl border border-[#DCDCD4] bg-white px-4 py-2.5 text-sm text-[#0E1012] placeholder:text-[#6B7280] focus:border-[#3B49DF] focus:outline-none"
           />
           <button
             type="submit"
             disabled={loading || !prompt.trim()}
-            className="inline-flex h-[46px] shrink-0 items-center gap-2 rounded-xl bg-[#0E1012] px-3.5 text-sm font-semibold text-white transition hover:bg-[#3B49DF] disabled:cursor-not-allowed disabled:opacity-45 sm:px-5"
+            className="inline-flex h-[46px] shrink-0 items-center gap-2 rounded-xl bg-[#0E1012] px-5 text-sm font-semibold text-white transition hover:bg-[#3B49DF] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <span>Send</span>
             <Send className="h-4 w-4" aria-hidden="true" />

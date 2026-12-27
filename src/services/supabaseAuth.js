@@ -47,7 +47,7 @@ export async function fetchUserProfile(authUser, fallbackRole = 'founder', fallb
     fallbackName ||
     authUser.user_metadata?.full_name ||
     authUser.email?.split('@')[0] ||
-    'StudLyf Member';
+    'STUDLYF Member';
 
   const { data: inserted } = await supabase
     .from('profiles')

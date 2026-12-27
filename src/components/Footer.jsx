@@ -152,6 +152,53 @@ const FLOATING_NAV_TABS = [
   },
 ];
 
+const FOOTER_LINK_COLUMNS = [
+  {
+    title: 'FIND FUNDING',
+    links: [
+      { label: 'Grants', href: '/opportunities?category=Grants' },
+      { label: 'Government schemes', href: '/opportunities?category=Grants' },
+      { label: 'Investors', href: '/investors' },
+      { label: 'Accelerators', href: '/opportunities?category=Accelerators' },
+      { label: 'Programs', href: '/opportunities?category=Programs' },
+      { label: 'India startup map', href: '/#top' },
+    ],
+  },
+  {
+    title: 'SAVE AND GET READY',
+    links: [
+      { label: 'Templates', href: '/templates' },
+      { label: 'Pitch & data room', href: '/templates?category=Fundraising' },
+      { label: 'Product & discovery', href: '/templates?category=Product+%26+Discovery' },
+      { label: 'Team & legal', href: '/templates?category=Team+%26+Legal' },
+      { label: 'Growth playbooks', href: '/templates?category=Growth' },
+      { label: 'Field notes & guides', href: '/#news' },
+    ],
+  },
+  {
+    title: 'GET HELP',
+    links: [
+      { label: 'Find a mentor', href: '/mentors' },
+      { label: 'Legal & finance experts', href: '/mentors' },
+      { label: 'Opportunities directory', href: '/opportunities' },
+      { label: 'Startup journey', href: '/#startup-journey' },
+      { label: 'Ecosystem hub', href: '/#ecosystem' },
+      { label: 'Founder reels', href: '/#reels' },
+    ],
+  },
+  {
+    title: 'FOR PARTNERS',
+    links: [
+      { label: 'For founders', href: '/founders' },
+      { label: 'For investors', href: '/investors' },
+      { label: 'For mentors & experts', href: '/mentors' },
+      { label: 'Create account', href: '/signup' },
+      { label: 'Log in', href: '/login' },
+      { label: 'About STUDLYF', href: '/about' },
+    ],
+  },
+];
+
 function hexToRgba(hex) {
   const clean = hex.replace('#', '');
   const r = parseInt(clean.slice(0, 2), 16);
@@ -266,6 +313,7 @@ function floodFillCanvas(ctx, startX, startY, fillHex) {
 export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
   const shouldReduceMotion = useReducedMotion();
   const boardRef = useRef(null);
+  const canvasAreaRef = useRef(null);
   const canvasRef = useRef(null);
   const dprRef = useRef(1);
   const drawingRef = useRef(false);
@@ -308,7 +356,7 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
 
   // Resize canvas cleanly while preserving existing user artwork
   useEffect(() => {
-    const container = boardRef.current;
+    const container = canvasAreaRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas) return undefined;
 
@@ -435,7 +483,7 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
   };
 
   const handleBoardPointerMove = (e) => {
-    const board = boardRef.current;
+    const board = canvasAreaRef.current;
     if (!board) return;
     const rect = board.getBoundingClientRect();
     const overUI = Boolean(e.target.closest('a, button, [data-tool-ui="true"]'));
@@ -532,13 +580,18 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
   return (
     <footer
       ref={boardRef}
-      onPointerMove={handleBoardPointerMove}
-      onPointerLeave={() =>
-        setCursorPos((prev) => ({ ...prev, inside: false }))
-      }
-      className="relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden border-t border-[var(--border-strong)] bg-[#141518] text-[#F4F4F0] select-none"
+      className="relative flex w-full flex-col overflow-hidden border-t border-[var(--border-strong)] bg-[#141518] text-[#F4F4F0] select-none"
     >
-      {/* 1. FULL-SIZE INTERACTIVE DRAWING CANVAS */}
+      {/* UPPER INTERACTIVE DRAWING BOARD */}
+      <div
+        ref={canvasAreaRef}
+        onPointerMove={handleBoardPointerMove}
+        onPointerLeave={() =>
+          setCursorPos((prev) => ({ ...prev, inside: false }))
+        }
+        className="relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden md:min-h-[max(560px,100svh)]"
+      >
+        {/* 1. FULL-SIZE INTERACTIVE DRAWING CANVAS */}
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}
@@ -641,7 +694,7 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
         </a>
 
         <div className="mt-2.5 inline-block -rotate-1 rounded-lg border border-[#818CF8]/40 bg-[#3B49DF]/90 px-3.5 py-1 shadow-md">
-          <p className="font-editorial text-[15px] text-white sm:text-[16px]">
+          <p className="font-serif text-[14px] text-white italic sm:text-[15.5px]">
             Where ideas meet the right opportunities.
           </p>
         </div>
@@ -651,12 +704,13 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
         </p>
       </div>
 
-      {/* 2, 3, 4. LEFT-SIDE PHYSICAL DRAWING TOOL PANEL + COLOR PALETTE (Desktop & Tablet) */}
+      {/* 2, 3, 4. LEFT-SIDE DRAWING TOOL PANEL + COLOR PALETTE + ASK AI (Desktop & Tablet) */}
       <div
         data-tool-ui="true"
-        className="pointer-events-none absolute top-6 left-4 z-20 hidden items-start gap-2.5 md:flex lg:top-8 lg:left-6"
+        className="pointer-events-none absolute inset-y-4 left-4 z-20 hidden flex-col justify-between gap-3 md:flex lg:inset-y-6 lg:left-6"
       >
-        {/* Tray 1: Tools + Brush Size Controls */}
+        <div className="flex items-start gap-2.5">
+          {/* Tray 1: Tools + Brush Size Controls */}
         <div className="pointer-events-auto flex flex-col items-center rounded-2xl border border-[#DCDCD4] bg-[#F4F4F0] p-2.5 text-[#0E1012] shadow-[0_18px_40px_-14px_rgba(0,0,0,0.7)]">
           {/* Tactile studio grip dots */}
           <div aria-hidden="true" className="mb-2 grid grid-cols-4 gap-1 opacity-30">
@@ -772,6 +826,37 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
             })}
           </div>
         </div>
+        </div>
+
+        {/* BOTTOM-LEFT ASK AI BLOCK ON THE BOARD */}
+        <div className="pointer-events-auto max-w-[268px] rounded-xl border border-white/12 bg-[#12141B]/90 p-3 backdrop-blur-sm">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded bg-[#3B49DF]/30 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-[#A5B4FC] uppercase">
+              <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+              Ask AI
+            </span>
+            <span className="font-sans text-[11px] text-[#B6B9BF]">
+              Explore STUDLYF
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {ASK_AI_PROVIDERS.map((ai) => (
+              <a
+                key={ai.id}
+                href={ai.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={ai.ariaLabel}
+                title={ai.copiesPrompt ? 'Prompt copied — paste it into Gemini' : undefined}
+                onClick={() => handleAskAiClick(ai)}
+                className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-[#191C26] px-2 py-1 font-mono text-[10px] font-medium text-[#E5E7EB] transition-colors hover:border-[#818CF8] hover:text-[#A5B4FC]"
+              >
+                <span>{ai.label}</span>
+                <ArrowUpRight className="h-2.5 w-2.5 opacity-75" aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* 7. RIGHT-SIDE FLOATING TILTED NAVIGATION TABS (Desktop & Tablet) */}
@@ -816,109 +901,7 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
         ))}
       </nav>
 
-      {/* 9. BOTTOM-LEFT CONTACT + SOCIAL + COPYRIGHT (Desktop & Tablet) */}
-      <div
-        data-tool-ui="true"
-        className="pointer-events-auto absolute bottom-6 left-4 z-20 hidden max-w-xs space-y-2.5 md:block lg:left-6"
-      >
-        <div>
-          <p className="mb-1.5 inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-[#B6B9BF] uppercase">
-            <Sparkles className="h-3 w-3 text-[#818CF8]" aria-hidden="true" />
-            <span>Ask AI</span>
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {ASK_AI_PROVIDERS.map((ai) => (
-              <a
-                key={ai.id}
-                href={ai.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={ai.ariaLabel}
-                title={ai.copiesPrompt ? 'Prompt copied — paste it into Gemini' : undefined}
-                onClick={() => handleAskAiClick(ai)}
-                className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#1C1E24]/85 px-2 py-1 font-mono text-[10.5px] font-medium text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
-              >
-                <span>{ai.label}</span>
-                <ArrowUpRight className="h-2.5 w-2.5 opacity-75" aria-hidden="true" />
-              </a>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <a
-            href="https://www.linkedin.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="STUDLYF on LinkedIn"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1C1E24]/85 text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
-          >
-            <Linkedin className="h-3.5 w-3.5" />
-          </a>
-          <a
-            href="https://www.instagram.com/studlyf.in/"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="STUDLYF on Instagram"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1C1E24]/85 text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
-          >
-            <Instagram className="h-3.5 w-3.5" />
-          </a>
-          <a
-            href="https://www.youtube.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="STUDLYF on YouTube"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1C1E24]/85 text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
-          >
-            <Youtube className="h-3.5 w-3.5" />
-          </a>
-          <a
-            href="https://x.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="STUDLYF on X"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1C1E24]/85 text-xs font-bold text-[#F4F4F0] transition-colors hover:border-[#818CF8] hover:text-[#818CF8]"
-          >
-            𝕏
-          </a>
-        </div>
-
-        <div>
-          <button
-            type="button"
-            onClick={() => onOpenInfo('contact')}
-            className="inline-flex items-center gap-1.5 font-sans text-[12.5px] font-medium text-[#F4F4F0]/90 underline decoration-white/25 underline-offset-4 hover:text-[#818CF8]"
-          >
-            <Mail className="h-3 w-3 text-[#818CF8]" />
-            <span>Contact STUDLYF</span>
-          </button>
-          <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-[#B6B9BF]">
-            <button
-              type="button"
-              onClick={() => onOpenInfo('privacy')}
-              className="hover:text-white hover:underline"
-            >
-              Privacy Policy
-            </button>
-            <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onOpenInfo('terms')}
-              className="hover:text-white hover:underline"
-            >
-              Terms &amp; Conditions
-            </button>
-          </div>
-        </div>
-
-        <div className="font-mono text-[10.5px] leading-snug text-[#B6B9BF]">
-          <p>© {new Date().getFullYear()} STUDLYF</p>
-          <p className="text-[#F4F4F0]/75">Built for founders, investors &amp; mentors.</p>
-        </div>
-      </div>
-
-      {/* 12. MOBILE EXPERIENCE: Compact Bottom Drawing Toolbar + Nav + Info */}
+      {/* 12. MOBILE DRAWING TOOLBAR + COMPACT ROUTE TABS */}
       <div
         data-tool-ui="true"
         className="pointer-events-none relative z-20 mt-auto flex flex-col gap-3 px-3 pt-44 pb-6 md:hidden"
@@ -958,8 +941,8 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
           </div>
 
           {/* Row 2: Brush Size + Color Swatches */}
-          <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-[#DCDCD4] pt-2.5">
-            <div className="flex shrink-0 items-center gap-2">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#DCDCD4] pt-2.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               {BRUSH_SIZES.map((b) => {
                 const active = activeBrushId === b.id;
                 return (
@@ -984,7 +967,7 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
               })}
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 py-0.5">
               {COLOR_SWATCHES.map((hex) => {
                 const selected = activeColor === hex && activeTool !== 'eraser';
                 return (
@@ -1031,7 +1014,7 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
         </div>
 
         {/* Mobile Ask AI Links */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 pt-0.5">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-[0.14em] text-[#B6B9BF] uppercase">
             <Sparkles className="h-3 w-3 text-[#818CF8]" aria-hidden="true" />
             Ask AI:
@@ -1052,65 +1035,178 @@ export function Footer({ onOpenInfo, onNavigateSection, onActiveChange }) {
             </a>
           ))}
         </div>
+      </div>
+      </div>
 
-        {/* Mobile Socials + Contact + Copyright */}
-        <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 pt-1 text-[11px] text-[#B6B9BF]">
-          <div className="flex items-center gap-2">
-            <a
-              href="https://www.linkedin.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="STUDLYF on LinkedIn"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1C1E24] text-[#F4F4F0]"
+      {/* STRUCTURED MULTI-COLUMN FOOTER DIRECTORY */}
+      <div
+        data-tool-ui="true"
+        className="relative z-20 border-t border-white/10 bg-[#0B0C0F] px-4 py-8 text-[#F4F4F0] select-text sm:px-8 sm:py-10 lg:px-12"
+      >
+        <div className="mx-auto max-w-[1320px]">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-8">
+            {/* Brand, Tagline & Socials */}
+            <div className="space-y-4 lg:col-span-4">
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavigate('/');
+                }}
+                aria-label="STUDLYF Home"
+                className="inline-flex items-center transition-opacity hover:opacity-90"
+              >
+                <StudlyfLogo size="md" surface="plate" />
+              </a>
+
+              <p className="max-w-xs font-sans text-[13.5px] leading-relaxed text-[#9CA3AF]">
+                Funding, grants, templates and real mentorship for Indian startups — built for
+                founders, investors and mentors across every hub.
+              </p>
+
+              <div className="flex items-center gap-2.5">
+                <a
+                  href="https://www.instagram.com/studlyf.in/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="STUDLYF on Instagram"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#14161D] text-[#D1D5DB] transition-colors hover:border-[#818CF8] hover:text-white"
+                >
+                  <Instagram className="h-3.5 w-3.5" />
+                </a>
+                <a
+                  href="https://www.linkedin.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="STUDLYF on LinkedIn"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#14161D] text-[#D1D5DB] transition-colors hover:border-[#818CF8] hover:text-white"
+                >
+                  <Linkedin className="h-3.5 w-3.5" />
+                </a>
+                <a
+                  href="https://www.youtube.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="STUDLYF on YouTube"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#14161D] text-[#D1D5DB] transition-colors hover:border-[#818CF8] hover:text-white"
+                >
+                  <Youtube className="h-3.5 w-3.5" />
+                </a>
+                <a
+                  href="https://x.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="STUDLYF on X"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#14161D] text-xs font-bold text-[#D1D5DB] transition-colors hover:border-[#818CF8] hover:text-white"
+                >
+                  𝕏
+                </a>
+                <button
+                  type="button"
+                  onClick={() => onOpenInfo('contact')}
+                  aria-label="Contact STUDLYF"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#14161D] text-[#D1D5DB] transition-colors hover:border-[#818CF8] hover:text-white"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* 4 Categorized Directory Link Columns */}
+            <nav
+              aria-label="Footer Directory Links"
+              className="grid grid-cols-2 gap-8 sm:grid-cols-4 lg:col-span-8"
             >
-              <Linkedin className="h-3.5 w-3.5" />
-            </a>
-            <a
-              href="https://www.instagram.com/studlyf.in/"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="STUDLYF on Instagram"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1C1E24] text-[#F4F4F0]"
-            >
-              <Instagram className="h-3.5 w-3.5" />
-            </a>
-            <a
-              href="https://www.youtube.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="STUDLYF on YouTube"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1C1E24] text-[#F4F4F0]"
-            >
-              <Youtube className="h-3.5 w-3.5" />
-            </a>
-            <a
-              href="https://x.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="STUDLYF on X"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1C1E24] text-xs font-bold text-[#F4F4F0]"
-            >
-              𝕏
-            </a>
+              {FOOTER_LINK_COLUMNS.map((col) => (
+                <div key={col.title}>
+                  <h3 className="font-mono text-[11px] font-semibold tracking-[0.14em] text-white uppercase">
+                    {col.title}
+                  </h3>
+                  <ul className="mt-4 space-y-2.5">
+                    {col.links.map((item) => (
+                      <li key={item.label}>
+                        <a
+                          href={item.href}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            handleNavigate(item.href);
+                          }}
+                          className="inline-block font-sans text-[13.5px] text-[#9CA3AF] transition-colors hover:text-white"
+                        >
+                          {item.label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </nav>
           </div>
 
-          <div className="flex items-center gap-2.5 font-mono text-[10px]">
-            <button type="button" onClick={() => onOpenInfo('contact')} className="hover:text-white">
-              Contact
-            </button>
-            <span>·</span>
-            <button type="button" onClick={() => onOpenInfo('privacy')} className="hover:text-white">
-              Privacy
-            </button>
-            <span>·</span>
-            <button type="button" onClick={() => onOpenInfo('terms')} className="hover:text-white">
-              Terms
-            </button>
+          {/* Bottom Legal & Utility Row */}
+          <div className="mt-8 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-5 font-sans text-[12.5px] text-[#9CA3AF] sm:flex-row sm:items-center">
+            <p>© {new Date().getFullYear()} STUDLYF. Made in India.</p>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <a
+                href="/about"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavigate('/about');
+                }}
+                className="transition-colors hover:text-white"
+              >
+                About
+              </a>
+              <button
+                type="button"
+                onClick={() => onOpenInfo('contact')}
+                className="cursor-pointer transition-colors hover:text-white"
+              >
+                Contact
+              </button>
+              <a
+                href="/opportunities"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavigate('/opportunities');
+                }}
+                className="transition-colors hover:text-white"
+              >
+                Opportunities
+              </a>
+              <a
+                href="/templates"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavigate('/templates');
+                }}
+                className="transition-colors hover:text-white"
+              >
+                Templates
+              </a>
+              <button
+                type="button"
+                onClick={() => onOpenInfo('privacy')}
+                className="cursor-pointer transition-colors hover:text-white"
+              >
+                Privacy
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenInfo('terms')}
+                className="cursor-pointer transition-colors hover:text-white"
+              >
+                Terms
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigate('top')}
+                className="cursor-pointer transition-colors hover:text-white"
+              >
+                Back to top
+              </button>
+            </div>
           </div>
-
-          <p className="w-full font-mono text-[10px] text-[#B6B9BF]/80">
-            © {new Date().getFullYear()} STUDLYF · Built for founders, investors &amp; mentors.
-          </p>
         </div>
       </div>
     </footer>

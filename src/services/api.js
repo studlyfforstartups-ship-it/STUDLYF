@@ -149,6 +149,38 @@ async function apiFetch(path, options = {}) {
   return data;
 }
 
+async function openAuthorizedResource(path, { download = false, filename = 'document' } = {}) {
+  const token = getStoredToken();
+  const headers = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(resolveApiUrl(path), { headers });
+  if (!res.ok) {
+    let errMsg = 'Unable to open document.';
+    try {
+      const data = await res.json();
+      if (data?.error) errMsg = data.error;
+    } catch {
+      // Ignore non-JSON error body
+    }
+    throw new ApiRequestError(errMsg, { status: res.status });
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  if (download) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export const api = {
   health: () => apiFetch('/api/health'),
   getStartups: (params = {}) => {
@@ -191,11 +223,8 @@ export const api = {
     fd.append('category', category);
     return apiFetch('/api/documents/upload', { method: 'POST', body: fd });
   },
-  getDocumentUrl: (docId) => {
-    const token = getStoredToken();
-    return resolveApiUrl(`/api/documents/${docId}?token=${encodeURIComponent(token)}`);
-  },
-  deleteDocument: (docId) => apiFetch(`/api/documents/${encodeURIComponent(docId)}`, { method: 'DELETE' }),
+  openDocument: (docId) =>
+    openAuthorizedResource(`/api/documents/${encodeURIComponent(docId)}`),
 
   // Network Requests & Mentor/Expert Workspace
   requestNetworkSession: (payload) =>
@@ -269,10 +298,11 @@ export const api = {
     }),
   removeShortlistItem: (shortlistId, startupId) =>
     apiFetch(`/api/investor/shortlists/${shortlistId}/items/${startupId}`, { method: 'DELETE' }),
-  getShortlistExportUrl: (shortlistId) => {
-    const token = getStoredToken();
-    return resolveApiUrl(`/api/investor/shortlists/${shortlistId}/export?token=${encodeURIComponent(token)}`);
-  },
+  downloadShortlistExport: (shortlistId, filename = 'shortlist.csv') =>
+    openAuthorizedResource(`/api/investor/shortlists/${encodeURIComponent(shortlistId)}/export`, {
+      download: true,
+      filename,
+    }),
   createOffer: (payload) =>
     apiFetch('/api/investor/offers', { method: 'POST', body: JSON.stringify(payload) }),
   withdrawOffer: (offerId, note) =>
@@ -280,10 +310,11 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ note }),
     }),
-  getOfferPdfUrl: (offerId, inline = false) => {
-    const token = getStoredToken();
-    return resolveApiUrl(`/api/offers/${offerId}/pdf?token=${encodeURIComponent(token)}${inline ? '&disposition=inline' : ''}`);
-  },
+  downloadOfferPdf: (offerId, inline = false) =>
+    openAuthorizedResource(
+      `/api/offers/${encodeURIComponent(offerId)}/pdf${inline ? '?disposition=inline' : ''}`,
+      { download: !inline, filename: `offer-${offerId}.pdf` }
+    ),
   createAssignment: (payload) =>
     apiFetch('/api/investor/assignments', { method: 'POST', body: JSON.stringify(payload) }),
   reviewAssignment: (id, payload) =>
@@ -345,136 +376,4 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ ids }),
     }),
-
-  // Notifications
-  getNotifications: () => apiFetch('/api/notifications'),
-  markAllNotificationsRead: () => apiFetch('/api/notifications/read-all', { method: 'PATCH' }),
-
-  // Founder profile & journey
-  getFounderProfile: () => apiFetch('/api/founder/profile'),
-  updateFounderProfile: (payload) =>
-    apiFetch('/api/founder/profile', { method: 'PUT', body: JSON.stringify(payload) }),
-  getFounderJourney: () => apiFetch('/api/founder/journey'),
-  updateFounderJourney: (stageKey, stepKey, completed) =>
-    apiFetch('/api/founder/journey', {
-      method: 'PUT',
-      body: JSON.stringify({ stageKey, stepKey, completed }),
-    }),
-
-  // Opportunity discovery & applications
-  getOpportunityCatalog: (params = {}) => {
-    const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
-    const qs = new URLSearchParams(clean).toString();
-    return apiFetch(`/api/opportunities/catalog${qs ? `?${qs}` : ''}`);
-  },
-  getOpportunityById: (id) => apiFetch(`/api/opportunities/${encodeURIComponent(id)}`),
-  getFounderOpportunities: (params = {}) => {
-    const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
-    const qs = new URLSearchParams(clean).toString();
-    return apiFetch(`/api/founder/opportunities${qs ? `?${qs}` : ''}`);
-  },
-  saveOpportunity: (id) => apiFetch(`/api/opportunities/${encodeURIComponent(id)}/save`, { method: 'POST' }),
-  unsaveOpportunity: (id) => apiFetch(`/api/opportunities/${encodeURIComponent(id)}/save`, { method: 'DELETE' }),
-  applyToOpportunity: (id, payload) =>
-    apiFetch(`/api/founder/opportunities/${encodeURIComponent(id)}/apply`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  updateOpportunityApplication: (id, payload) =>
-    apiFetch(`/api/founder/opportunity-applications/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-
-  // Messaging
-  getConversations: () => apiFetch('/api/messages/conversations'),
-  startConversation: (payload) =>
-    apiFetch('/api/messages/conversations', { method: 'POST', body: JSON.stringify(payload) }),
-  getConversationMessages: (id) => apiFetch(`/api/messages/conversations/${encodeURIComponent(id)}`),
-  sendMessage: (id, payload) =>
-    apiFetch(`/api/messages/conversations/${encodeURIComponent(id)}/messages`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  markConversationRead: (id) =>
-    apiFetch(`/api/messages/conversations/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
-
-  // Availability & unified meetings
-  getAvailability: () => apiFetch('/api/availability'),
-  getMemberAvailability: (userId) => apiFetch(`/api/availability/${encodeURIComponent(userId)}`),
-  createAvailability: (slots) =>
-    apiFetch('/api/availability', { method: 'POST', body: JSON.stringify({ slots }) }),
-  deleteAvailability: (id) => apiFetch(`/api/availability/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  getMeetings: () => apiFetch('/api/meetings'),
-  requestMeeting: (payload) =>
-    apiFetch('/api/meetings/request', { method: 'POST', body: JSON.stringify(payload) }),
-  respondMeeting: (id, payload) =>
-    apiFetch(`/api/meetings/${encodeURIComponent(id)}/respond`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  rescheduleMeeting: (id, payload) =>
-    apiFetch(`/api/meetings/${encodeURIComponent(id)}/reschedule`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  saveMeetingNotes: (id, notes) =>
-    apiFetch(`/api/meetings/${encodeURIComponent(id)}/notes`, {
-      method: 'PATCH',
-      body: JSON.stringify({ notes }),
-    }),
-
-  // Investment interests & workflow stages
-  getInterests: () => apiFetch('/api/interests'),
-  expressInterest: (startupId, message = '') =>
-    apiFetch('/api/investor/interests', { method: 'POST', body: JSON.stringify({ startupId, message }) }),
-  respondInterest: (id, payload) =>
-    apiFetch(`/api/founder/interests/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  advanceOfferStage: (id, payload) =>
-    apiFetch(`/api/offers/${encodeURIComponent(id)}/stage`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-
-  // Admin CMS
-  getAdminStats: () => apiFetch('/api/admin/ecosystem-stats'),
-  getAdminOpportunities: () => apiFetch('/api/admin/opportunities'),
-  createAdminOpportunity: (payload) =>
-    apiFetch('/api/admin/opportunities', { method: 'POST', body: JSON.stringify(payload) }),
-  updateAdminOpportunity: (id, payload) =>
-    apiFetch(`/api/admin/opportunities/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  deleteAdminOpportunity: (id, hard = false) =>
-    apiFetch(`/api/admin/opportunities/${encodeURIComponent(id)}${hard ? '?hard=true' : ''}`, { method: 'DELETE' }),
-  getAdminOpportunityApplications: () => apiFetch('/api/admin/opportunity-applications'),
-  setAdminOpportunityApplicationStatus: (id, payload) =>
-    apiFetch(`/api/admin/opportunity-applications/${encodeURIComponent(id)}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  moderateMentor: (id, payload) =>
-    apiFetch(`/api/admin/mentors/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  moderateExpert: (id, payload) =>
-    apiFetch(`/api/admin/experts/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  moderateInvestor: (userId, payload) =>
-    apiFetch(`/api/admin/investors/${encodeURIComponent(userId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  getAdminAnnouncements: () => apiFetch('/api/admin/announcements'),
-  createAdminAnnouncement: (payload) =>
-    apiFetch('/api/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
-  deleteAdminAnnouncement: (id) =>
-    apiFetch(`/api/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

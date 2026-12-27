@@ -16,7 +16,7 @@ export function AboutSection({ onJoinFounder, onJoinInvestor }) {
               id="about"
               className="studylf-section-anchor studylf-eyebrow"
             >
-              About STUDYLF
+              About STUDLYF
             </span>
             <h2 className="mt-2 font-serif text-[clamp(2rem,3.4vw,2.9rem)] leading-[1.12] text-[var(--text)]">
               Connecting India&apos;s Ideas With India&apos;s Investors.
@@ -28,14 +28,14 @@ export function AboutSection({ onJoinFounder, onJoinInvestor }) {
 
           <div className="space-y-5 text-[16px] leading-[1.72] text-[#0E1012]/85 lg:col-span-7">
             <p className="text-[18px] font-medium leading-[1.6] text-[#0E1012]">
-              STUDYLF exists to help ambitious Indian founders discover opportunities and connect
+              STUDLYF exists to help ambitious Indian founders discover opportunities and connect
               with aligned angel investors and venture capitalists across every innovation hub in
               India.
             </p>
             <p className="text-[#737373]">
               Discovering early-stage startups outside closed metro networks should never rely on
               chance. By bringing together structured startup profiles, sector-level discovery, and
-              regional hub context, STUDYLF bridges builders and capital partners from Bengaluru and
+              regional hub context, STUDLYF bridges builders and capital partners from Bengaluru and
               Mumbai to Ahmedabad, Pune, Hyderabad, Chennai, Kochi, Kolkata, and Delhi NCR.
             </p>
 
@@ -65,7 +65,7 @@ export function AboutSection({ onJoinFounder, onJoinInvestor }) {
 
             <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-3">
               <div className="rounded-xl border border-[#E3E0D9] bg-white p-5">
-                <div className="h-1 w-8 rounded-full bg-[#E87048]" />
+                <div className="h-1 w-8 rounded-full bg-[#3B49DF]" />
                 <h3 className="mt-3 font-sans text-[15px] font-bold text-[#15181B]">
                   Clarity First
                 </h3>
@@ -102,7 +102,7 @@ export function AboutSection({ onJoinFounder, onJoinInvestor }) {
           </h3>
           <p className="mx-auto mt-4 max-w-2xl font-sans text-[15.5px] leading-[1.66] text-[var(--text-muted)] sm:text-[16.5px]">
             Whether you&apos;re building the next big startup or looking for your next investment,
-            STUDYLF brings opportunities closer.
+            STUDLYF brings opportunities closer.
           </p>
 
           <div className="mt-8 flex flex-col items-center justify-center gap-3.5 sm:flex-row">

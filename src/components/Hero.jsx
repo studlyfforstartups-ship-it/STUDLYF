@@ -35,7 +35,7 @@ export const Hero = React.forwardRef(function Hero(
       id="top"
       ref={ref}
       aria-label="India Startup Network & Interactive Map"
-      className="relative flex min-h-[100svh] w-full flex-col justify-center overflow-hidden border-b border-dashed border-[var(--border)] bg-[var(--bg)] px-[clamp(24px,5vw,80px)] pt-20 pb-24 lg:py-8"
+      className="relative flex min-h-[100svh] w-full flex-col justify-center overflow-hidden border-b border-dashed border-[var(--border)] bg-[var(--bg)] px-4 pt-20 pb-16 sm:px-[clamp(24px,5vw,80px)] sm:pt-22 sm:pb-20 lg:pt-22 lg:pb-12"
     >
       {/* Subtle architectural outer frame lines (desktop) */}
       <div
@@ -48,7 +48,7 @@ export const Hero = React.forwardRef(function Hero(
         initial={shouldReduceMotion ? false : { opacity: 0 }}
         animate={shouldReduceMotion ? undefined : { opacity: 1 }}
         transition={{ duration: 0.45, delay: 0.02, ease: EASE_OUT_EXPO }}
-        className="absolute top-6 right-[clamp(24px,5vw,80px)] left-[clamp(24px,5vw,80px)] z-30 mx-auto flex max-w-[1600px] items-center justify-between sm:top-7 lg:px-6"
+        className="absolute top-5 right-4 left-4 z-30 mx-auto flex max-w-[1600px] items-center justify-between gap-2 sm:top-7 sm:right-[clamp(24px,5vw,80px)] sm:left-[clamp(24px,5vw,80px)] lg:px-6"
       >
         <Link
           to="/"
@@ -88,10 +88,10 @@ export const Hero = React.forwardRef(function Hero(
       </motion.div>
 
       {/* Main Split Container */}
-      <div className="relative mx-auto grid w-full max-w-[1600px] grid-cols-1 items-center gap-8 lg:grid-cols-[54fr_46fr] lg:gap-12 lg:px-6">
+      <div className="relative mx-auto grid w-full max-w-[1600px] grid-cols-1 items-center gap-6 sm:gap-8 lg:grid-cols-[54fr_46fr] lg:gap-10 xl:gap-12 lg:px-6">
         {/* LEFT (~54% desktop, stacked below text on mobile): India Map Artwork */}
-        <div className="order-2 flex w-full items-center justify-center lg:order-1 lg:min-h-[82svh]">
-          <div className="relative flex w-full items-center justify-center lg:h-[84svh] lg:max-h-[86svh]">
+        <div className="order-2 flex w-full items-center justify-center lg:order-1 lg:min-h-[76svh]">
+          <div className="relative flex w-full items-center justify-center lg:h-[78svh] lg:max-h-[82svh]">
             {/* Subtle architectural orbital rings behind the map */}
             <svg
               aria-hidden="true"
@@ -127,7 +127,7 @@ export const Hero = React.forwardRef(function Hero(
             INDIA STARTUP NETWORK
           </motion.span>
 
-          <h1 className="mt-5 font-sans text-[clamp(2.75rem,5.4vw,5.25rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-[var(--text)]">
+          <h1 className="mt-5 font-serif text-[clamp(3rem,5.8vw,5.75rem)] leading-[0.98] tracking-[-0.025em] text-[var(--text)]">
             {HEADLINE_WORDS.map((word, idx) => (
               <React.Fragment key={`${word}-${idx}`}>
                 <span className="inline-block overflow-hidden align-bottom pb-[0.06em]">
@@ -155,7 +155,7 @@ export const Hero = React.forwardRef(function Hero(
                   delay: shouldReduceMotion ? 0 : 0.54,
                   ease: EASE_OUT_EXPO,
                 }}
-                className="font-editorial inline-block text-[var(--accent)]"
+                className="inline-block italic text-[var(--accent)]"
               >
                 hard.
               </motion.span>
@@ -176,7 +176,7 @@ export const Hero = React.forwardRef(function Hero(
               initial={shouldReduceMotion ? false : { opacity: 0, x: 14 }}
               animate={shouldReduceMotion ? undefined : { opacity: 1, x: 0 }}
               transition={{ duration: 0.45, delay: 0.86, ease: EASE_OUT_EXPO }}
-              className="text-[clamp(1.5rem,2.1vw,2rem)] leading-[1.3] font-medium tracking-[-0.018em] text-[var(--text)]"
+              className="font-serif text-[clamp(1.5rem,2.1vw,2rem)] leading-[1.25] text-[var(--text)]"
             >
               Finding the right opportunities shouldn&apos;t be.
             </motion.p>

@@ -323,9 +323,11 @@ const StaticHubsAndCorridors = memo(function StaticHubsAndCorridors({
           .map((meta, pinIdx) => {
             const pt = hubCoords[meta.id];
             const isHovered = hoveredState === meta.id;
-            const hasLeader = Math.hypot(meta.labelOffset.dx, meta.labelOffset.dy) > 16;
-            const lx = pt.x + meta.labelOffset.dx * 0.72;
-            const ly = pt.y + meta.labelOffset.dy * 0.72;
+            const showLabel = meta.showLabel !== false && Boolean(meta.labelOffset);
+            const hasLeader =
+              showLabel && Math.hypot(meta.labelOffset.dx, meta.labelOffset.dy) > 16;
+            const lx = showLabel ? pt.x + meta.labelOffset.dx * 0.72 : pt.x;
+            const ly = showLabel ? pt.y + meta.labelOffset.dy * 0.72 : pt.y;
             return (
               <motion.g
                 key={`hub-${meta.id}`}
@@ -333,7 +335,7 @@ const StaticHubsAndCorridors = memo(function StaticHubsAndCorridors({
                 animate={shouldReduceMotion ? undefined : { opacity: 1, scale: 1 }}
                 transition={{
                   duration: 0.38,
-                  delay: shouldReduceMotion ? 0 : 0.25 + pinIdx * 0.06,
+                  delay: shouldReduceMotion ? 0 : 0.25 + Math.min(pinIdx, 14) * 0.04,
                   ease: [0.22, 1, 0.36, 1],
                 }}
                 style={{ transformOrigin: `${pt.x}px ${pt.y}px` }}
@@ -342,7 +344,7 @@ const StaticHubsAndCorridors = memo(function StaticHubsAndCorridors({
                 onClick={() => onStateClick(meta.id)}
                 className="cursor-pointer"
               >
-                {!shouldReduceMotion && (
+                {showLabel && !shouldReduceMotion && (
                   <circle
                     cx={pt.x}
                     cy={pt.y}
@@ -368,27 +370,34 @@ const StaticHubsAndCorridors = memo(function StaticHubsAndCorridors({
                 <circle
                   cx={pt.x}
                   cy={pt.y}
-                  r={isHovered ? 7.5 : 5.5}
+                  r={showLabel ? (isHovered ? 7.5 : 5.5) : isHovered ? 5.2 : 3.2}
                   fill="#FFFFFF"
                   stroke="#3B49DF"
-                  strokeWidth={isHovered ? 2.2 : 1.9}
+                  strokeWidth={showLabel ? (isHovered ? 2.2 : 1.9) : isHovered ? 1.9 : 1.4}
                   className="transition-all duration-200"
                 />
-                <circle cx={pt.x} cy={pt.y} r={isHovered ? 3 : 2.3} fill="#3B49DF" />
-                <text
-                  x={pt.x + meta.labelOffset.dx}
-                  y={pt.y + meta.labelOffset.dy}
-                  textAnchor={meta.labelOffset.anchor}
-                  className="pointer-events-none fill-[#0E1012]/90 font-sans text-[13.5px] font-semibold"
-                  style={{
-                    paintOrder: 'stroke',
-                    stroke: '#FFFFFF',
-                    strokeWidth: '3.8px',
-                    strokeLinejoin: 'round',
-                  }}
-                >
-                  {meta.name}
-                </text>
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={showLabel ? (isHovered ? 3 : 2.3) : isHovered ? 2.2 : 1.4}
+                  fill="#3B49DF"
+                />
+                {showLabel && (
+                  <text
+                    x={pt.x + meta.labelOffset.dx}
+                    y={pt.y + meta.labelOffset.dy}
+                    textAnchor={meta.labelOffset.anchor}
+                    className="pointer-events-none fill-[#0E1012]/90 font-sans text-[13.5px] font-semibold"
+                    style={{
+                      paintOrder: 'stroke',
+                      stroke: '#FFFFFF',
+                      strokeWidth: '3.8px',
+                      strokeLinejoin: 'round',
+                    }}
+                  >
+                    {meta.name}
+                  </text>
+                )}
               </motion.g>
             );
           })}
@@ -705,14 +714,14 @@ export function InteractiveIndiaMap({
       initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96 }}
       animate={shouldReduceMotion ? undefined : { opacity: 1, scale: 1 }}
       transition={{ duration: 0.65, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-      className="relative flex h-full w-full items-center justify-center"
+      className="relative flex h-full w-full flex-col items-center justify-center"
     >
       <svg
         ref={svgRef}
         viewBox={`${VIEWBOX_X} ${VIEWBOX_Y} ${VIEWBOX_W} ${VIEWBOX_H}`}
         role="img"
         aria-label="Interactive geographical map of India startup ecosystem"
-        className="relative h-auto max-h-[62svh] w-full max-w-full overflow-visible drop-shadow-[0_14px_28px_rgba(32,8,13,0.08)] select-none lg:h-[85svh] lg:max-h-[88svh] lg:w-auto"
+        className="relative h-auto max-h-[52svh] w-full max-w-full overflow-hidden drop-shadow-[0_14px_28px_rgba(32,8,13,0.08)] select-none sm:max-h-[60svh] sm:overflow-visible lg:h-[78svh] lg:max-h-[82svh] lg:w-auto"
       >
         <defs>
           <linearGradient id="india-surfaceGrad" x1="20%" y1="0%" x2="80%" y2="100%">
@@ -740,9 +749,9 @@ export function InteractiveIndiaMap({
                 initial={shouldReduceMotion ? false : { opacity: 0 }}
                 animate={{ opacity: autoFading ? 0 : 1 }}
                 transition={{ duration: shouldReduceMotion ? 0 : 0.45, ease: 'easeOut' }}
-                fill="#FFF5F0"
+                fill="#EEF0FC"
                 fillOpacity="0.85"
-                stroke="#E87048"
+                stroke="#3B49DF"
                 strokeWidth="1.2"
                 strokeOpacity="0.7"
                 strokeLinejoin="round"
@@ -756,7 +765,7 @@ export function InteractiveIndiaMap({
                 cy={autoPoint.y}
                 r={6}
                 fill="none"
-                stroke="#E87048"
+                stroke="#3B49DF"
                 strokeWidth="1.25"
                 initial={{ scale: 0.9, opacity: 0.45 }}
                 animate={{ scale: 2.9, opacity: 0 }}
@@ -781,10 +790,10 @@ export function InteractiveIndiaMap({
                 cy={autoPoint.y}
                 r="6.2"
                 fill="#FFFFFF"
-                stroke="#E87048"
+                stroke="#3B49DF"
                 strokeWidth="1.9"
               />
-              <circle cx={autoPoint.x} cy={autoPoint.y} r="2.6" fill="#E87048" />
+              <circle cx={autoPoint.x} cy={autoPoint.y} r="2.6" fill="#3B49DF" />
             </motion.g>
           </g>
         )}
@@ -879,16 +888,16 @@ export function InteractiveIndiaMap({
               top: `${autoCardPos.y}px`,
             }}
             aria-label={`Inspect ${autoStartup.name} in ${autoStartup.headquarters}, ${autoStartup.stateName}`}
-            className="group absolute z-30 hidden w-[256px] cursor-pointer rounded-xl border border-[#EAEAEA] bg-white/95 p-3.5 text-left shadow-[0_14px_34px_-14px_rgba(22,20,15,0.2)] backdrop-blur-md transition-colors hover:border-[#E87048]/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E87048] sm:block lg:w-[276px] lg:p-4"
+            className="group absolute z-30 hidden w-[256px] cursor-pointer rounded-xl border border-[#EAEAEA] bg-white/95 p-3.5 text-left shadow-[0_14px_34px_-14px_rgba(22,20,15,0.2)] backdrop-blur-md transition-colors hover:border-[#3B49DF]/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3B49DF] sm:block lg:w-[276px] lg:p-4"
           >
             <div className="flex items-start gap-2.5">
               <StartupLogo startup={autoStartup} size="sm" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1.5">
-                  <p className="truncate font-sans text-[13.5px] font-bold text-[#16140F] transition-colors group-hover:text-[#E87048]">
+                  <p className="truncate font-sans text-[13.5px] font-bold text-[#16140F] transition-colors group-hover:text-[#3B49DF]">
                     {autoStartup.name}
                   </p>
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E87048]" aria-hidden="true" />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#3B49DF]" aria-hidden="true" />
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#737373]">
                   <span className="text-[#281058]">{autoStartup.industry}</span>
@@ -904,7 +913,7 @@ export function InteractiveIndiaMap({
               </div>
             </div>
             <div className="mt-2 flex items-center gap-1 text-[11px] font-medium text-[#737373]">
-              <MapPin className="h-3 w-3 shrink-0 text-[#E87048]" />
+              <MapPin className="h-3 w-3 shrink-0 text-[#3B49DF]" />
               <span className="truncate">
                 {autoStartup.headquarters}, {autoStartup.stateName}
               </span>
@@ -919,7 +928,7 @@ export function InteractiveIndiaMap({
       </AnimatePresence>
 
       {/* Automated discovery compact card: Mobile (cleanly docked below map, zero overflow) */}
-      <div className="mt-3 min-h-[96px] w-full max-w-[320px] px-1 sm:hidden">
+      <div className="mt-3 min-h-[96px] w-full max-w-[340px] sm:hidden">
         <AnimatePresence mode="wait">
           {showAutoCard && (
             <motion.button
@@ -935,7 +944,7 @@ export function InteractiveIndiaMap({
               exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
               transition={{ duration: shouldReduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
               aria-label={`Inspect ${autoStartup.name} in ${autoStartup.headquarters}, ${autoStartup.stateName}`}
-              className="w-full rounded-xl border border-[#EAEAEA] bg-white p-3.5 text-left shadow-[0_12px_28px_-14px_rgba(22,20,15,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E87048]"
+              className="w-full rounded-xl border border-[#EAEAEA] bg-white p-3.5 text-left shadow-[0_12px_28px_-14px_rgba(22,20,15,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3B49DF]"
             >
               <div className="flex items-start gap-2.5">
                 <StartupLogo startup={autoStartup} size="sm" />

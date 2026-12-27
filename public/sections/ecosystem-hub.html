@@ -122,11 +122,27 @@
 
   @media (max-width:880px){
     .shell{ grid-template-columns:1fr; }
-    .rail{ border-right:0; border-bottom:1px solid var(--line); flex-direction:row; overflow-x:auto; gap:8px; }
+    .rail{ border-right:0; border-bottom:1px solid var(--line); display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:14px; }
     .rail .rl,.rail .foot-note{ display:none; }
-    .role{ min-width:200px; }
-    .content{ padding:26px 22px; }
+    .role{ min-width:0; padding:12px; gap:10px; }
+    .role .arw{ display:none; }
+    .content{ padding:24px 20px; min-height:auto; }
+    .p-head{ max-width:100%; }
     .fgrid,.hgrid,.pillars{ grid-template-columns:1fr; }
+  }
+  @media (max-width:600px){
+    .section{ padding:52px 0 64px; }
+    .container{ padding:0 16px; }
+    .shell{ margin-top:26px; border-radius:20px; }
+    .rail{ gap:6px; padding:10px; }
+    .role{ flex-direction:column; align-items:flex-start; gap:6px; padding:10px; border-radius:12px; }
+    .role .ic{ width:34px; height:34px; border-radius:9px; }
+    .role .ic svg{ width:16px; height:16px; }
+    .role .tx b{ font-size:11px; letter-spacing:.05em; }
+    .role .tx span{ display:none; }
+    .content{ padding:20px 16px; }
+    .golden{ padding:16px; }
+    .btn{ width:100%; justify-content:center; }
   }
 </style>
 </head>

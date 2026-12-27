@@ -12,15 +12,15 @@ export const FEATURED_ARTICLE = {
   slug: 'from-campus-ideas-to-real-world-startups',
   isFeatured: true,
   category: 'Founder Stories',
-  editorialType: 'Original StudLyf Editorial',
+  editorialType: 'Original STUDLYF Editorial',
   title: 'From Campus Ideas to Real-World Startups: The Next Generation of Indian Founders',
   description:
     'Explore how students and young innovators can turn their ideas into meaningful products, build teams, validate their markets, and take their first steps into entrepreneurship.',
   image:
     'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1400&q=80',
   imageAlt: 'Young Indian founders and students collaborating around laptops in a studio',
-  author: 'StudLyf Editorial Desk',
-  sourceAttribution: 'Original StudLyf Editorial',
+  author: 'STUDLYF Editorial Desk',
+  sourceAttribution: 'Original STUDLYF Editorial',
   publishedAt: 'December 2026',
   readingTime: '6 min read',
   sections: [
@@ -52,15 +52,15 @@ export const STARTUP_NEWS_ARTICLES = [
   {
     slug: 'how-to-turn-a-startup-idea-into-your-first-mvp',
     category: 'Startup Guides',
-    editorialType: 'Original StudLyf Editorial',
+    editorialType: 'Original STUDLYF Editorial',
     title: 'How to Turn a Startup Idea into Your First MVP',
     description:
       'A step-by-step guide to scoping core user flows, avoiding feature bloat, and shipping a testable first product to early adopters.',
     image:
       'https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=900&q=80',
     imageAlt: 'Product architecture sketches and wireframes on a founder desk',
-    author: 'StudLyf Editorial Desk',
-    sourceAttribution: 'Original StudLyf Editorial',
+    author: 'STUDLYF Editorial Desk',
+    sourceAttribution: 'Original STUDLYF Editorial',
     publishedAt: 'December 2026',
     readingTime: '5 min read',
     sections: [
@@ -83,15 +83,15 @@ export const STARTUP_NEWS_ARTICLES = [
   {
     slug: 'what-should-founders-prepare-before-approaching-investors',
     category: 'Funding & Investment',
-    editorialType: 'Original StudLyf Editorial',
+    editorialType: 'Original STUDLYF Editorial',
     title: 'What Should Founders Prepare Before Approaching Investors?',
     description:
       'Learn the core narrative, traction evidence, unit economics, and data-room essentials angel investors and seed funds expect to see.',
     image:
       'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=900&q=80',
     imageAlt: 'Founder reviewing financial projections and fundraising checklist',
-    author: 'StudLyf Editorial Desk',
-    sourceAttribution: 'Original StudLyf Editorial',
+    author: 'STUDLYF Editorial Desk',
+    sourceAttribution: 'Original STUDLYF Editorial',
     publishedAt: 'December 2026',
     readingTime: '6 min read',
     sections: [
@@ -114,15 +114,15 @@ export const STARTUP_NEWS_ARTICLES = [
   {
     slug: 'ai-is-changing-how-early-stage-startups-build-products',
     category: 'Technology & AI',
-    editorialType: 'Original StudLyf Editorial',
+    editorialType: 'Original STUDLYF Editorial',
     title: 'AI Is Changing How Early-Stage Startups Build Products',
     description:
       'How small engineering teams are using AI workflows to compress prototyping cycles, automate support, and ship faster with lean capital.',
     image:
       'https://images.unsplash.com/photo-1677442136019-21780ecad995?auto=format&fit=crop&w=900&q=80',
     imageAlt: 'Abstract visualization of modern AI engineering and product systems',
-    author: 'StudLyf Editorial Desk',
-    sourceAttribution: 'Original StudLyf Editorial',
+    author: 'STUDLYF Editorial Desk',
+    sourceAttribution: 'Original STUDLYF Editorial',
     publishedAt: 'December 2026',
     readingTime: '5 min read',
     sections: [
@@ -144,15 +144,15 @@ export const STARTUP_NEWS_ARTICLES = [
   {
     slug: 'from-student-project-to-startup-a-practical-roadmap',
     category: 'Founder Stories',
-    editorialType: 'Original StudLyf Editorial',
+    editorialType: 'Original STUDLYF Editorial',
     title: 'From Student Project to Startup: A Practical Roadmap',
     description:
       'A grounded framework for student builders transitioning from academic prototypes to customer-backed startups.',
     image:
       'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=900&q=80',
     imageAlt: 'University innovators discussing startup roadmap and product milestones',
-    author: 'StudLyf Editorial Desk',
-    sourceAttribution: 'Original StudLyf Editorial',
+    author: 'STUDLYF Editorial Desk',
+    sourceAttribution: 'Original STUDLYF Editorial',
     publishedAt: 'November 2026',
     readingTime: '5 min read',
     sections: [
@@ -174,15 +174,15 @@ export const STARTUP_NEWS_ARTICLES = [
   {
     slug: 'understanding-startup-funding-pre-seed-seed-and-series-a',
     category: 'Funding & Investment',
-    editorialType: 'Original StudLyf Editorial',
+    editorialType: 'Original STUDLYF Editorial',
     title: 'Understanding Startup Funding: Pre-Seed, Seed and Series A',
     description:
       'A clear breakdown of what each early funding stage is meant to prove, typical milestones, and how capital expectations evolve.',
     image:
       'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=80',
     imageAlt: 'Startup growth metrics and funding stage planning dashboard',
-    author: 'StudLyf Editorial Desk',
-    sourceAttribution: 'Original StudLyf Editorial',
+    author: 'STUDLYF Editorial Desk',
+    sourceAttribution: 'Original STUDLYF Editorial',
     publishedAt: 'November 2026',
     readingTime: '6 min read',
     sections: [
@@ -203,15 +203,15 @@ export const STARTUP_NEWS_ARTICLES = [
   {
     slug: 'why-customer-validation-matters-more-than-just-having-an-idea',
     category: 'Market Insights',
-    editorialType: 'Original StudLyf Editorial',
+    editorialType: 'Original STUDLYF Editorial',
     title: 'Why Customer Validation Matters More Than Just Having an Idea',
     description:
       'Why talking to real buyers early prevents wasted months and reveals the true shape of market demand.',
     image:
       'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=900&q=80',
     imageAlt: 'Founders conducting customer discovery and market research session',
-    author: 'StudLyf Editorial Desk',
-    sourceAttribution: 'Original StudLyf Editorial',
+    author: 'STUDLYF Editorial Desk',
+    sourceAttribution: 'Original STUDLYF Editorial',
     publishedAt: 'November 2026',
     readingTime: '4 min read',
     sections: [
@@ -234,7 +234,7 @@ export const STARTUP_NEWS_ARTICLES = [
     image:
       'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=900&q=80',
     imageAlt: 'Modern Indian commercial and innovation hub architecture',
-    author: 'StudLyf Research Desk',
+    author: 'STUDLYF Research Desk',
     sourceAttribution: 'Referenced from official portals: Startup India (DPIIT) & DST NIDHI',
     publishedAt: 'November 2026',
     readingTime: '4 min read',

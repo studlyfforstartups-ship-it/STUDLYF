@@ -15,7 +15,7 @@ export class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error('[STUDYLF ErrorBoundary]', error, errorInfo);
+    console.error('[STUDLYF ErrorBoundary]', error, errorInfo);
   }
 
   handleReset = () => {

@@ -8,6 +8,7 @@ const PORTAL_IDENTITY = {
   '/investors': { label: 'for investors', authMode: 'investor' },
   '/mentors': { label: 'for mentors', authMode: 'mentor' },
   '/opportunities': { label: 'opportunities', authMode: 'founder' },
+  '/templates': { label: 'templates', authMode: 'founder' },
   '/about': { label: 'about us', authMode: 'founder' },
 };
 
@@ -33,7 +34,7 @@ export function RolePortalHeader({
           : 'translate-y-0 opacity-100'
       }`}
     >
-      <div className="studylf-container flex min-h-16 flex-wrap items-center justify-between gap-2.5 py-2 sm:min-h-18 sm:gap-4">
+      <div className="studylf-container flex min-h-16 flex-wrap items-center justify-between gap-2.5 py-2 sm:h-18 sm:flex-nowrap sm:gap-4 sm:py-0">
         {/* Left: Dominant Official STUDLYF Logo + Lowercase Role Text */}
         <div className="flex min-w-0 items-end gap-2 sm:gap-2.5">
           <Link
@@ -45,20 +46,20 @@ export function RolePortalHeader({
           </Link>
 
           {portal.label && (
-            <span className="shrink-0 pb-0.5 font-sans text-[13px] font-normal leading-none text-[var(--text-muted)] select-none sm:text-[15px]">
+            <span className="hidden shrink-0 pb-0.5 font-sans text-[13px] font-normal leading-none text-[var(--text-muted)] select-none min-[400px]:inline sm:text-[15px]">
               {portal.label}
             </span>
           )}
         </div>
 
         {/* Right: Home | Login | Join STUDLYF */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           <Link
             to="/"
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 font-sans text-[11.5px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--ink)] hover:text-[var(--text)] sm:px-3 sm:text-[12.5px]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 font-sans text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--ink)] hover:text-[var(--text)] sm:px-3 sm:text-[12.5px]"
           >
             <ArrowLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-            <span>Home</span>
+            <span className="hidden min-[360px]:inline">Home</span>
           </Link>
 
           {userSession ? (

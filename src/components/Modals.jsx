@@ -332,7 +332,7 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
       role,
     });
     onAuthSuccess('', user, true);
-    setSuccessMsg('Account created successfully! Welcome to StudLyf.');
+    setSuccessMsg('Account created successfully! Welcome to STUDLYF.');
     setTimeout(() => onClose(), 500);
   };
 
@@ -340,12 +340,12 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
     <ModalShell
       open={Boolean(mode)}
       onClose={onClose}
-      title="STUDYLF Account & Registration"
+      title="STUDLYF Account & Registration"
       maxWidth="max-w-2xl"
     >
       <div className="pr-8">
         <span className="text-xs font-semibold tracking-[0.14em] text-[#3B49DF] uppercase">
-          STUDYLF Platform Access
+          STUDLYF Platform Access
         </span>
         <h3 className="mt-1 font-serif text-3xl text-[#0E1012]">
           {activeTab === 'signin'
@@ -1082,7 +1082,7 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
             disabled={submitting}
             className="studylf-btn-primary w-full rounded-lg py-3 text-sm font-semibold disabled:opacity-50"
           >
-            {submitting ? 'Creating Account...' : 'Create STUDYLF Account'}
+            {submitting ? 'Creating Account...' : 'Create STUDLYF Account'}
           </button>
         </form>
       )}
@@ -1100,7 +1100,7 @@ export function LegalInfoModal({ infoType, onClose }) {
   if (!infoType) return null;
 
   const titles = {
-    contact: 'Contact STUDYLF',
+    contact: 'Contact STUDLYF',
     privacy: 'Privacy Policy',
     terms: 'Terms & Conditions',
   };
@@ -1114,7 +1114,7 @@ export function LegalInfoModal({ infoType, onClose }) {
     >
       <div className="pr-8">
         <span className="text-xs font-semibold tracking-[0.14em] text-[#4E5258] uppercase">
-          STUDYLF
+          STUDLYF
         </span>
         <h3 className="mt-1 font-serif text-2xl text-[#0E1012]">{titles[infoType]}</h3>
       </div>
@@ -1126,7 +1126,7 @@ export function LegalInfoModal({ infoType, onClose }) {
               <CheckCircle2 className="mx-auto h-8 w-8 text-[#2F3CC8]" />
               <p className="mt-2 font-semibold text-[#0E1012]">Message Received</p>
               <p className="mt-1 text-sm text-[#4E5258]">
-                Thank you for reaching out to the STUDYLF ecosystem team.
+                Thank you for reaching out to the STUDLYF ecosystem team.
               </p>
             </div>
           ) : (
@@ -1172,7 +1172,7 @@ export function LegalInfoModal({ infoType, onClose }) {
       {infoType === 'privacy' && (
         <div className="mt-5 space-y-3 text-sm leading-relaxed text-[#4E5258]">
           <p>
-            STUDYLF protects founder pitch decks, private investor notes, and application materials
+            STUDLYF protects founder pitch decks, private investor notes, and application materials
             with role-based access controls so private records are visible only to authorized
             parties.
           </p>
@@ -1182,7 +1182,7 @@ export function LegalInfoModal({ infoType, onClose }) {
       {infoType === 'terms' && (
         <div className="mt-5 space-y-3 text-sm leading-relaxed text-[#4E5258]">
           <p>
-            STUDYLF provides discovery, diligence, and workspace tooling for India&apos;s startup
+            STUDLYF provides discovery, diligence, and workspace tooling for India&apos;s startup
             and investor ecosystem. Offer letters generated on the platform are non-binding
             proposals unless formally executed by authorized signatories.
           </p>

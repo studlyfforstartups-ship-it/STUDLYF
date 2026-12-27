@@ -84,7 +84,14 @@
   .handle{ text-align:center; margin-top:20px; font-family:var(--mono); font-size:11px; letter-spacing:.1em; color:var(--mut); }
   .handle a{ color:var(--glow2); text-decoration:none; }
 
-  @media (max-width:640px){ .flow{ height:440px; } .reel{ width:216px; height:384px; margin:-192px 0 0 -108px; } }
+  @media (max-width:640px){
+    .stage{ padding:52px 0 60px; }
+    .container{ padding:0 16px; }
+    .flow{ height:410px; margin-top:24px; }
+    .reel{ width:212px; height:376px; margin:-188px 0 0 -106px; }
+    .caption{ margin-top:18px; }
+    .caption .cd{ font-size:14px; }
+  }
   @media (prefers-reduced-motion: reduce){ .reel{ transition:none; } }
 </style>
 </head>
@@ -221,9 +228,10 @@
   }
 
   function layout(){
+    var spread = window.innerWidth <= 640 ? 112 : window.innerWidth <= 960 ? 140 : 168;
     cards.forEach(function(c,i){
       var off=i-active, a=Math.abs(off);
-      var x=off*168, scale=Math.max(.6,1-a*.14), rot=off*-26, z=100-a, op=a>2?0:1-a*.16;
+      var x=off*spread, scale=Math.max(.6,1-a*.14), rot=off*-26, z=100-a, op=a>2?0:1-a*.16;
       c.style.transform='translateX('+x+'px) translateZ('+(-a*140)+'px) rotateY('+rot+'deg) scale('+scale+')';
       c.style.zIndex=z; c.style.opacity=op; c.style.pointerEvents=a>2?'none':'auto';
       c.classList.toggle('active', i===active);
@@ -239,6 +247,7 @@
 
   document.getElementById('prev').addEventListener('click',function(){ userPaused=false; go(active-1); });
   document.getElementById('next').addEventListener('click',function(){ userPaused=false; go(active+1); });
+  window.addEventListener('resize',layout);
   layout();
 
   var ao=new IntersectionObserver(function(es){

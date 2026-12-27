@@ -73,9 +73,25 @@
   .card .cm .rl{ display:inline-flex; align-items:center; gap:5px; color:var(--accent-ink); font-weight:600; }
   .card .cm .rl svg{ width:12px; height:12px; }
   .empty{ grid-column:1/-1; text-align:center; padding:40px; color:var(--ink-3); font-size:14px; }
+  .more-wrap{ margin-top:24px; display:flex; justify-content:center; }
+  .more-btn{ display:inline-flex; align-items:center; gap:8px; font-family:var(--sans); font-size:13px; font-weight:600; padding:11px 22px; border-radius:999px; border:1px solid var(--line-strong); background:var(--surface); color:var(--ink); cursor:pointer; transition:border-color .18s, color .18s, box-shadow .18s, transform .18s; }
+  .more-btn:hover{ border-color:var(--accent); color:var(--accent); box-shadow:0 14px 28px -20px rgba(79,70,229,.45); transform:translateY(-1px); }
+  .more-btn svg{ width:14px; height:14px; transition:transform .18s; }
+  .more-btn[aria-expanded="true"] svg{ transform:rotate(180deg); }
 
   @media (max-width:900px){ .featured{ grid-template-columns:1fr; } .grid{ grid-template-columns:repeat(2,1fr); } }
-  @media (max-width:600px){ .grid{ grid-template-columns:1fr; } .fcov .ghost{ display:none; } }
+  @media (max-width:600px){
+    .section{ padding:52px 0 64px; }
+    .container{ padding:0 16px; }
+    .search{ width:100%; min-width:0; }
+    .featured{ border-radius:18px; }
+    .fcov{ min-height:190px; padding:18px; }
+    .fcov .ghost{ display:none; }
+    .fbody{ padding:22px 18px; }
+    .readlink{ width:100%; justify-content:center; }
+    .grid{ grid-template-columns:1fr; }
+    .more-btn{ width:100%; justify-content:center; }
+  }
 </style>
 </head>
 <body>
@@ -113,6 +129,9 @@
     </div>
 
     <div class="grid reveal" id="grid"></div>
+    <div class="more-wrap" id="moreWrap" style="display:none">
+      <button type="button" class="more-btn" id="moreBtn" aria-expanded="false"></button>
+    </div>
 
   </div>
 </section>
@@ -130,11 +149,13 @@
     {cat:'Startup News',title:'Navigating India\'s Public Incubator & Startup Recognition Frameworks',desc:'A practical map of DPIIT recognition, public incubators and the schemes founders can actually access.',read:'8 min read',author:'STUDLYF Research Desk'}
   ];
 
-  var pillsEl=document.getElementById('pills'), gridEl=document.getElementById('grid'), countEl=document.getElementById('count'), qEl=document.getElementById('q');
-  var active='All Stories';
+  var pillsEl=document.getElementById('pills'), gridEl=document.getElementById('grid'), countEl=document.getElementById('count'), qEl=document.getElementById('q'),
+      moreWrapEl=document.getElementById('moreWrap'), moreBtnEl=document.getElementById('moreBtn');
+  var CHEV='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+  var active='All Stories', expanded=false;
 
   CATS.forEach(function(c){ var b=document.createElement('button'); b.className='pill'+(c===active?' on':''); b.textContent=c;
-    b.addEventListener('click',function(){ active=c; render(); }); pillsEl.appendChild(b); });
+    b.addEventListener('click',function(){ active=c; expanded=false; render(); }); pillsEl.appendChild(b); });
 
   function render(){
     var q=qEl.value.trim().toLowerCase();
@@ -143,14 +164,24 @@
       var mq=!q||(a.title+' '+a.desc+' '+a.cat).toLowerCase().indexOf(q)>-1;
       return mc&&mq;
     });
+    var hasMore = items.length > 3;
+    var visible = (hasMore && !expanded) ? items.slice(0, 3) : items;
     pillsEl.querySelectorAll('.pill').forEach(function(p){ p.classList.toggle('on', p.textContent===active); });
-    countEl.textContent='Showing '+items.length+' of '+ARTICLES.length+' stories';
-    gridEl.innerHTML=items.length? items.map(function(a){
+    countEl.textContent='Showing '+visible.length+' of '+items.length+(items.length===1?' story':' stories');
+    gridEl.innerHTML=visible.length? visible.map(function(a){
       return '<div class="card"><div class="accent"></div><span class="cat">'+a.cat+'</span><h4>'+a.title+'</h4><p>'+a.desc+'</p>'+
         '<div class="cm"><span>'+(a.author||'STUDLYF Editorial Desk')+' · '+a.read+'</span><span class="rl">Read '+ARROW+'</span></div></div>';
     }).join('') : '<div class="empty">No stories match — try a different search or category.</div>';
+    if(hasMore){
+      moreWrapEl.style.display='flex';
+      moreBtnEl.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      moreBtnEl.innerHTML = (expanded ? 'Show less' : 'View more ('+(items.length-3)+' more)') + ' ' + CHEV;
+    } else {
+      moreWrapEl.style.display='none';
+    }
   }
-  qEl.addEventListener('input',render); render();
+  moreBtnEl.addEventListener('click',function(){ expanded=!expanded; render(); });
+  qEl.addEventListener('input',function(){ expanded=false; render(); }); render();
 
   var io=new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} }); },{threshold:.08});
   document.querySelectorAll('.reveal').forEach(function(el){ io.observe(el); });

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight,
@@ -37,6 +38,7 @@ export function OpportunitiesPage({
   onOpenWorkspace,
 }) {
   const shouldReduceMotion = useReducedMotion();
+  const [searchParams] = useSearchParams();
 
   const allItems = useMemo(
     () => buildUnifiedOpportunities(opportunities),
@@ -44,8 +46,19 @@ export function OpportunitiesPage({
   );
 
   // Filter & Search State
+  const initialCat = searchParams.get('category');
+  const validCat = CATEGORY_TABS.some((t) => t.id === initialCat) ? initialCat : 'All';
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState(validCat);
+
+  useEffect(() => {
+    const paramCat = searchParams.get('category');
+    if (paramCat && CATEGORY_TABS.some((t) => t.id === paramCat)) {
+      setCategoryFilter(paramCat);
+    } else if (!paramCat) {
+      setCategoryFilter('All');
+    }
+  }, [searchParams]);
   const [stageFilter, setStageFilter] = useState('All');
   const [industryFilter, setIndustryFilter] = useState('All');
   const [locationFilter, setLocationFilter] = useState('All');
@@ -215,7 +228,7 @@ export function OpportunitiesPage({
             </div>
 
             <div
-              className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:pb-0"
+              className="flex flex-wrap gap-1.5 pb-1 lg:flex-nowrap lg:pb-0"
               role="tablist"
               aria-label="Opportunity categories"
             >

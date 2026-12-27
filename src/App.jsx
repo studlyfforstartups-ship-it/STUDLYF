@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { SAMPLE_STARTUPS } from './data/ecosystemData';
 import { api, getStoredToken, setStoredToken } from './services/api';
 import { destinationAfterAuth } from './lib/authFlow';
@@ -144,7 +144,7 @@ export default function App() {
     mentors: [],
     experts: [],
   });
-  const [savedIds, setSavedIds] = useState([]);
+  const [savedIds, setSavedIds] = useState(['razorpay']);
   const [viewCounts, setViewCounts] = useState({});
   const [selectedStartup, setSelectedStartup] = useState(null);
   const [legalModalType, setLegalModalType] = useState(null);
@@ -177,7 +177,7 @@ export default function App() {
   const cleanupScrollCorrectionRef = useRef(null);
   const [navVisible, setNavVisible] = useState(false);
   const [footerActive, setFooterActive] = useState(false);
-  const [activeSection, setActiveSection] = useState('about');
+  const [activeSection, setActiveSection] = useState('');
 
   const savedStartups = useMemo(
     () => startups.filter((s) => savedIds.includes(s.id)),
@@ -188,7 +188,7 @@ export default function App() {
   const refreshPublicData = useCallback(async () => {
     try {
       const [stpRes, oppRes] = await Promise.all([
-        api.getStartups({ limit: 100 }),
+        api.getStartups({ limit: 250 }),
         api.getOpportunities(),
       ]);
       if (stpRes?.startups?.length > 0) setStartups(stpRes.startups);
@@ -326,7 +326,7 @@ export default function App() {
       sectionObserver.disconnect();
       window.removeEventListener('scroll', handleBottomCheck);
     };
-  }, [workspaceOpen]);
+  }, [workspaceOpen, isHomeRoute]);
 
   const scrollToSection = useCallback((sectionId, { behavior = 'smooth', updateHistory = true } = {}) => {
     const rawId = (sectionId || 'top').replace(/^#/, '');
@@ -435,6 +435,24 @@ export default function App() {
   const handleNavigateSection = useCallback(
     (sectionId) => {
       if (typeof sectionId === 'string' && sectionId.startsWith('/')) {
+        if (sectionId === '/') {
+          if (isHomeRoute) {
+            scrollToSection('top', { behavior: 'smooth', updateHistory: true });
+          } else {
+            navigate('/');
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          }
+          return;
+        }
+        if (sectionId.startsWith('/#')) {
+          const hashTarget = sectionId.slice(2) || 'top';
+          if (isHomeRoute) {
+            scrollToSection(hashTarget, { behavior: 'smooth', updateHistory: true });
+          } else {
+            navigate(sectionId);
+          }
+          return;
+        }
         navigate(sectionId);
         return;
       }
@@ -537,28 +555,6 @@ export default function App() {
       return <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>;
     }
     return getStoredToken() ? node : loginRedirect;
-  };
-  const adminAccessDenied = (
-    <div className="flex min-h-[65vh] items-center justify-center px-4 py-12">
-      <div className="sw-card max-w-md p-6 text-center sm:p-8">
-        <p className="sw-eyebrow mb-2">Access restricted</p>
-        <h1 className="font-serif text-3xl">Admin Portal Access Denied</h1>
-        <p className="mt-3 text-[13px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          Your account does not have administrator permissions. Sign out and log in with the configured administrator account to access this portal.
-        </p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <button type="button" className="sw-btn sw-btn-primary" onClick={() => navigate('/')}>Return to STUDYLF</button>
-          <button type="button" className="sw-btn" onClick={handleSignOut}>Sign out</button>
-        </div>
-      </div>
-    </div>
-  );
-  const renderAdminRoute = (node) => {
-    if (authChecking) {
-      return <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>;
-    }
-    if (userSession?.role === 'admin' && getStoredToken()) return node;
-    return getStoredToken() ? adminAccessDenied : loginRedirect;
   };
 
   // Render dedicated SaaS Workspace when open (auth/onboarding pages always stay reachable).
@@ -676,7 +672,9 @@ export default function App() {
             ? 'templates'
             : isAboutRoute
               ? 'about'
-              : activeSection;
+              : isHomeRoute
+                ? activeSection
+                : '';
 
   const navbarEl = (
     <Navbar
@@ -800,7 +798,7 @@ export default function App() {
                     onNavigate={handleNavigateSection}
                   />
 
-                  {/* 7. About STUDYLF */}
+                  {/* 7. About STUDLYF */}
                   <AboutSection
                     onJoinFounder={() => openAuth('founder')}
                     onJoinInvestor={() => openAuth('investor')}
@@ -927,7 +925,7 @@ export default function App() {
                 <Suspense
                   fallback={
                     <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
-                      Loading About STUDYLF...
+                      Loading About STUDLYF...
                     </div>
                   }
                 >
@@ -950,7 +948,7 @@ export default function App() {
                     <FounderWorkspace
                       user={userSession}
                       opportunities={opportunities}
-                      onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
+                      onCloseWorkspace={() => navigate('/')}
                       onSignOut={handleSignOut}
                       onStartupUpdated={refreshPublicData}
                     />
@@ -969,7 +967,7 @@ export default function App() {
                   <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Investor Workspace...</div>}>
                     <InvestorWorkspace
                       user={userSession}
-                      onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
+                      onCloseWorkspace={() => navigate('/')}
                       onSignOut={handleSignOut}
                       onViewStartup={handleViewDetails}
                     />
@@ -988,7 +986,7 @@ export default function App() {
                   <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Mentor Workspace...</div>}>
                     <MentorExpertWorkspace
                       user={userSession}
-                      onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
+                      onCloseWorkspace={() => navigate('/')}
                       onSignOut={handleSignOut}
                     />
                   </Suspense>
@@ -1004,7 +1002,7 @@ export default function App() {
                   <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
                 ) : userSession?.role === 'institution' ? (
                   <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Institutional Workspace...</div>}>
-                    <InstitutionWorkspace userSession={userSession} onClose={() => { setWorkspaceOpen(false); navigate('/'); }} />
+                    <InstitutionWorkspace userSession={userSession} onClose={() => navigate('/')} />
                   </Suspense>
                 ) : (
                   loginRedirect
@@ -1013,30 +1011,36 @@ export default function App() {
             />
             <Route
               path="/workspace/admin"
-              element={renderAdminRoute(
-                <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Workspace...</div>}>
-                  <AdminWorkspace
-                    user={userSession}
-                    onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
-                    onSignOut={handleSignOut}
-                    onDataUpdated={refreshPublicData}
-                  />
-                </Suspense>
-              )}
+              element={
+                authChecking ? (
+                  <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
+                ) : userSession?.role === 'admin' ? (
+                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Workspace...</div>}>
+                    <AdminWorkspace user={userSession} onCloseWorkspace={() => navigate('/')} onSignOut={handleSignOut} />
+                  </Suspense>
+                ) : (
+                  loginRedirect
+                )
+              }
             />
 
             <Route
               path="/adminportal"
-              element={renderAdminRoute(
-                <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Portal...</div>}>
-                  <AdminWorkspace
-                    user={userSession}
-                    onCloseWorkspace={() => { setWorkspaceOpen(false); navigate('/'); }}
-                    onSignOut={handleSignOut}
-                    onDataUpdated={refreshPublicData}
-                  />
-                </Suspense>
-              )}
+              element={
+                authChecking ? (
+                  <div className="p-8 text-sm text-[#4E5258]">Verifying session...</div>
+                ) : userSession?.role === 'admin' ? (
+                  <Suspense fallback={<div className="p-8 text-sm text-[#4E5258]">Loading Admin Portal...</div>}>
+                    <AdminWorkspace
+                      user={userSession}
+                      onCloseWorkspace={() => navigate('/')}
+                      onSignOut={handleSignOut}
+                    />
+                  </Suspense>
+                ) : (
+                  loginRedirect
+                )
+              }
             />
 
             <Route
@@ -1136,7 +1140,28 @@ export default function App() {
               )}
             />
 
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route
+              path="*"
+              element={
+                <section className="studylf-section min-h-[70vh] pt-24">
+                  <div className="studylf-container max-w-xl text-center">
+                    <span className="studylf-eyebrow">404 • Page Not Found</span>
+                    <h1 className="mt-4 font-serif text-4xl text-[var(--text)]">
+                      We couldn&apos;t find that page.
+                    </h1>
+                    <p className="mt-3 text-base text-[var(--text-muted)]">
+                      The link you followed may be broken or the page may have moved.
+                    </p>
+                    <Link
+                      to="/"
+                      className="studylf-btn-primary mt-6 inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold"
+                    >
+                      Back to Home
+                    </Link>
+                  </div>
+                </section>
+              }
+            />
           </Routes>
         </ErrorBoundary>
       </main>

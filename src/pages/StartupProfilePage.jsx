@@ -134,12 +134,7 @@ export function StartupProfilePage({
   };
 
   return (
-    <motion.div
-      initial={shouldReduceMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.25 }}
-      className="bg-[var(--bg)] pt-6 pb-24 text-[var(--text)]"
-    >
+    <div className="bg-[var(--bg)] pt-6 pb-24 text-[var(--text)]">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <Link
@@ -157,6 +152,9 @@ export function StartupProfilePage({
 
         {/* 1. Company Overview */}
         <section className="rounded-2xl border border-[#DCDCD4] bg-white p-6 shadow-2xs sm:p-8">
+          <p className="mb-3 font-mono text-[11px] font-semibold tracking-[0.14em] text-[#4E5258] uppercase">
+            1. Company Overview
+          </p>
           <div className="flex flex-col justify-between gap-6 md:flex-row md:items-start">
             <div className="flex items-start gap-4">
               <StartupLogo startup={startup} size="lg" />
@@ -446,6 +444,6 @@ export function StartupProfilePage({
           </div>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }

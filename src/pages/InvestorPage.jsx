@@ -467,7 +467,7 @@ export function InvestorPage({
       fullName: regForm.fullName,
       role: 'investor',
     });
-    setRegSuccess('Account created successfully! Welcome to StudLyf.');
+    setRegSuccess('Account created successfully! Welcome to STUDLYF.');
     onAuthSuccess?.('', user, true);
   };
 
@@ -538,12 +538,7 @@ export function InvestorPage({
   }, [deckPreviewStartup]);
 
   return (
-    <motion.div
-      initial={shouldReduceMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.28 }}
-      className="bg-[var(--bg)] pb-16 text-[var(--text)]"
-    >
+    <div className="bg-[var(--bg)] pb-16 text-[var(--text)]">
       {/* 1. Investor-Focused Obsidian Hero + Animated Startup Discovery Interface */}
       <section className="relative overflow-hidden border-b border-[var(--border-on-dark)] bg-[var(--bg-dark)] py-14 text-[var(--text-on-dark)] sm:py-20">
         <div
@@ -580,7 +575,7 @@ export function InvestorPage({
 
             <h1 className="mt-5 font-serif text-[clamp(2.5rem,4.6vw,4rem)] leading-[1.04] tracking-[-0.02em] text-white">
               Evaluate India&apos;s Highest-Signal{' '}
-              <span className="font-editorial text-[#818CF8]">Ventures</span> Early.
+              <span className="italic text-[#818CF8]">Ventures</span> Early.
             </h1>
             <p className="mt-4 max-w-xl text-[16px] leading-[1.68] text-[var(--muted-on-dark)]">
               Screen startups by sector, stage, and funding ask—preview problem statements, pitch
@@ -1590,7 +1585,7 @@ export function InvestorPage({
       {/* 8. Investor Benefits + Registration */}
       <section className="border-b border-[var(--border)] bg-[var(--surface)] py-16">
         <div className="studylf-container">
-          <h2 className="font-serif text-[28px] text-[var(--text)]">Why Investors Use STUDYLF</h2>
+          <h2 className="font-serif text-[28px] text-[var(--text)]">Why Investors Use STUDLYF</h2>
           <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {INVESTOR_BENEFITS.map((item) => (
               <div
@@ -1844,7 +1839,7 @@ export function InvestorPage({
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#3B49DF]" />
             <p>
               <strong className="text-[var(--text)]">Investment Risk Disclaimer:</strong>{' '}
-              Early-stage startup investing carries high capital risk and illiquidity. STUDYLF
+              Early-stage startup investing carries high capital risk and illiquidity. STUDLYF
               provides startup discovery tools and informational AI analysis only and does not offer
               SEBI-registered investment, legal, or tax advice. Perform independent legal and
               financial due diligence before committing capital.
@@ -1944,6 +1939,6 @@ export function InvestorPage({
           </div>
         </div>
       )}
-    </motion.div>
+    </div>
   );
 }

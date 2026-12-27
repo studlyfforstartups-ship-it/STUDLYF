@@ -38,17 +38,16 @@ export function Navbar({ visible = true, activeSection, onNavigateSection, onNav
               backdropFilter: 'blur(16px) saturate(140%)',
               WebkitBackdropFilter: 'blur(16px) saturate(140%)',
               border: '1px solid var(--border)',
-              borderRadius: '9999px',
               boxShadow: '0 10px 30px rgba(14, 16, 18, 0.10)',
               fontFamily: 'var(--font-body)',
             }}
-            className="pointer-events-auto flex h-[48px] w-[calc(100%-24px)] max-w-[calc(100%-24px)] items-center justify-center px-3 md:w-fit md:px-5"
+            className="pointer-events-auto flex w-[calc(100%-20px)] max-w-[540px] items-center justify-center rounded-2xl px-2.5 py-1.5 md:h-[48px] md:w-fit md:max-w-none md:rounded-full md:px-5 md:py-0"
           >
-            {/* Single-Row Minimal Navigation Links */}
+            {/* Responsive Navigation Links (wraps cleanly on narrow mobile, single-row pill on md+) */}
             <nav
               aria-label="Primary Navigation"
               onMouseLeave={() => setHoveredId(null)}
-              className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:gap-3"
+              className="flex min-w-0 flex-wrap items-center justify-center gap-1 md:flex-nowrap md:gap-3"
             >
               {NAV_LINKS.map((link) => {
                 const isActive = activeSection === link.id;
@@ -60,7 +59,7 @@ export function Navbar({ visible = true, activeSection, onNavigateSection, onNav
                     onClick={(e) => handleNavClick(e, link)}
                     onMouseEnter={() => setHoveredId(link.id)}
                     aria-current={isActive ? 'location' : undefined}
-                    className={`group relative shrink-0 rounded-[10px] px-3 py-1.5 font-sans text-[12px] tracking-[0.05em] uppercase whitespace-nowrap transition-colors duration-[250ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:text-[12.5px] ${
+                    className={`group relative shrink-0 rounded-[10px] px-2.5 py-1 font-sans text-[11px] tracking-[0.04em] uppercase whitespace-nowrap transition-colors duration-[250ms] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:px-3 sm:py-1.5 sm:text-[12.5px] sm:tracking-[0.05em] ${
                       isActive
                         ? 'bg-[var(--bg-dark)] font-semibold text-[var(--text-on-dark)]'
                         : 'font-medium text-[var(--text)] hover:text-[var(--ink)]'
