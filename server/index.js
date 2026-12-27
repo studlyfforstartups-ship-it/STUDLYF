@@ -980,7 +980,7 @@ app.get('/api/startups', async (req, res) => {
   }
 
   const pageNum = Math.max(1, Number(page) || 1);
-  const limitNum = Math.max(1, Math.min(100, Number(limit) || 50));
+  const limitNum = Math.max(1, Math.min(250, Number(limit) || 50));
   const total = rows.length;
   const paginated = await Promise.all(rows.slice((pageNum - 1) * limitNum, pageNum * limitNum).map((r) => formatStartupRow(r, false)));
 

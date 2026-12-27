@@ -1221,58 +1221,58 @@ export async function seedPublicReferenceData() {
     );
   }
 
-  // Ensure verified public companies have provenance metadata populated
-  const startupCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM startup_profiles WHERE owner_user_id IS NULL').get()).cnt;
-  if (startupCount === 0) {
-    const insertStartup = await db.prepare(`
-      INSERT INTO startup_profiles (
-        id, owner_user_id, name, logo_url, short_description, description, website, industry,
-        state_id, state_name, headquarters, founder_details, business_model, product_info,
-        funding_stage, is_verified, verification_status, source_name, source_url,
-        retrieved_at, last_verified_at, provenance, limitations, popularity_score, created_at, updated_at
-      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'Verified Public Record', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+  // Ensure all verified public companies in STARTUP_DATABASE_BY_STATE are seeded
+  const existingRows = await db.prepare('SELECT id FROM startup_profiles').all();
+  const existingIds = new Set(existingRows.map((r) => r.id));
+  const insertStartup = await db.prepare(`
+    INSERT INTO startup_profiles (
+      id, owner_user_id, name, logo_url, short_description, description, website, industry,
+      state_id, state_name, headquarters, founder_details, business_model, product_info,
+      funding_stage, is_verified, verification_status, source_name, source_url,
+      retrieved_at, last_verified_at, provenance, limitations, popularity_score, created_at, updated_at
+    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'Verified Public Record', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
 
-    for (const list of Object.values(STARTUP_DATABASE_BY_STATE)) {
-      for (const s of list) {
-        await insertStartup.run(
-          s.id,
-          s.name,
-          s.logo,
-          s.shortDescription,
-          s.shortDescription,
-          s.website,
-          s.industry,
-          s.stateId,
-          s.stateName,
-          s.headquarters,
-          s.founders,
-          'Publicly operating company',
-          s.shortDescription,
-          s.stage,
-          'Official Company Website',
-          s.website,
-          now,
-          today,
-          'Publicly disclosed headquarters & official website',
-          'Private financial metrics and unverified funding terms are intentionally omitted.',
-          s.popularityScore || 85,
-          now,
-          now
-        );
-      }
+  for (const list of Object.values(STARTUP_DATABASE_BY_STATE)) {
+    for (const s of list) {
+      if (existingIds.has(s.id)) continue;
+      await insertStartup.run(
+        s.id,
+        s.name,
+        s.logo,
+        s.shortDescription,
+        s.shortDescription,
+        s.website,
+        s.industry,
+        s.stateId,
+        s.stateName,
+        s.headquarters,
+        s.founders,
+        'Publicly operating company',
+        s.shortDescription,
+        s.stage,
+        'Official Company Website',
+        s.website,
+        now,
+        today,
+        'Publicly disclosed headquarters & official website',
+        'Private financial metrics and unverified funding terms are intentionally omitted.',
+        s.popularityScore || 85,
+        now,
+        now
+      );
     }
-  } else {
-    await db.prepare(`
-      UPDATE startup_profiles
-      SET verification_status = 'Verified Public Record',
-          source_name = COALESCE(NULLIF(source_name, 'User submitted'), 'Official Company Website'),
-          source_url = COALESCE(NULLIF(source_url, ''), website),
-          last_verified_at = COALESCE(last_verified_at, ?),
-          provenance = 'Publicly disclosed headquarters & official website'
-      WHERE owner_user_id IS NULL AND is_verified = 1
-    `).run(today);
   }
+
+  await db.prepare(`
+    UPDATE startup_profiles
+    SET verification_status = 'Verified Public Record',
+        source_name = COALESCE(NULLIF(source_name, 'User submitted'), 'Official Company Website'),
+        source_url = COALESCE(NULLIF(source_url, ''), website),
+        last_verified_at = COALESCE(last_verified_at, ?),
+        provenance = 'Publicly disclosed headquarters & official website'
+    WHERE owner_user_id IS NULL AND is_verified = 1
+  `).run(today);
 
   // Ensure official Government of India grants have complete provenance metadata
   const grantsCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM grants').get()).cnt;
