@@ -122,6 +122,30 @@ const InstitutionWorkspace = lazy(() =>
 
 const NAV_SECTION_IDS = ['ecosystem', 'investors', 'founders', 'opportunities', 'reels', 'about'];
 
+function mergeStartups(apiStartups = [], fallbackStartups = []) {
+  const byId = new Map();
+  const seenNameState = new Set();
+
+  for (const item of apiStartups) {
+    if (!item?.id) continue;
+    if (/^(TestStartup|SecStartup[AB]?)-/i.test(item.name || '')) continue;
+    byId.set(item.id, item);
+    if (item.name && item.stateId) {
+      seenNameState.add(`${item.name.trim().toLowerCase()}::${item.stateId}`);
+    }
+  }
+
+  for (const item of fallbackStartups) {
+    if (!item?.id || byId.has(item.id)) continue;
+    const key =
+      item.name && item.stateId ? `${item.name.trim().toLowerCase()}::${item.stateId}` : '';
+    if (key && seenNameState.has(key)) continue;
+    byId.set(item.id, item);
+  }
+
+  return Array.from(byId.values());
+}
+
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -191,7 +215,9 @@ export default function App() {
         api.getStartups({ limit: 250 }),
         api.getOpportunities(),
       ]);
-      if (stpRes?.startups?.length > 0) setStartups(stpRes.startups);
+      if (stpRes?.startups?.length > 0) {
+        setStartups(mergeStartups(stpRes.startups, SAMPLE_STARTUPS));
+      }
       if (oppRes) setOpportunities(oppRes);
     } catch {
       // Static build fallback when backend isn't running
