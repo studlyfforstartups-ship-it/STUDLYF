@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en" data-studylf-section="ecosystem-hub">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>STUDLYF — Ecosystem Hub (art-directed)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/fraunces@5/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/fraunces@5/wght-italic.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter-tight@5/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5/index.css" />
+<style>
+  :root{
+    --paper:#F4F4F0; --surface:#FFFFFF; --surface-2:#FBFAF7;
+    --ink:#11162B; --ink-2:#4E5258; --ink-3:#6B7280;
+    --accent:#4F46E5; --accent-deep:#3B49DF; --accent-ink:#4338CA; --accent-tint:#EEF2FF;
+    --violet:#6D28D9; --violet-ink:#5B21B6; --violet-tint:#F5F3FF;
+    --line:#E7E7EE; --line-2:#ECECE6; --line-3:#E5E5DF; --line-strong:#DCDCD4;
+    --green:#0E8F52; --green-tint:#E7F6EC; --amber:#B45309; --amber-tint:#FBF0E2;
+    --disp:"Fraunces Variable","Fraunces",Georgia,serif;
+    --sans:"Inter Tight Variable","Inter Tight",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono Variable","JetBrains Mono",ui-monospace,monospace;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; }
+  body{ background:var(--paper); color:var(--ink); font-family:var(--sans); -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+  .disp{ font-family:var(--disp); font-optical-sizing:auto; }
+
+  .ribbon{ font-family:var(--mono); font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--ink-3); padding:10px 24px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; background:var(--surface); }
+  .ribbon b{ color:var(--accent-ink); font-weight:600; }
+
+  .section{ padding:76px 0 92px; }
+  .container{ width:100%; max-width:1180px; margin:0 auto; padding:0 24px; }
+
+  .reveal{ opacity:0; transform:translateY(18px); transition:opacity .7s cubic-bezier(.22,1,.36,1), transform .7s cubic-bezier(.22,1,.36,1); }
+  .reveal.in{ opacity:1; transform:none; }
+
+  /* header */
+  .head{ text-align:center; max-width:52ch; margin:0 auto; }
+  .eyebrow{ font-family:var(--mono); font-size:11px; font-weight:600; letter-spacing:.22em; text-transform:uppercase; color:var(--accent-ink); display:inline-flex; align-items:center; gap:10px; }
+  .eyebrow::before,.eyebrow::after{ content:""; width:22px; height:1px; background:var(--line-strong); }
+  .headline{ font-family:var(--disp); font-weight:430; font-size:clamp(2.2rem,4.6vw,3.6rem); line-height:1.0; letter-spacing:-0.022em; color:var(--ink); margin:16px 0 0; }
+  .headline em{ font-style:italic; color:var(--accent); }
+  .deck{ margin:14px auto 0; font-size:16px; line-height:1.6; color:var(--ink-2); max-width:56ch; }
+
+  /* main shell */
+  .shell{ margin-top:40px; background:var(--surface); border:1px solid var(--line); border-radius:26px; overflow:hidden;
+    box-shadow:0 40px 90px -56px rgba(17,22,43,.3); display:grid; grid-template-columns:300px 1fr; }
+
+  /* left role rail */
+  .rail{ background:var(--surface-2); border-right:1px solid var(--line); padding:22px; display:flex; flex-direction:column; gap:10px; position:relative; }
+  .rail .rl{ font-family:var(--mono); font-size:10px; letter-spacing:.18em; text-transform:uppercase; color:var(--ink-3); margin:2px 4px 8px; }
+  .role{ position:relative; display:flex; align-items:center; gap:13px; padding:15px 15px; border-radius:16px; border:1px solid transparent; background:transparent; cursor:pointer; text-align:left; transition:background .2s, border-color .2s; width:100%; }
+  .role:hover{ background:#fff; border-color:var(--line); }
+  .role .ic{ width:42px; height:42px; border-radius:12px; background:#fff; border:1px solid var(--line-3); color:var(--ink-2); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; transition:.2s; }
+  .role .ic svg{ width:19px; height:19px; }
+  .role .tx b{ display:block; font-family:var(--mono); font-size:12px; font-weight:600; letter-spacing:.08em; color:var(--ink); }
+  .role .tx span{ font-size:12.5px; color:var(--ink-3); }
+  .role[aria-selected="true"]{ background:var(--ink); border-color:var(--ink); box-shadow:0 18px 36px -20px rgba(17,22,43,.6); }
+  .role[aria-selected="true"] .ic{ background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 0 20px rgba(79,70,229,.5); }
+  .role[aria-selected="true"] .tx b{ color:#fff; }
+  .role[aria-selected="true"] .tx span{ color:rgba(255,255,255,.72); }
+  .role .arw{ margin-left:auto; color:transparent; transition:.2s; }
+  .role[aria-selected="true"] .arw{ color:rgba(255,255,255,.85); }
+  .rail .foot-note{ margin-top:auto; padding:14px 6px 2px; font-family:var(--mono); font-size:10px; letter-spacing:.06em; color:var(--ink-3); text-transform:uppercase; line-height:1.6; border-top:1px solid var(--line); }
+
+  /* right content */
+  .content{ padding:34px 36px 32px; min-height:560px; position:relative; }
+  .panel{ transition:opacity .3s ease, transform .3s cubic-bezier(.22,1,.36,1); }
+  .panel.swapping{ opacity:0; transform:translateX(14px); }
+  .p-eyebrow{ display:inline-flex; align-items:center; gap:7px; font-family:var(--mono); font-size:10.5px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--accent-ink); background:var(--accent-tint); border-radius:999px; padding:5px 12px; }
+  .p-head{ font-family:var(--disp); font-weight:440; font-size:clamp(1.7rem,2.6vw,2.4rem); line-height:1.06; letter-spacing:-0.02em; color:var(--ink); margin:14px 0 0; max-width:20ch; }
+  .p-desc{ margin:10px 0 0; font-size:14.5px; line-height:1.6; color:var(--ink-2); max-width:62ch; }
+  .divider{ height:1px; background:var(--line-2); margin:22px 0; }
+
+  /* funding programmes */
+  .sub{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px; }
+  .sub b{ font-family:var(--mono); font-size:11px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--ink); }
+  .sub span{ font-family:var(--mono); font-size:10.5px; color:var(--ink-3); }
+  .fgrid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .fcard{ border:1px solid var(--line-3); background:var(--surface-2); border-radius:16px; padding:16px; display:flex; flex-direction:column; transition:border-color .2s, box-shadow .2s, transform .2s; }
+  .fcard:hover{ border-color:var(--accent); box-shadow:0 18px 40px -26px rgba(79,70,229,.45); transform:translateY(-2px); }
+  .pill{ font-family:var(--mono); font-size:9.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; padding:4px 9px; border-radius:999px; display:inline-flex; align-items:center; gap:5px; width:max-content; }
+  .pill .pd{ width:5px; height:5px; border-radius:999px; background:currentColor; }
+  .pill.green{ color:var(--green); background:var(--green-tint); } .pill.amber{ color:var(--amber); background:var(--amber-tint); } .pill.indigo{ color:var(--accent-ink); background:var(--accent-tint); }
+  .fcard h5{ margin:11px 0 0; font-size:14.5px; font-weight:600; line-height:1.25; color:var(--ink); }
+  .fcard .prov{ margin:5px 0 0; font-family:var(--mono); font-size:10.5px; color:var(--ink-3); }
+  .fcard .sup{ margin:9px 0 0; font-size:12.5px; line-height:1.4; color:var(--accent-ink); font-weight:500; }
+  .fcard .sup b{ font-family:var(--disp); font-weight:500; font-size:14px; color:var(--accent); }
+  .fcard .elig{ margin:7px 0 0; font-size:11.5px; line-height:1.5; color:var(--ink-3); }
+  .fcard .link{ margin-top:12px; display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:600; color:var(--ink); text-decoration:none; }
+  .fcard .link svg{ width:13px; height:13px; transition:transform .18s; } .fcard .link:hover{ color:var(--accent); } .fcard .link:hover svg{ transform:translate(2px,-2px); }
+
+  /* golden fund feature */
+  .golden{ margin-top:16px; border:1px solid #E4DCFB; border-radius:18px; padding:20px 22px; background:
+      radial-gradient(120% 140% at 0% 0%, #F8F6FF, #FFFFFF 55%, #EEF2FF); position:relative; overflow:hidden; }
+  .golden::before{ content:""; position:absolute; right:-40px; top:-40px; width:160px; height:160px; border-radius:999px; background:radial-gradient(circle, rgba(109,40,217,.14), transparent 70%); }
+  .golden .gb{ display:inline-flex; align-items:center; gap:6px; font-family:var(--mono); font-size:9.5px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--violet-ink); background:#EDE9FE; border-radius:999px; padding:5px 11px; }
+  .golden h4{ font-family:var(--disp); font-weight:470; font-size:1.55rem; line-height:1.05; color:var(--ink); margin:12px 0 0; letter-spacing:-.01em; }
+  .golden p{ margin:7px 0 0; font-size:12.8px; line-height:1.55; color:var(--ink-2); max-width:60ch; }
+  .pillars{ margin:14px 0 0; display:grid; grid-template-columns:1fr 1fr; gap:8px 20px; }
+  .pillars li{ list-style:none; display:flex; align-items:flex-start; gap:9px; font-size:12.8px; color:var(--ink); }
+  .pillars li .pc{ margin-top:6px; width:6px; height:6px; border-radius:999px; background:var(--violet); flex-shrink:0; box-shadow:0 0 0 3px rgba(109,40,217,.1); }
+  .golden .glink{ margin-top:14px; display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:var(--violet-ink); cursor:pointer; }
+  .golden .glink svg{ width:13px; height:13px; transition:transform .18s; } .golden .glink:hover svg{ transform:translateX(3px); }
+
+  /* highlight grid */
+  .hgrid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .hcard{ border:1px solid var(--line-3); background:var(--surface-2); border-radius:16px; padding:17px; transition:border-color .2s, box-shadow .2s, transform .2s; }
+  .hcard:hover{ border-color:var(--accent); box-shadow:0 18px 40px -26px rgba(79,70,229,.45); transform:translateY(-2px); }
+  .hcard .ic{ width:38px; height:38px; border-radius:11px; background:var(--accent-tint); color:var(--accent); display:inline-flex; align-items:center; justify-content:center; }
+  .hcard .ic svg{ width:18px; height:18px; }
+  .hcard h4{ margin:12px 0 0; font-size:14px; font-weight:600; color:var(--ink); line-height:1.25; }
+  .hcard p{ margin:6px 0 0; font-size:12.5px; line-height:1.55; color:var(--ink-2); }
+
+  /* actions */
+  .actions{ margin-top:24px; padding-top:20px; border-top:1px solid var(--line-2); display:flex; flex-wrap:wrap; gap:10px; }
+  .btn{ display:inline-flex; align-items:center; gap:8px; font-size:13px; font-weight:600; border-radius:999px; padding:10px 17px; cursor:pointer; border:1px solid transparent; transition:.18s; }
+  .btn svg{ width:14px; height:14px; transition:transform .18s; } .btn:hover svg{ transform:translateX(2px); }
+  .btn.primary{ background:var(--ink); color:#fff; } .btn.primary:hover{ background:var(--accent); box-shadow:0 14px 28px -14px rgba(79,70,229,.6); }
+  .btn.secondary{ background:#fff; border-color:var(--line-strong); color:var(--ink); } .btn.secondary:hover{ border-color:var(--accent); color:var(--accent); }
+  .btn.ghost{ background:var(--violet-tint); color:var(--violet-ink); } .btn.ghost:hover{ background:#EDE9FE; }
+
+  @media (max-width:880px){
+    .shell{ grid-template-columns:1fr; }
+    .rail{ border-right:0; border-bottom:1px solid var(--line); flex-direction:row; overflow-x:auto; gap:8px; }
+    .rail .rl,.rail .foot-note{ display:none; }
+    .role{ min-width:200px; }
+    .content{ padding:26px 22px; }
+    .fgrid,.hgrid,.pillars{ grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<section class="section">
+  <div class="container">
+
+    <div class="head reveal">
+      <span class="eyebrow">Funding &amp; Ecosystem Hub</span>
+      <h2 class="headline disp">Built for every side of India's <em>startup ecosystem</em></h2>
+      <p class="deck">Switch between Investors, Founders and Mentors to explore verified funding programmes, startup discovery and mentorship pathways — one workspace, three doors in.</p>
+    </div>
+
+    <div class="shell reveal">
+      <div class="rail" id="rail" role="tablist" aria-label="Choose your role">
+        <div class="rl">Choose your side</div>
+        <!-- roles injected -->
+        <div class="foot-note">Verified programmes<br>from official sources · Dec 2026</div>
+      </div>
+      <div class="content">
+        <div class="panel" id="panel"></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<script>
+  var IC={
+    brief:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
+    build:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4M10 10h4M10 14h4"/></svg>',
+    users:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    compass:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+    filter:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+    layers:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+    trend:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
+    bars:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>',
+    hand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></svg>',
+    check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+    award:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>',
+    spark:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z"/></svg>',
+    arrow:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>',
+    ext:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>'
+  };
+
+  var ROLES=[
+    { id:'investors', icon:'brief', tab:'FOR INVESTORS', sub:'Discover & back startups',
+      eyebrow:'For Investors', head:'Discover promising startups. Connect with founders.',
+      desc:'Explore emerging Indian startups, discover investment opportunities and connect with founders across industries.',
+      highlights:[
+        ['compass','Startup Discovery & Profiles','Evaluate emerging Indian startups with structured profiles — founding teams, city hubs, product differentiation.'],
+        ['filter','Industry & Sector Filters','Filter deal flow by AI, FinTech, SaaS, HealthTech, DeepTech, CleanTech, EdTech and E-commerce mandates.'],
+        ['layers','Funding Stage Information','Review pre-seed, seed and early-growth round requirements with clear capital-stage context.'],
+        ['trend','Opportunities & Pitch Decks','Discover active fundraising opportunities and review startup pitch-deck summaries in one workflow.'],
+        ['bars','Ecosystem Benchmarks','Track sector momentum across Bengaluru, Mumbai, Delhi NCR, Hyderabad and Chennai.'],
+        ['hand','Founder Connections','Initiate direct founder conversations and collaborate with aligned syndicates and institutional partners.']
+      ],
+      actions:[['Explore Startups','primary'],['Discover Founders','secondary'],['Investor Network','secondary']] },
+
+    { id:'founders', icon:'build', tab:'FOR FOUNDERS', sub:'Build & raise',
+      eyebrow:'For Founders', head:'Build your startup from idea to conviction.',
+      desc:'Discover verified funding programmes, accelerators, market research and investor connections to turn your idea into a growing business.',
+      programmes:[
+        ['Startup India Seed Fund (SISFS)','DPIIT, Ministry of Commerce & Industry','Proof-of-concept grants up to <b>₹20L</b> & debt/convertible support up to <b>₹50L</b>','DPIIT-recognized startups via approved incubators. New applications closed 31 May 2026 — check portal for cycles.','Check Official Portal','amber','https://seedfund.startupindia.gov.in/'],
+        ['IIT Madras Incubation Cell','IIT Madras DeepTech Program · Chennai','Up to <b>₹50L</b> seed & R&D lab access','IP-led DeepTech, hardware, robotics, clean energy and R&D spinouts registered in India.','Quarterly Screening','indigo','https://www.incubation.iitm.ac.in/'],
+        ['T-Hub Lab32 & Acceleration','T-Hub Hyderabad','Investor & enterprise connect','Tech startups with a live product and early B2B revenue seeking GTM scale.','Rolling Review','green','https://t-hub.co/'],
+        ['NSRCEL Launchpad','IIM Bangalore (NSRCEL) · Bengaluru','Cohort incubation + grant pathways','Early-stage Indian ventures with MVP or initial pilots, across sector & women-led cohorts.','Cohort Intake','green','https://nsrcel.org/']
+      ],
+      golden:{ pillars:['Pre-seed, seed & early-stage funding pathways','Government grants & institutional funding','Startup discovery & sector benchmarking','Fundraising preparation','Investor discovery','Pitch deck preparation'] },
+      actions:[['Explore Funding','primary'],['Discover Startups','secondary'],['Meet Investors','secondary'],['About the Programme','ghost']] },
+
+    { id:'mentors', icon:'users', tab:'FOR MENTORS', sub:'Guide & advise',
+      eyebrow:'For Mentors', head:'Share your expertise. Help founders grow.',
+      desc:'Connect with ambitious founders, share industry knowledge and support the next generation of Indian startups.',
+      highlights:[
+        ['check','Mentor Profiles','Maintain a verified operator or domain-expert profile visible to early-stage founders across India.'],
+        ['layers','Expertise & Industry Categories','Support teams across product, engineering, GTM, legal, finance, compliance and fundraising.'],
+        ['spark','Mentorship Requests','Review structured founder mentorship requests matched to your domain and availability.'],
+        ['hand','Founder Connections','Build meaningful 1:1 relationships with high-conviction founders at critical early milestones.'],
+        ['award','Advisory Opportunities','Engage in ongoing strategic advisory, product reviews and pitch preparation with startups.'],
+        ['users','Programmes, Events & Networking','Join cohort office hours, founder roundtables and ecosystem networking sessions.']
+      ],
+      actions:[['Explore Mentorship','primary'],['Discover Founders','secondary'],['Join Mentor Network','secondary']] }
+  ];
+
+  var rail=document.getElementById('rail'), panel=document.getElementById('panel'), active='founders';
+  var footNote=rail.querySelector('.foot-note');
+
+  ROLES.forEach(function(r){
+    var b=document.createElement('button');
+    b.className='role'; b.setAttribute('role','tab'); b.dataset.id=r.id;
+    b.setAttribute('aria-selected', r.id===active?'true':'false');
+    b.innerHTML='<span class="ic">'+IC[r.icon]+'</span><span class="tx"><b>'+r.tab+'</b><span>'+r.sub+'</span></span><span class="arw">'+IC.arrow+'</span>';
+    b.addEventListener('click',function(){ select(r.id); });
+    rail.insertBefore(b, footNote);
+  });
+
+  function buildCards(r){
+    if(r.id==='founders'){
+      var cards=r.programmes.map(function(p){
+        return '<div class="fcard"><span class="pill '+p[5]+'"><span class="pd"></span>'+p[4]+'</span>'+
+          '<h5>'+p[0]+'</h5><div class="prov">'+p[1]+'</div>'+
+          '<div class="sup">'+p[2]+'</div><div class="elig">'+p[3]+'</div>'+
+          '<a class="link" href="'+p[6]+'" target="_blank" rel="noopener">Official Portal '+IC.ext+'</a></div>';
+      }).join('');
+      var pil=r.golden.pillars.map(function(x){ return '<li><span class="pc"></span>'+x+'</li>'; }).join('');
+      return '<div class="sub"><b>Available Funding Programmes</b><span>Official sources</span></div>'+
+        '<div class="fgrid">'+cards+'</div>'+
+        '<div class="golden"><span class="gb">'+IC.spark+' Proposed Programme &amp; Resource Framework</span>'+
+        '<h4 class="disp">Golden Startup Fund</h4>'+
+        '<p>A proposed STUDLYF programme and resource hub to help early founders navigate capital readiness, grants and investor discovery — not a direct funding provider.</p>'+
+        '<ul class="pillars">'+pil+'</ul>'+
+        '<span class="glink">Learn about the framework '+IC.arrow+'</span></div>';
+    }
+    var h=r.highlights.map(function(x){
+      return '<div class="hcard"><span class="ic">'+IC[x[0]]+'</span><h4>'+x[1]+'</h4><p>'+x[2]+'</p></div>';
+    }).join('');
+    return '<div class="hgrid">'+h+'</div>';
+  }
+
+  function render(r){
+    var acts=r.actions.map(function(a){ return '<button class="btn '+a[1]+'">'+a[0]+' '+IC.arrow+'</button>'; }).join('');
+    panel.innerHTML='<span class="p-eyebrow">'+IC.spark+' '+r.eyebrow+'</span>'+
+      '<h3 class="p-head disp">'+r.head+'</h3><p class="p-desc">'+r.desc+'</p>'+
+      '<div class="divider"></div>'+buildCards(r)+
+      '<div class="actions">'+acts+'</div>';
+  }
+
+  function select(id){
+    if(id===active) return;
+    active=id;
+    rail.querySelectorAll('.role').forEach(function(b){ b.setAttribute('aria-selected', b.dataset.id===id?'true':'false'); });
+    panel.classList.add('swapping');
+    setTimeout(function(){ render(ROLES.filter(function(r){return r.id===id;})[0]); panel.classList.remove('swapping'); }, 200);
+  }
+
+  render(ROLES.filter(function(r){return r.id==='founders';})[0]);
+
+  var io=new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} }); },{threshold:.12});
+  document.querySelectorAll('.reveal').forEach(function(el){ io.observe(el); });
+</script>
+  <script src="/sections/bridge.js"></script>
+</body>
+</html>

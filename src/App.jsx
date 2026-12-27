@@ -10,17 +10,11 @@ import {
 } from './services/localAuth';
 import { Navbar } from './components/Navbar';
 import { Hero } from './components/Hero';
-import { EcosystemAudienceSection } from './components/EcosystemAudienceSection';
-import { OpportunitiesNetwork } from './components/OpportunitiesNetwork';
 import { AboutSection } from './components/AboutSection';
 import { Footer } from './components/Footer';
 import { LegalInfoModal, StartupDetailModal } from './components/Modals';
-import { ReelsSection } from './components/ReelsSection';
-import { StartupNewsSection } from './components/StartupNewsSection';
-import { StartupJourney } from './components/StartupJourney';
 import { EcosystemVideoSection } from './components/EcosystemVideoSection';
-import { EcosystemSection } from './components/EcosystemSection';
-import { EditorialBanner } from './components/EditorialBanner';
+import { ArtifactSection } from './components/ArtifactSection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RolePortalHeader } from './components/RolePortalHeader';
 
@@ -735,52 +729,76 @@ export default function App() {
                   {/* White-glass pill Navbar placed in normal document flow immediately AFTER Hero */}
                   {navbarEl}
 
-                  {/* Interactive 7-Stage Startup Journey */}
-                  <StartupJourney onNavigateSection={handleNavigateSection} />
+                  {/* Art-directed Startup Journey — 7 stages */}
+                  <ArtifactSection
+                    file="startup-journey.html"
+                    section="startup-journey"
+                    id="startup-journey"
+                    title="STUDLYF Startup Journey"
+                    onNavigate={handleNavigateSection}
+                  />
 
-                  {/* 1b. Full-width editorial image banner */}
-                  <EditorialBanner />
+                  {/* Art-directed Editorial Banner — India's innovation hubs */}
+                  <ArtifactSection
+                    file="editorial-banner.html"
+                    section="editorial-banner"
+                    title="STUDLYF Innovation Hubs"
+                    onNavigate={handleNavigateSection}
+                  />
 
                   {/* 2. Who We Are / What We Do Cinematic Video */}
                   <EcosystemVideoSection />
 
-                  {/* 4. Everything Around Your Startup – Ecosystem Section */}
-                  <EcosystemSection onNavigateSection={handleNavigateSection} />
-
-                  {/* 4. Unified Funding & Ecosystem Hub (For Investors / For Founders / For Mentors) */}
-                  <EcosystemAudienceSection
-                    onJoinMentor={() =>
-                      userSession?.role === 'mentor'
-                        ? setWorkspaceOpen(true)
-                        : openAuth('mentor')
-                    }
+                  {/* Art-directed Ecosystem — connected constellation */}
+                  <ArtifactSection
+                    file="ecosystem-constellation.html"
+                    section="ecosystem-constellation"
+                    id="ecosystem"
+                    navSection="ecosystem"
+                    title="STUDLYF Connected Ecosystem"
+                    onNavigate={handleNavigateSection}
                   />
 
-                  {/* 5. Unified Opportunities & Network (Grants, Investors, Mentors, Experts) */}
-                  <OpportunitiesNetwork
-                    opportunities={opportunities}
-                    userSession={userSession}
-                    onOpenAuth={(mode) => openAuth(mode)}
-                    onOpenWorkspace={() => setWorkspaceOpen(true)}
-                    onApplyGrant={() => {
-                      if (userSession?.role === 'founder') setWorkspaceOpen(true);
-                      else openAuth('founder');
-                    }}
-                    onApplyInvestor={() => {
-                      if (userSession?.role === 'founder') setWorkspaceOpen(true);
-                      else openAuth('founder');
-                    }}
-                    onRequestNetwork={() => {
-                      if (userSession) setWorkspaceOpen(true);
-                      else openAuth('founder');
-                    }}
+                  {/* Art-directed Funding & Ecosystem Hub (Investors / Founders / Mentors) */}
+                  <ArtifactSection
+                    file="ecosystem-hub.html"
+                    section="ecosystem-hub"
+                    id="investors"
+                    navSection="investors"
+                    title="STUDLYF Ecosystem Hub"
+                    onNavigate={handleNavigateSection}
+                  />
+                  <span id="founders" data-nav-section="founders" className="block h-0 w-0" />
+
+                  {/* Art-directed Opportunities & Network directory */}
+                  <ArtifactSection
+                    file="opportunities-network.html"
+                    section="opportunities-network"
+                    id="opportunities"
+                    navSection="opportunities"
+                    title="STUDLYF Opportunities & Network"
+                    onNavigate={handleNavigateSection}
                   />
 
-                  {/* 6. Curated 9:16 Reels */}
-                  <ReelsSection />
+                  {/* Art-directed Founder Reels coverflow */}
+                  <ArtifactSection
+                    file="founder-reels.html"
+                    section="founder-reels"
+                    id="reels"
+                    navSection="reels"
+                    title="STUDLYF Founder Reels"
+                    onNavigate={handleNavigateSection}
+                  />
 
-                  {/* 6b. Startup News & Insights Editorial Hub */}
-                  <StartupNewsSection />
+                  {/* Art-directed Startup News & Insights editorial */}
+                  <ArtifactSection
+                    file="startup-news.html"
+                    section="startup-news"
+                    id="news"
+                    navSection="news"
+                    title="STUDLYF Startup News & Insights"
+                    onNavigate={handleNavigateSection}
+                  />
 
                   {/* 7. About STUDYLF */}
                   <AboutSection
