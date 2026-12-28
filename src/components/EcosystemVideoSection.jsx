@@ -1,5 +1,9 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, useInView, useReducedMotion } from 'framer-motion';
+import { TIME_OF_DAY_OPTIONS } from './ecosystem-viz/palettes';
+import { TimeOfDaySelect } from './ecosystem-viz/TimeOfDaySelect';
+import { EcosystemVizCanvas } from './ecosystem-viz/EcosystemVizCanvas';
+import './EcosystemVideoSection.css';
 
 /**
  * Ecosystem figures.
@@ -7,50 +11,75 @@ import { motion, useInView, useReducedMotion } from 'framer-motion';
  */
 export const DEFAULT_ECOSYSTEM_HIGHLIGHTS = [
   {
-    value:   '10+',
-    label:   'STARTUPS',
-    caption: 'Ideas taking shape\nacross India.',
+    value: '10+',
+    label: 'STARTUPS',
+    caption: 'Startups taking shape\nacross India.',
   },
   {
-    value:   '450+',
-    label:   'INVESTORS',
-    caption: 'Capital and connections\nfor ambitious founders.',
+    value: '450+',
+    label: 'INVESTORS',
+    caption: 'Investors backing\nambitious founders.',
   },
   {
-    value:   '1,000+',
-    label:   'GOVT SCHEMES',
-    caption: 'Opportunities founders\ncan explore.',
+    value: '1,000+',
+    label: 'GOVT SCHEMES',
+    caption: 'Govt schemes founders\ncan explore.',
   },
   {
-    value:   '100+',
-    label:   'MENTORS',
-    caption: 'Experience from people\nwho have built before.',
+    value: '100+',
+    label: 'MENTORS',
+    caption: 'Mentors who have\nbuilt before.',
   },
 ];
 
 /**
- * Ecosystem flow nodes shown below the statistics.
- */
-const FLOW_NODES = ['DISCOVER', 'CONNECT', 'EXPLORE', 'BUILD'];
-
-/**
  * When videoSrc is provided, the section renders the brand film instead of the
- * editorial composition. Set DEFAULT_VIDEO_SRC to a path such as
+ * interactive visualization. Set DEFAULT_VIDEO_SRC to a path such as
  * '/media/studylf-ecosystem-intro.mp4' to restore the video experience.
  */
 const DEFAULT_VIDEO_SRC = '';
+const NIGHT_TRANSITION_MS = 1200;
 
 export function EcosystemVideoSection({
   highlights = DEFAULT_ECOSYSTEM_HIGHLIGHTS,
-  videoSrc    = DEFAULT_VIDEO_SRC,
+  videoSrc = DEFAULT_VIDEO_SRC,
 }) {
-  const sectionRef  = useRef(null);
-  const videoRef    = useRef(null);
-  const lineRef     = useRef(null);
+  const sectionRef = useRef(null);
+  const videoRef = useRef(null);
   const shouldReduceMotion = useReducedMotion();
-  const isInView    = useInView(sectionRef, { once: true, amount: 0.18 });
+  const isInView = useInView(sectionRef, { once: true, amount: 0.14 });
+
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [hoveredIndex, setHoveredIndex] = useState(null);
+  const [timeOfDay, setTimeOfDay] = useState('sunrise');
+  const [isTransitioningTheme, setIsTransitioningTheme] = useState(false);
 
   const hasVideoAsset = Boolean(videoSrc);
+  const indicatorIndex = hoveredIndex !== null ? hoveredIndex : activeIndex;
+  const isNight = timeOfDay === 'night';
+
+  useEffect(() => {
+    if (!isTransitioningTheme || shouldReduceMotion) return undefined;
+    const timer = setTimeout(() => setIsTransitioningTheme(false), NIGHT_TRANSITION_MS);
+    return () => clearTimeout(timer);
+  }, [isTransitioningTheme, timeOfDay, shouldReduceMotion]);
+
+  const handleTimeOfDayChange = (nextTheme) => {
+    if ((timeOfDay === 'night') !== (nextTheme === 'night')) {
+      setIsTransitioningTheme(true);
+    }
+    setTimeOfDay(nextTheme);
+  };
+
+  const handleStatKeyDown = (e, idx) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setActiveIndex((idx + 1) % highlights.length);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setActiveIndex((idx - 1 + highlights.length) % highlights.length);
+    }
+  };
 
   /* ─────────────────────────────────────────────────────────────
      VIDEO BRANCH — untouched, re-enabled simply by setting videoSrc
@@ -78,7 +107,11 @@ export function EcosystemVideoSection({
                   key={item.label}
                   initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
                   animate={isInView || shouldReduceMotion ? { opacity: 1, y: 0 } : undefined}
-                  transition={{ duration: shouldReduceMotion ? 0 : 0.42, delay: shouldReduceMotion ? 0 : idx * 0.07, ease: [0.22, 1, 0.36, 1] }}
+                  transition={{
+                    duration: shouldReduceMotion ? 0 : 0.42,
+                    delay: shouldReduceMotion ? 0 : idx * 0.07,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
                   className="flex flex-col items-center text-center md:items-start md:pl-4 md:text-left lg:pl-6"
                 >
                   <p className="studylf-stat text-[var(--text)]">{item.value}</p>
@@ -92,7 +125,11 @@ export function EcosystemVideoSection({
               <video
                 ref={videoRef}
                 src={videoSrc}
-                autoPlay loop muted playsInline preload="metadata"
+                autoPlay
+                loop
+                muted
+                playsInline
+                preload="metadata"
                 disablePictureInPicture
                 controlsList="nodownload nofullscreen noremoteplayback"
                 className="h-full w-full object-cover"
@@ -105,7 +142,7 @@ export function EcosystemVideoSection({
   }
 
   /* ─────────────────────────────────────────────────────────────
-     EDITORIAL BRANCH — no video frame, no placeholder rectangle
+     STRIPE-MATCHED INTERACTIVE VISUALIZATION
   ───────────────────────────────────────────────────────────── */
   return (
     <section
@@ -113,188 +150,140 @@ export function EcosystemVideoSection({
       id="who-we-are"
       data-nav-section="who-we-are"
       aria-label="STUDLYF Ecosystem Overview"
-      className="studylf-section overflow-x-clip bg-[var(--bg)]"
+      className={[
+        'stats-section',
+        `stats-section--time-${timeOfDay}`,
+        isNight && 'stats-section--dark',
+        isTransitioningTheme && 'stats-section--transitioning',
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
-      <div className="studylf-container">
+      {/* Architectural side borders spanning full section height */}
+      <span className="stats-section__border" aria-hidden="true" />
 
-        {/* ── OUTER FRAME ─────────────────────────────────────── */}
-        <motion.div
-          initial={shouldReduceMotion ? false : { opacity: 0, y: 18 }}
-          animate={isInView || shouldReduceMotion ? { opacity: 1, y: 0 } : undefined}
-          transition={{ duration: shouldReduceMotion ? 0 : 0.5, ease: [0.22, 1, 0.36, 1] }}
-          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] sm:rounded-3xl"
-        >
+      {/* Centered content container */}
+      <div className="stats-section__container">
+        <div className="stats-section__row">
+          <h2 className="stats-section__title">
+            One network.
+            <br />
+            Many possibilities.
+          </h2>
 
-          {/* ── A. HEADER ─────────────────────────────────────── */}
-          <div className="border-b border-[var(--border)] px-5 py-8 text-center sm:px-10 sm:py-10 lg:px-14 lg:py-12">
-
-            {/* Eyebrow */}
-            <motion.p
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
-              animate={isInView || shouldReduceMotion ? { opacity: 1, y: 0 } : undefined}
-              transition={{ duration: shouldReduceMotion ? 0 : 0.38, delay: shouldReduceMotion ? 0 : 0.04, ease: [0.22, 1, 0.36, 1] }}
-              className="font-mono text-[10.5px] font-medium tracking-[0.22em] text-[var(--text-muted)] uppercase sm:text-[11px]"
-            >
-              STUDLYF ECOSYSTEM
-            </motion.p>
-
-            {/* Main headline — two lines */}
-            <motion.h2
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-              animate={isInView || shouldReduceMotion ? { opacity: 1, y: 0 } : undefined}
-              transition={{ duration: shouldReduceMotion ? 0 : 0.44, delay: shouldReduceMotion ? 0 : 0.10, ease: [0.22, 1, 0.36, 1] }}
-              className="mt-4 font-serif text-[1.75rem] leading-[1.12] tracking-[-0.02em] text-[var(--text)] sm:text-[2.25rem] lg:text-[2.75rem]"
-            >
-              One network.{' '}
-              <span className="italic text-[var(--accent)]">Many possibilities.</span>
-            </motion.h2>
-
-            {/* Supporting sentence */}
-            <motion.p
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
-              animate={isInView || shouldReduceMotion ? { opacity: 1, y: 0 } : undefined}
-              transition={{ duration: shouldReduceMotion ? 0 : 0.38, delay: shouldReduceMotion ? 0 : 0.17, ease: [0.22, 1, 0.36, 1] }}
-              className="mx-auto mt-4 max-w-[46ch] font-sans text-[14px] leading-[1.65] text-[var(--text-muted)] sm:text-[15px]"
-            >
-              A connected network for India's founders, investors, mentors and
-              government&nbsp;opportunities.
-            </motion.p>
-
-          </div>
-
-          {/* ── B. STATISTICS ─────────────────────────────────── */}
-          <div
-            className="grid grid-cols-2 md:grid-cols-4"
-            role="list"
-            aria-label="Ecosystem figures"
-          >
+          {/* Mobile/Tablet (<940px) 2x2 interactive stat grid */}
+          <div className="stats-section__stats-list">
             {highlights.map((item, idx) => {
-              const isLast = idx === highlights.length - 1;
+              const isActive = activeIndex === idx;
               return (
-                <motion.div
+                <button
                   key={item.label}
-                  role="listitem"
-                  initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-                  animate={isInView || shouldReduceMotion ? { opacity: 1, y: 0 } : undefined}
-                  transition={{
-                    duration: shouldReduceMotion ? 0 : 0.44,
-                    delay:    shouldReduceMotion ? 0 : 0.22 + idx * 0.08,
-                    ease:     [0.22, 1, 0.36, 1],
-                  }}
-                  /* Right border between cells; bottom border on first row (mobile) */
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setActiveIndex(idx)}
                   className={[
-                    'group relative flex flex-col px-4 py-7 sm:px-8 sm:py-10 lg:px-10 lg:py-12',
-                    /* Vertical dividers: between left/right cells on mobile 2-col, and between first 3 cells on md+ 4-col */
-                    idx % 2 === 0
-                      ? 'border-r border-[var(--border)]'
-                      : !isLast && 'md:border-r md:border-[var(--border)]',
-                    /* On mobile 2-col: add bottom border to top row */
-                    idx < 2 && 'border-b border-[var(--border)] md:border-b-0',
+                    'stats-list__stat',
+                    isActive && 'stats-list__stat--active',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                 >
-                  {/* Cobalt accent bar — reveals on hover */}
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-0 h-[2px] w-0 rounded-full bg-[var(--accent)] transition-all duration-300 ease-out group-hover:w-full"
-                  />
-
-                  {/* Value */}
-                  <p className="studylf-stat text-[var(--text)]">
-                    {item.value}
-                  </p>
-
-                  {/* Label */}
-                  <p className="mt-2 font-mono text-[10.5px] font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase sm:text-[11px]">
-                    {item.label}
-                  </p>
-
-                  {/* Caption — always visible, slightly more prominent on hover */}
-                  <p className="mt-3 font-sans text-[13px] leading-[1.6] text-[var(--text-muted)] opacity-70 transition-opacity duration-250 group-hover:opacity-100 sm:text-[13.5px]">
-                    {item.caption.split('\n').map((line, i) => (
-                      <span key={i} className={i > 0 ? 'block' : undefined}>
-                        {line}
-                      </span>
-                    ))}
-                  </p>
-                </motion.div>
+                  <p className="stats-list__stat-value">{item.value}</p>
+                  <span className="stats-list__stat-description">
+                    {item.caption.replace('\n', ' ')}
+                  </span>
+                </button>
               );
             })}
           </div>
 
-          {/* ── C. FLOW LINE ──────────────────────────────────── */}
+          {/* Desktop (>=940px) 4-column centered stat band with anchored top/bottom hairlines & indicators */}
           <div
-            className="border-t border-[var(--border)] px-5 py-7 sm:px-10 sm:py-8 lg:px-14 lg:py-9"
-            aria-label="Ecosystem flow"
+            className="stats-menu-band"
+            style={{
+              '--active-stat-index': activeIndex,
+              '--hover-indicator-index': indicatorIndex,
+            }}
+            onMouseLeave={() => setHoveredIndex(null)}
           >
-            {/* Progressive reveal line */}
-            <div className="relative mb-6 h-[1px] w-full overflow-hidden bg-[var(--border)]">
-              <motion.span
-                aria-hidden="true"
-                initial={{ scaleX: 0 }}
-                animate={isInView || shouldReduceMotion ? { scaleX: 1 } : undefined}
-                transition={{
-                  duration: shouldReduceMotion ? 0 : 0.7,
-                  delay:    shouldReduceMotion ? 0 : 0.55,
-                  ease:     [0.22, 1, 0.36, 1],
-                }}
-                style={{ transformOrigin: 'left center' }}
-                className="absolute inset-0 bg-[var(--accent)]"
-              />
+            <div className="stats-section__active-indicator-track" aria-hidden="true">
+              <span className="stats-section__active-indicator stats-section__active-indicator--top" />
+              <span className="stats-section__active-indicator stats-section__active-indicator--bottom" />
             </div>
 
-            {/* Flow nodes */}
-            <div className="flex flex-wrap items-center justify-between gap-y-3 gap-x-2 sm:flex-nowrap">
-              {FLOW_NODES.map((node, idx) => (
-                <React.Fragment key={node}>
-                  <motion.span
-                    initial={shouldReduceMotion ? false : { opacity: 0 }}
-                    animate={isInView || shouldReduceMotion ? { opacity: 1 } : undefined}
-                    transition={{
-                      duration: shouldReduceMotion ? 0 : 0.3,
-                      delay:    shouldReduceMotion ? 0 : 0.6 + idx * 0.07,
-                    }}
-                    className="font-mono text-[10.5px] font-semibold tracking-[0.22em] text-[var(--text-muted)] uppercase transition-colors duration-200 hover:text-[var(--accent)] sm:text-[11px]"
+            <div className="stats-section__stats-menu">
+              {highlights.map((item, idx) => {
+                const isActive = activeIndex === idx;
+                return (
+                  <div
+                    key={item.label}
+                    className="stats-menu__stat-wrapper"
+                    onClick={() => setActiveIndex(idx)}
+                    onMouseEnter={() => setHoveredIndex(idx)}
                   >
-                    {node}
-                  </motion.span>
-
-                  {idx < FLOW_NODES.length - 1 && (
-                    <motion.span
-                      aria-hidden="true"
-                      initial={shouldReduceMotion ? false : { opacity: 0 }}
-                      animate={isInView || shouldReduceMotion ? { opacity: 1 } : undefined}
-                      transition={{
-                        duration: shouldReduceMotion ? 0 : 0.3,
-                        delay:    shouldReduceMotion ? 0 : 0.63 + idx * 0.07,
+                    <button
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveIndex(idx);
                       }}
-                      className="hidden flex-1 sm:block"
+                      onFocus={() => setHoveredIndex(idx)}
+                      onBlur={() => setHoveredIndex(null)}
+                      onKeyDown={(e) => handleStatKeyDown(e, idx)}
+                      className={[
+                        'stats-menu__stat',
+                        isActive && 'stats-menu__stat--active',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                     >
-                      {/* Dotted connector between nodes */}
-                      <svg
-                        viewBox="0 0 60 4"
-                        preserveAspectRatio="none"
-                        className="h-[3px] w-full"
-                        aria-hidden="true"
-                      >
-                        <line
-                          x1="0" y1="2" x2="60" y2="2"
-                          stroke="var(--border)"
-                          strokeWidth="1"
-                          strokeDasharray="3 4"
-                        />
-                      </svg>
-                    </motion.span>
-                  )}
-                </React.Fragment>
-              ))}
+                      <p className="stats-menu__stat-value">{item.value}</p>
+                    </button>
+                    <span className="stats-menu__stat-description">
+                      {item.caption.split('\n').map((line, lineIdx) => (
+                        <span key={lineIdx} className={lineIdx > 0 ? 'block' : undefined}>
+                          {line}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
-
           </div>
-          {/* ── END OUTER FRAME ───────────────────────────────── */}
-        </motion.div>
+        </div>
 
+        {/* 1264:532 WebGL visualization stage + Time-of-Day picker */}
+        <div className="stats-section__stats-spacer">
+          <div className="stats-section__controls">
+            <TimeOfDaySelect value={timeOfDay} onChange={handleTimeOfDayChange} />
+          </div>
+
+          <EcosystemVizCanvas
+            activeIndex={activeIndex}
+            timeOfDay={timeOfDay}
+            isPlayingAmbientMotion={!shouldReduceMotion}
+          />
+        </div>
+      </div>
+
+      {/* Edge-to-edge cross-fading CSS sky gradient layers */}
+      <div className="stats-section__background" aria-hidden="true">
+        <div className="stats-animation-gradient">
+          {TIME_OF_DAY_OPTIONS.map((opt) => (
+            <div
+              key={opt.value}
+              className={[
+                'stats-animation-gradient__gradient',
+                `stats-animation-gradient__gradient--${opt.value}`,
+                opt.value === timeOfDay && 'stats-animation-gradient__gradient--active',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );
