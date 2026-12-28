@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en" data-studylf-section="founder-reels">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>STUDLYF — Founder Reels (art-directed)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/fraunces@5/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/fraunces@5/wght-italic.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter-tight@5/index.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5/index.css" />
+<style>
+  :root{
+    --accent:#4F46E5; --glow:#6366F1; --glow2:#818CF8;
+    --d0:#070A1C; --d1:#0E1434; --cream:#F1EFE6; --mut:#A6AAD0; --line:rgba(255,255,255,.1);
+    --disp:"Fraunces Variable","Fraunces",Georgia,serif;
+    --sans:"Inter Tight Variable","Inter Tight",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono Variable","JetBrains Mono",ui-monospace,monospace;
+  }
+  *{ box-sizing:border-box; } html,body{ margin:0; }
+  body{ background:#F4F4F0; font-family:var(--sans); -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+  .disp{ font-family:var(--disp); font-optical-sizing:auto; }
+  .ribbon{ font-family:var(--mono); font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:#6B7280; padding:10px 24px; border-bottom:1px solid #E7E7EE; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; background:#fff; }
+  .ribbon b{ color:#4338CA; font-weight:600; }
+
+  .stage{ position:relative; background:var(--d0); overflow:hidden; padding:72px 0 80px; isolation:isolate; }
+  .bg{ position:absolute; inset:-8%; z-index:0; background:
+      radial-gradient(40% 50% at 20% 10%, rgba(99,102,241,.4), transparent 60%),
+      radial-gradient(40% 50% at 85% 20%, rgba(216,50,144,.22), transparent 62%),
+      radial-gradient(60% 70% at 50% 120%, rgba(59,73,223,.4), transparent 60%),
+      linear-gradient(180deg,var(--d1),var(--d0)); }
+  .grain{ position:absolute; inset:0; z-index:1; opacity:.5; mix-blend-mode:overlay; pointer-events:none;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.5'/></svg>"); }
+  .container{ position:relative; z-index:2; width:100%; max-width:1180px; margin:0 auto; padding:0 24px; }
+
+  .head{ text-align:center; max-width:52ch; margin:0 auto; }
+  .eyebrow{ font-family:var(--mono); font-size:11px; font-weight:600; letter-spacing:.26em; text-transform:uppercase; color:var(--glow2); display:inline-flex; align-items:center; gap:10px; }
+  .eyebrow::before,.eyebrow::after{ content:""; width:24px; height:1px; background:rgba(129,140,248,.5); }
+  .headline{ font-family:var(--disp); font-weight:420; font-size:clamp(2.1rem,4.4vw,3.5rem); line-height:1.02; letter-spacing:-0.02em; color:var(--cream); margin:16px 0 0; }
+  .headline em{ font-style:italic; color:var(--glow2); }
+  .sub{ margin:14px auto 0; font-size:15px; line-height:1.6; color:var(--mut); max-width:50ch; }
+
+  /* coverflow */
+  .flow{ position:relative; height:500px; margin-top:34px; perspective:1600px; }
+  .reel{ position:absolute; left:50%; top:50%; width:258px; height:459px; margin:-229px 0 0 -129px; border-radius:22px; overflow:hidden;
+    cursor:pointer; transition:transform .55s cubic-bezier(.22,1,.36,1), opacity .55s, filter .55s; transform-style:preserve-3d;
+    box-shadow:0 40px 80px -30px rgba(0,0,0,.8); border:1px solid rgba(255,255,255,.12); }
+  .reel .cov{ position:absolute; inset:0; }
+  .reel .vid{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  .reel .scrim{ position:absolute; inset:0; background:linear-gradient(180deg, rgba(5,7,20,.14) 0%, rgba(5,7,20,0) 30%, rgba(5,7,20,.45) 70%, rgba(5,7,20,.88) 100%); pointer-events:none; }
+  .reel .top{ position:absolute; top:14px; left:14px; right:14px; display:flex; align-items:flex-start; justify-content:space-between; gap:8px; z-index:2; }
+  .reel .tags{ display:flex; flex-wrap:wrap; gap:5px; }
+  .reel .tg{ font-family:var(--mono); font-size:9px; font-weight:600; letter-spacing:.04em; color:#fff; background:rgba(255,255,255,.18); backdrop-filter:blur(6px); border-radius:6px; padding:3px 7px; }
+  .reel .top-actions{ display:flex; align-items:center; gap:6px; }
+  .reel .mute-btn{ width:28px; height:28px; border-radius:8px; border:1px solid rgba(255,255,255,.22); background:rgba(0,0,0,.42); backdrop-filter:blur(6px); color:#fff; display:none; align-items:center; justify-content:center; cursor:pointer; padding:0; transition:background .2s, border-color .2s; }
+  .reel .mute-btn:hover{ background:rgba(79,70,229,.75); border-color:rgba(129,140,248,.8); }
+  .reel.active .mute-btn{ display:flex; }
+  .reel .mute-btn svg{ width:14px; height:14px; }
+  .reel .ig{ width:26px; height:26px; border-radius:8px; background:rgba(0,0,0,.3); backdrop-filter:blur(6px); color:#fff; display:flex; align-items:center; justify-content:center; }
+  .reel .ig svg{ width:14px; height:14px; }
+  .reel .play{ position:absolute; left:50%; top:46%; transform:translate(-50%,-50%) scale(.8); width:60px; height:60px; border-radius:999px; z-index:2; pointer-events:none;
+    background:rgba(255,255,255,.18); backdrop-filter:blur(8px); border:1.5px solid rgba(255,255,255,.55); display:flex; align-items:center; justify-content:center; opacity:0; transition:.3s; }
+  .reel .play svg{ width:22px; height:22px; color:#fff; margin-left:3px; }
+  .reel .bot{ position:absolute; left:16px; right:16px; bottom:18px; z-index:2; pointer-events:none; }
+  .reel .bt{ font-family:var(--disp); font-weight:470; font-size:1.1rem; line-height:1.1; color:#fff; letter-spacing:-.01em; }
+  .reel .bh{ margin-top:6px; font-family:var(--mono); font-size:10px; letter-spacing:.06em; color:rgba(255,255,255,.75); }
+  .reel .pbar{ position:absolute; left:0; right:0; bottom:0; height:3px; background:rgba(255,255,255,.16); z-index:3; pointer-events:none; }
+  .reel .pbar > i{ display:block; height:100%; width:0%; background:var(--glow2); transition:width .12s linear; }
+  .reel.active{ box-shadow:0 50px 100px -24px rgba(99,102,241,.6), 0 0 0 1px rgba(129,140,248,.5); }
+  .reel.active .play{ opacity:1; transform:translate(-50%,-50%) scale(1); }
+  .reel.active.playing .play{ opacity:0; transform:translate(-50%,-50%) scale(.88); }
+  .reel:not(.active){ filter:brightness(.62) saturate(.85); }
+
+  .caption{ max-width:60ch; margin:26px auto 0; text-align:center; min-height:70px; transition:opacity .3s; }
+  .caption .ct{ font-family:var(--mono); font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--glow2); }
+  .caption .cd{ margin:9px 0 0; font-size:15px; line-height:1.6; color:var(--cream); }
+  .caption .cl{ margin:12px 0 0; display:inline-flex; align-items:center; gap:7px; font-family:var(--mono); font-size:11px; font-weight:600; color:var(--glow2); text-decoration:none; }
+  .caption .cl svg{ width:13px; height:13px; }
+
+  .ctrls{ display:flex; align-items:center; justify-content:center; gap:16px; margin-top:22px; }
+  .nav{ width:44px; height:44px; border-radius:999px; border:1px solid var(--line); background:rgba(255,255,255,.05); color:var(--cream); display:flex; align-items:center; justify-content:center; cursor:pointer; transition:.2s; }
+  .nav:hover{ border-color:var(--glow2); background:rgba(99,102,241,.2); }
+  .nav svg{ width:18px; height:18px; }
+  .dots{ display:flex; gap:7px; } .dots button{ width:8px; height:8px; border-radius:999px; border:0; background:rgba(255,255,255,.25); cursor:pointer; transition:.25s; } .dots button.on{ width:24px; background:var(--glow2); }
+  .handle{ text-align:center; margin-top:20px; font-family:var(--mono); font-size:11px; letter-spacing:.1em; color:var(--mut); }
+  .handle a{ color:var(--glow2); text-decoration:none; }
+
+  @media (max-width:640px){
+    .stage{ padding:52px 0 60px; }
+    .container{ padding:0 16px; }
+    .flow{ height:410px; margin-top:24px; }
+    .reel{ width:212px; height:376px; margin:-188px 0 0 -106px; }
+    .caption{ margin-top:18px; }
+    .caption .cd{ font-size:14px; }
+  }
+  @media (prefers-reduced-motion: reduce){ .reel{ transition:none; } }
+</style>
+</head>
+<body>
+<section class="stage" id="stage">
+  <div class="bg"></div><div class="grain"></div>
+  <div class="container">
+
+    <div class="head">
+      <span class="eyebrow">Founder Reels</span>
+      <h2 class="headline disp">Lessons from people <em>actually building</em></h2>
+      <p class="sub">Short, honest breakdowns from founders and operators in the STUDLYF network — idea to traction, in ninety seconds.</p>
+    </div>
+
+    <div class="flow" id="flow"></div>
+
+    <div class="caption" id="caption"></div>
+
+    <div class="ctrls">
+      <button class="nav" id="prev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <div class="dots" id="dots"></div>
+      <button class="nav" id="next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
+    </div>
+
+    <div class="handle">Curated from <a href="https://www.instagram.com/studlyf.in/reels/" target="_blank" rel="noopener">@studlyf.in</a></div>
+
+  </div>
+</section>
+
+<script>
+  var IG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>';
+  var PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  var EXT='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+  var VOL_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  var VOL_ON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+
+  var REELS=[
+    {title:'Idea to First Traction: 0 to 5 Lakhs',handle:'@_saieshwar_',tags:['Founders','Traction'],desc:'Everyone says "start something." Few learn how from someone who has actually built it — breaking down idea to first traction.',url:'https://www.instagram.com/studlyf.in/reel/DgfwNP9PgUw/',video:'/media/reels/idea-to-first-traction.mp4',grad:'linear-gradient(160deg,#6366F1,#4F46E5 48%,#281058)'},
+    {title:'100 Real Problem Statements',handle:'@_saieshwar_',tags:['Builders','ProofOfWork'],desc:'Stop building another clone. Work on real-world problem statements from 100 founders — real demand, proof of work.',url:'https://www.instagram.com/studlyf.in/reel/Dgc3VsoIl-t/',video:'/media/reels/100-real-problem-statements.mp4',grad:'linear-gradient(160deg,#7920A5,#4F46E5)'},
+    {title:'Startup Execution Over Placement Hype',handle:'@_saieshwar_',tags:['Startups','Internships'],desc:'Work in a startup the moment you get the chance — hands-on execution from week one, helping builders land startup internships.',url:'https://www.instagram.com/studlyf.in/reel/DgXvSEWTK2e/',video:'/media/reels/startup-execution-internships.mp4',grad:'linear-gradient(160deg,#3B49DF,#6366F1 60%,#818CF8)'},
+    {title:'Proof of Work in the AI Hiring Era',handle:'@_saieshwar_',tags:['AI','Hiring'],desc:'You use AI to write the application. The company uses AI to shortlist it. A polished answer shouldn\'t beat proof of work.',url:'https://www.instagram.com/studlyf.in/reel/DgIYz3Zh7fv/',video:'/media/reels/proof-of-work-ai-hiring.mp4',grad:'linear-gradient(160deg,#D83290,#7920A5)'},
+    {title:'Commitment & Fellowship Execution',handle:'@_saieshwar_',tags:['Fellowship','Builders'],desc:'Looking for commitment, not just passion — work alongside investors, founders and operators inside the fellowship.',url:'https://www.instagram.com/studlyf.in/reel/DgDPPdIToSK/',video:'/media/reels/commitment-fellowship-execution.mp4',grad:'linear-gradient(160deg,#E87048,#E84050)'},
+    {title:'ILLUMINATE | INNOVENTRA Workshop',handle:'@ecell_cvrce',tags:['E-Cell','Campus'],desc:'An interactive campus entrepreneurship workshop sharing insights and inspiring student builders across colleges.',url:'https://www.instagram.com/studlyf.in/reel/De1xzjkzuED/',video:'/media/reels/illuminate-innoventra-workshop.mp4',grad:'linear-gradient(160deg,#281058,#7920A5 70%,#D83290)'}
+  ];
+
+  var flow=document.getElementById('flow'), capEl=document.getElementById('caption'), dotsEl=document.getElementById('dots');
+  var N=REELS.length, active=0, cards=[], videos=[], progressBars=[], muteBtns=[], isMuted=true, isInView=false, userPaused=false;
+
+  REELS.forEach(function(r,i){
+    var c=document.createElement('div'); c.className='reel'; c.dataset.i=i;
+    c.innerHTML='<div class="cov" style="background:'+r.grad+'"></div>'+
+      '<video class="vid" src="'+r.video+'" playsinline muted preload="metadata"></video>'+
+      '<div class="scrim"></div>'+
+      '<div class="top"><div class="tags">'+r.tags.map(function(t){ return '<span class="tg">#'+t+'</span>'; }).join('')+'</div>'+
+      '<div class="top-actions"><button type="button" class="mute-btn" aria-label="Toggle reel sound">'+VOL_OFF+'</button><span class="ig">'+IG+'</span></div></div>'+
+      '<div class="play">'+PLAY+'</div>'+
+      '<div class="bot"><div class="bt">'+r.title+'</div><div class="bh">'+r.handle+'</div></div>'+
+      '<div class="pbar"><i></i></div>';
+
+    var v=c.querySelector('video');
+    var bar=c.querySelector('.pbar > i');
+    var mbtn=c.querySelector('.mute-btn');
+    v.muted=isMuted;
+
+    v.addEventListener('play',function(){ c.classList.add('playing'); });
+    v.addEventListener('pause',function(){ c.classList.remove('playing'); });
+    v.addEventListener('timeupdate',function(){
+      if(v.duration && isFinite(v.duration)){
+        bar.style.width=Math.min(100,(v.currentTime/v.duration)*100).toFixed(1)+'%';
+      }
+    });
+    v.addEventListener('ended',function(){
+      bar.style.width='0%';
+      if(i===active){
+        userPaused=false;
+        go(active+1);
+      }
+    });
+
+    mbtn.addEventListener('click',function(e){
+      e.stopPropagation();
+      isMuted=!isMuted;
+      videos.forEach(function(vid){ vid.muted=isMuted; });
+      muteBtns.forEach(function(btn){
+        btn.innerHTML=isMuted?VOL_OFF:VOL_ON;
+        btn.setAttribute('aria-label',isMuted?'Unmute reel':'Mute reel');
+      });
+    });
+
+    c.addEventListener('click',function(){
+      if(i===active){
+        if(v.paused){
+          userPaused=false;
+          v.play().catch(function(){});
+        } else {
+          userPaused=true;
+          v.pause();
+        }
+      } else {
+        userPaused=false;
+        go(i);
+      }
+    });
+
+    flow.appendChild(c);
+    cards.push(c);
+    videos.push(v);
+    progressBars.push(bar);
+    muteBtns.push(mbtn);
+
+    var d=document.createElement('button');
+    d.setAttribute('aria-label','Select reel '+(i+1)+': '+r.title);
+    d.addEventListener('click',function(){ userPaused=false; go(i); });
+    dotsEl.appendChild(d);
+  });
+  var dots=dotsEl.querySelectorAll('button');
+
+  function syncVideos(){
+    videos.forEach(function(v,i){
+      v.muted=isMuted;
+      if(i===active && isInView && !userPaused){
+        var p=v.play();
+        if(p && typeof p.catch==='function'){ p.catch(function(){}); }
+      } else {
+        if(!v.paused) v.pause();
+        if(i!==active){
+          if(v.currentTime>0){
+            try{ v.currentTime=0; }catch(_){}
+          }
+          progressBars[i].style.width='0%';
+        }
+      }
+    });
+  }
+
+  function layout(){
+    var spread = window.innerWidth <= 640 ? 112 : window.innerWidth <= 960 ? 140 : 168;
+    cards.forEach(function(c,i){
+      var off=i-active, a=Math.abs(off);
+      var x=off*spread, scale=Math.max(.6,1-a*.14), rot=off*-26, z=100-a, op=a>2?0:1-a*.16;
+      c.style.transform='translateX('+x+'px) translateZ('+(-a*140)+'px) rotateY('+rot+'deg) scale('+scale+')';
+      c.style.zIndex=z; c.style.opacity=op; c.style.pointerEvents=a>2?'none':'auto';
+      c.classList.toggle('active', i===active);
+    });
+    dots.forEach(function(d,i){ d.className=i===active?'on':''; });
+    var r=REELS[active];
+    capEl.style.opacity=0;
+    setTimeout(function(){ capEl.innerHTML='<div class="ct">'+r.handle+' · #'+r.tags[0]+'</div><p class="cd">"'+r.desc+'"</p>'+
+      '<a class="cl" href="'+r.url+'" target="_blank" rel="noopener">Watch on Instagram '+EXT+'</a>'; capEl.style.opacity=1; },160);
+    syncVideos();
+  }
+  function go(i){ active=(i+N)%N; layout(); }
+
+  document.getElementById('prev').addEventListener('click',function(){ userPaused=false; go(active-1); });
+  document.getElementById('next').addEventListener('click',function(){ userPaused=false; go(active+1); });
+  window.addEventListener('resize',layout);
+  layout();
+
+  var ao=new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      isInView=e.isIntersecting;
+      syncVideos();
+    });
+  },{threshold:.3});
+  ao.observe(document.getElementById('stage'));
+</script>
+  <script src="/sections/bridge.js"></script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+.eas-section {
+  position: relative;
+  overflow-x: clip;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, #ffffff 0%, #f8f7fc 60%, var(--bg) 100%);
+  color: var(--text);
+  padding-block: clamp(56px, 8vw, 112px);
+}
+
+.eas-panel-shell {
+  background-color: #ffffff;
+  border: 1px solid rgba(17, 22, 43, 0.1);
+  box-shadow:
+    0 24px 56px -32px rgba(17, 22, 43, 0.16),
+    0 4px 16px -8px rgba(79, 70, 229, 0.08);
+}
+
+.eas-card {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+.eas-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(79, 70, 229, 0.38);
+  box-shadow: 0 12px 26px -18px rgba(79, 70, 229, 0.3);
+}
+
+.eas-tab-btn {
+  transition:
+    color 180ms ease,
+    border-color 180ms ease,
+    transform 160ms ease;
+}
+
+.eas-tab-btn:hover {
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eas-card,
+  .eas-tab-btn {
+    transition: none;
+  }
+
+  .eas-card:hover,
+  .eas-tab-btn:hover {
+    transform: none;
+  }
+}
