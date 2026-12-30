@@ -1,0 +1,98 @@
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+.vsp-logos {
+  --vsp-ink: #0b0b0d;
+  --vsp-soft: #4b4f5a;
+  --vsp-gut: clamp(16px, 4vw, 150px);
+  background: #ffffff;
+  color: var(--vsp-ink);
+  font-family: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  padding-block: 26px 34px;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  box-sizing: border-box;
+}
+
+.vsp-logos *,
+.vsp-logos *::before,
+.vsp-logos *::after {
+  box-sizing: border-box;
+}
+
+.vsp-logos-inner {
+  width: min(2240px, 100% - 2 * var(--vsp-gut));
+  margin-inline: auto;
+}
+
+.vsp-logos h2 {
+  font-family: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  font-size: clamp(1.125rem, 0.4725vw + 11.925px, 1.6875rem);
+  font-stretch: 100%;
+  letter-spacing: 0;
+  font-weight: 700;
+  line-height: 1.04;
+  color: var(--vsp-ink);
+  margin: 0 0 18px 0;
+  text-align: left;
+  text-wrap: balance;
+}
+
+.vsp-logos-note {
+  font-family: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  font-size: clamp(0.9375rem, 0.39375vw + 9.9375px, 1.40625rem);
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--vsp-soft);
+  max-width: none;
+  margin: -10px 0 20px 0;
+  text-align: left;
+  text-wrap: pretty;
+}
+
+.vsp-run {
+  display: flex;
+  width: max-content;
+  align-items: center;
+  animation: vsp-logos-run var(--vsp-t, 48s) linear infinite;
+  will-change: transform;
+}
+
+.vsp-run.vsp-back {
+  animation-direction: reverse;
+}
+
+.vsp-run:hover {
+  animation-play-state: paused;
+}
+
+.vsp-run img {
+  display: block;
+  flex: none;
+  margin: 0 62px 0 0;
+  max-width: none;
+  height: auto;
+  opacity: 1;
+  filter: none;
+}
+
+@keyframes vsp-logos-run {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vsp-logos {
+    overflow-x: auto;
+  }
+
+  .vsp-run {
+    animation: none;
+  }
+}

@@ -15,6 +15,10 @@ import { Footer } from './components/Footer';
 import { LegalInfoModal, StartupDetailModal } from './components/Modals';
 import { EcosystemVideoSection } from './components/EcosystemVideoSection';
 import { ArtifactSection } from './components/ArtifactSection';
+import {
+  CampusesInstitutionsSection,
+  InvestorNetworkSection,
+} from './components/LogoMarqueeSection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RolePortalHeader } from './components/RolePortalHeader';
 
@@ -799,6 +803,9 @@ export default function App() {
                   {/* White-glass pill Navbar placed in normal document flow immediately AFTER Hero */}
                   {navbarEl}
 
+                  {/* Campuses and institutions logo marquee */}
+                  <CampusesInstitutionsSection />
+
                   {/* Art-directed Startup Journey — 7 stages */}
                   <ArtifactSection
                     file="startup-journey.html"
@@ -829,6 +836,9 @@ export default function App() {
                     title="STUDLYF Connected Ecosystem"
                     onNavigate={handleNavigateSection}
                   />
+
+                  {/* Our investor network logo marquee */}
+                  <InvestorNetworkSection />
 
                   {/* Art-directed Funding & Ecosystem Hub (Investors / Founders / Mentors) */}
                   <ArtifactSection
