@@ -191,7 +191,10 @@ export const api = {
     return apiFetch(`/api/startups${qs ? `?${qs}` : ''}`);
   },
   getStartupById: (id) => apiFetch(`/api/startups/${encodeURIComponent(id)}`),
-  getOpportunities: () => apiFetch('/api/opportunities'),
+  getOpportunities: ({ includeClosed = false } = {}) =>
+    apiFetch(`/api/opportunities${includeClosed ? '?includeClosed=true' : ''}`),
+  getOpportunityById: (id) =>
+    apiFetch(`/api/opportunities/${encodeURIComponent(id)}`),
   reportStartup: (id, reason) =>
     apiFetch(`/api/startups/${id}/report`, { method: 'POST', body: JSON.stringify({ reason }) }),
 
@@ -375,5 +378,55 @@ export const api = {
     apiFetch('/api/admin/founder-stories/reorder', {
       method: 'PATCH',
       body: JSON.stringify({ ids }),
+    }),
+
+  // Startup Templates Ecosystem (Public + Admin CMS)
+  getTemplates: (params = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '' && v !== 'All') qs.set(k, String(v));
+    });
+    const q = qs.toString();
+    return apiFetch(`/api/templates${q ? `?${q}` : ''}`);
+  },
+  getTemplateBySlug: (slug) =>
+    apiFetch(`/api/templates/${encodeURIComponent(slug)}`),
+  getTemplateDownloadUrl: (slug, versionId = '') => {
+    const q = versionId ? `?versionId=${encodeURIComponent(versionId)}` : '';
+    return `${API_BASE}/api/templates/${encodeURIComponent(slug)}/download${q}`;
+  },
+  getTemplatePreviewUrl: (slug, versionId = '') => {
+    const q = versionId ? `?versionId=${encodeURIComponent(versionId)}` : '';
+    return `${API_BASE}/api/templates/${encodeURIComponent(slug)}/preview${q}`;
+  },
+  getTemplatesAdmin: () => apiFetch('/api/admin/templates'),
+  createTemplateAdmin: (payload) =>
+    apiFetch('/api/admin/templates', { method: 'POST', body: JSON.stringify(payload) }),
+  updateTemplateAdmin: (id, payload) =>
+    apiFetch(`/api/admin/templates/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteTemplateAdmin: (id) =>
+    apiFetch(`/api/admin/templates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  reorderTemplatesAdmin: (ids) =>
+    apiFetch('/api/admin/templates/reorder', {
+      method: 'PATCH',
+      body: JSON.stringify({ ids }),
+    }),
+  uploadTemplateFileAdmin: (id, file, versionLabel = 'Standard', replaceFileId = '') => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('versionLabel', versionLabel);
+    if (replaceFileId) fd.append('replaceFileId', replaceFileId);
+    return apiFetch(`/api/admin/templates/${encodeURIComponent(id)}/files`, {
+      method: 'POST',
+      body: fd,
+      timeoutMs: 120000,
+    });
+  },
+  deleteTemplateFileAdmin: (id, fileId) =>
+    apiFetch(`/api/admin/templates/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE',
     }),
 };

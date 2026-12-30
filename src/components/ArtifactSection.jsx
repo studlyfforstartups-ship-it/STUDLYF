@@ -16,6 +16,7 @@ export function ArtifactSection({
   section,
   id,
   navSection,
+  navSurface,
   title,
   className = '',
   onNavigate,
@@ -69,6 +70,7 @@ export function ArtifactSection({
     <section
       id={id}
       data-nav-section={navSection}
+      data-nav-surface={navSurface}
       aria-label={title}
       className={`relative w-full overflow-hidden ${className}`}
     >

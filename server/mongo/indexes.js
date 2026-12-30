@@ -14,7 +14,7 @@ export const ALL_TABLES = [
   'mentors', 'mentorship_requests', 'messages', 'notifications',
   'offer_status_history', 'opportunity_application_history', 'saved_grants',
   'shortlist_items', 'shortlists', 'startup_applications', 'startup_profiles',
-  'tags', 'uploaded_documents', 'users',
+  'tags', 'template_files', 'templates', 'uploaded_documents', 'users',
 ];
 
 export const UNIQUE_INDEXES = {
@@ -28,6 +28,7 @@ export const UNIQUE_INDEXES = {
   founder_journey_progress: [{ key: { user_id: 1, stage_key: 1, step_key: 1 }, name: 'uniq_journey_step', unique: true }],
   conversations: [{ key: { participant_a_user_id: 1, participant_b_user_id: 1 }, name: 'uniq_conversation_pair', unique: true }],
   field_provenance: [{ key: { entity_type: 1, entity_id: 1, field_name: 1 }, name: 'uniq_field_provenance', unique: true }],
+  templates: [{ key: { slug: 1 }, name: 'uniq_templates_slug', unique: true }],
 };
 
 export const SECONDARY_INDEXES = {
@@ -117,6 +118,10 @@ export const SECONDARY_INDEXES = {
   founder_profiles: [{ key: { user_id: 1 }, name: 'idx_founder_profile_user' }],
   investor_profiles: [{ key: { user_id: 1 }, name: 'idx_investor_profile_user' }],
   institution_profiles: [{ key: { user_id: 1 }, name: 'idx_institution_profile_user' }],
+  templates: [
+    { key: { publish_status: 1, category: 1, is_popular: -1, display_order: 1 }, name: 'idx_templates_public' },
+  ],
+  template_files: [{ key: { template_id: 1 }, name: 'idx_template_files_tpl' }],
 };
 
 export async function ensureMongoIndexes(db) {

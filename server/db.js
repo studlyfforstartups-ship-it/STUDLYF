@@ -6,6 +6,7 @@ import { STARTUP_DATABASE_BY_STATE } from '../src/data/ecosystemData.js';
 import { DB_BACKEND, MONGODB_URI, MONGODB_DB_NAME } from './dbConfig.js';
 import { MongoDatabase } from './mongo/database.js';
 import { ensureMongoIndexes } from './mongo/indexes.js';
+import { ALL_52_TEMPLATES } from './templatesSeed.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'server/data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -557,6 +558,40 @@ export async function initSchema() {
       meeting_id TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS templates (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      summary TEXT DEFAULT '',
+      description TEXT DEFAULT '',
+      how_to_use_json TEXT DEFAULT '[]',
+      entity_types_json TEXT DEFAULT '[]',
+      startup_stages_json TEXT DEFAULT '[]',
+      tags_json TEXT DEFAULT '[]',
+      primary_format TEXT NOT NULL DEFAULT 'Markdown',
+      markdown_content TEXT DEFAULT '',
+      is_popular INTEGER NOT NULL DEFAULT 0,
+      publish_status TEXT NOT NULL DEFAULT 'Published' CHECK(publish_status IN ('Published', 'Draft', 'Archived')),
+      display_order INTEGER NOT NULL DEFAULT 0,
+      download_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS template_files (
+      id TEXT PRIMARY KEY,
+      template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE,
+      version_label TEXT NOT NULL DEFAULT 'Standard',
+      format TEXT NOT NULL DEFAULT 'Markdown',
+      document_id TEXT REFERENCES uploaded_documents(id) ON DELETE SET NULL,
+      external_preview_url TEXT DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_templates_public ON templates(publish_status, category, is_popular, display_order);
+    CREATE INDEX IF NOT EXISTS idx_template_files_tpl ON template_files(template_id);
 
     CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY,
@@ -1392,5 +1427,133 @@ export async function seedPublicReferenceData() {
           last_verified_at = ?
       WHERE id = 'grant-sisfs'
     `).run(today);
+  }
+
+  // Idempotent seed for all 52 STUDLYF startup templates + authorized binary assets
+  const existingTplRows = await db.prepare('SELECT id FROM templates').all();
+  const existingTplIds = new Set(existingTplRows.map((r) => r.id));
+
+  const assetsDir = path.resolve(process.cwd(), 'server/assets/templates');
+  const manifestPath = path.join(assetsDir, 'manifest.json');
+  const assetBySlug = new Map();
+  if (fs.existsSync(manifestPath)) {
+    try {
+      const manifestList = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      if (Array.isArray(manifestList)) {
+        for (const entry of manifestList) {
+          if (entry?.slug) assetBySlug.set(entry.slug, entry);
+        }
+      }
+    } catch {
+      // ignore malformed manifest
+    }
+  }
+
+  for (const tpl of ALL_52_TEMPLATES) {
+    const asset = assetBySlug.get(tpl.slug) || null;
+    const primaryFmt = asset?.format || tpl.primaryFormat || 'Markdown';
+
+    if (!existingTplIds.has(tpl.id)) {
+      await db.prepare(`
+        INSERT INTO templates (
+          id, slug, title, category, summary, description,
+          how_to_use_json, entity_types_json, startup_stages_json, tags_json,
+          primary_format, markdown_content, is_popular, publish_status,
+          display_order, download_count, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Published', ?, 0, ?, ?)
+      `).run(
+        tpl.id,
+        tpl.slug,
+        tpl.title,
+        tpl.category,
+        tpl.summary || '',
+        tpl.description || '',
+        JSON.stringify(tpl.howToUse || []),
+        JSON.stringify(tpl.entityTypes || []),
+        JSON.stringify(tpl.startupStages || []),
+        JSON.stringify(tpl.tags || []),
+        primaryFmt,
+        tpl.markdownContent || '',
+        tpl.isPopular ? 1 : 0,
+        tpl.displayOrder || 0,
+        now,
+        now
+      );
+    } else if (asset) {
+      await db
+        .prepare('UPDATE templates SET primary_format = ? WHERE id = ?')
+        .run(primaryFmt, tpl.id);
+    }
+
+    if (asset) {
+      const srcAssetPath = path.join(assetsDir, path.basename(asset.storedFileName));
+      const destUploadPath = path.join(UPLOAD_DIR, path.basename(asset.storedFileName));
+      if (fs.existsSync(srcAssetPath) && !fs.existsSync(destUploadPath)) {
+        fs.copyFileSync(srcAssetPath, destUploadPath);
+      }
+
+      const adminRow = await db
+        .prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
+        .get();
+      const ownerUserId = adminRow?.id || 'system-templates';
+
+      const docId = `doc-tpl-${tpl.slug}`;
+      const existingDoc = await db
+        .prepare('SELECT id FROM uploaded_documents WHERE id = ?')
+        .get(docId);
+
+      if (!existingDoc) {
+        await db.prepare(`
+          INSERT INTO uploaded_documents (
+            id, owner_user_id, original_name, stored_name, mime_type, size_bytes, category, gridfs_file_id, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 'template_asset', NULL, ?)
+        `).run(
+          docId,
+          ownerUserId,
+          asset.originalName || asset.storedFileName,
+          path.basename(asset.storedFileName),
+          asset.mimeType || 'application/octet-stream',
+          Number(asset.sizeBytes) || 0,
+          now
+        );
+      }
+
+      const officialFileId = `tfile-${tpl.slug}-official`;
+      const existingFile = await db
+        .prepare('SELECT id FROM template_files WHERE id = ?')
+        .get(officialFileId);
+      const vLabel =
+        asset.format === 'PDF'
+          ? 'Official PDF'
+          : asset.format === 'PPTX'
+            ? 'Official Pitch Deck (PPTX)'
+            : `Official ${asset.format}`;
+
+      if (!existingFile) {
+        await db.prepare(`
+          INSERT INTO template_files (
+            id, template_id, version_label, format, document_id, external_preview_url, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          officialFileId,
+          tpl.id,
+          vLabel,
+          asset.format,
+          docId,
+          asset.externalPreviewUrl || '',
+          now
+        );
+      } else {
+        await db
+          .prepare(
+            'UPDATE template_files SET version_label = ?, format = ?, document_id = ?, external_preview_url = ? WHERE id = ?'
+          )
+          .run(vLabel, asset.format, docId, asset.externalPreviewUrl || '', officialFileId);
+      }
+
+      await db
+        .prepare('DELETE FROM template_files WHERE template_id = ? AND document_id IS NULL')
+        .run(tpl.id);
+    }
   }
 }

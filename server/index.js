@@ -33,6 +33,7 @@ import {
   uploadFounderMedia,
 } from './services/gridfsStorage.js';
 import { normalizeExternalMediaUrl, parseInstagramUrl } from '../src/lib/instagramUrl.js';
+import { registerTemplateRoutes } from './templates.js';
 import { seedAdminAccount } from './seedAdmin.js';
 import { registerEcosystemRoutes } from './ecosystem.js';
 import { FRONTEND_ORIGIN, DB_BACKEND } from './dbConfig.js';
@@ -3904,6 +3905,9 @@ app.get('/api/privacy/export', requireAuth, async (req, res) => {
 
 // Ecosystem platform workflows (messaging, scheduling, opportunity CMS, notifications)
 registerEcosystemRoutes(app, { audit: recordAudit, activity: recordActivity, formatStartupRow });
+
+// Template ecosystem APIs (52-template catalog, secure downloads, admin CMS)
+registerTemplateRoutes(app, { audit: recordAudit });
 
 // Error handler
 app.use((err, req, res, next) => {

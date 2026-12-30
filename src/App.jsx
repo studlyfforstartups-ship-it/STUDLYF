@@ -38,6 +38,46 @@ const OpportunitiesPage = lazy(() =>
     default: m.OpportunitiesPage,
   }))
 );
+const EcosystemDetailPage = lazy(() =>
+  import('./pages/EcosystemDetailPage').then((m) => ({
+    default: m.EcosystemDetailPage,
+  }))
+);
+const EcosystemInfrastructureSection = lazy(() =>
+  import('./components/EcosystemInfrastructureSection').then((m) => ({
+    default: m.EcosystemInfrastructureSection,
+  }))
+);
+const GrantsDiscoveryPage = lazy(() =>
+  import('./pages/discovery/GrantsDiscoveryPage').then((m) => ({
+    default: m.GrantsDiscoveryPage,
+  }))
+);
+const SchemesDiscoveryPage = lazy(() =>
+  import('./pages/discovery/SchemesDiscoveryPage').then((m) => ({
+    default: m.SchemesDiscoveryPage,
+  }))
+);
+const InvestorsDiscoveryPage = lazy(() =>
+  import('./pages/discovery/InvestorsDiscoveryPage').then((m) => ({
+    default: m.InvestorsDiscoveryPage,
+  }))
+);
+const IncubatorsDiscoveryPage = lazy(() =>
+  import('./pages/discovery/IncubatorsDiscoveryPage').then((m) => ({
+    default: m.IncubatorsDiscoveryPage,
+  }))
+);
+const AcceleratorsDiscoveryPage = lazy(() =>
+  import('./pages/discovery/AcceleratorsDiscoveryPage').then((m) => ({
+    default: m.AcceleratorsDiscoveryPage,
+  }))
+);
+const ExpertsMentorsDiscoveryPage = lazy(() =>
+  import('./pages/discovery/ExpertsMentorsDiscoveryPage').then((m) => ({
+    default: m.ExpertsMentorsDiscoveryPage,
+  }))
+);
 const AboutPage = lazy(() =>
   import('./pages/AboutPage').then((m) => ({
     default: m.AboutPage,
@@ -56,6 +96,11 @@ const NewsArticlePage = lazy(() =>
 const TemplatesPage = lazy(() =>
   import('./pages/TemplatesPage').then((m) => ({
     default: m.TemplatesPage,
+  }))
+);
+const TemplateDetailPage = lazy(() =>
+  import('./pages/TemplateDetailPage').then((m) => ({
+    default: m.TemplateDetailPage,
   }))
 );
 const LoginPage = lazy(() =>
@@ -154,7 +199,8 @@ export default function App() {
   const isFoundersRoute = location.pathname === '/founders';
   const isMentorsRoute = location.pathname === '/mentors';
   const isOpportunitiesRoute = location.pathname === '/opportunities';
-  const isTemplatesRoute = location.pathname === '/templates';
+  const isTemplatesRoute =
+    location.pathname === '/templates' || location.pathname.startsWith('/templates/');
   const isAboutRoute = location.pathname === '/about';
   // Auth and onboarding routes render their own full-screen layout — no shared navbar/footer
   const isAuthRoute = ['/login', '/signup', '/auth'].some((p) => location.pathname === p || location.pathname.startsWith(p + '/'));
@@ -213,7 +259,7 @@ export default function App() {
     try {
       const [stpRes, oppRes] = await Promise.all([
         api.getStartups({ limit: 250 }),
-        api.getOpportunities(),
+        api.getOpportunities({ includeClosed: true }),
       ]);
       if (stpRes?.startups?.length > 0) {
         setStartups(mergeStartups(stpRes.startups, SAMPLE_STARTUPS));
@@ -766,6 +812,7 @@ export default function App() {
                   <ArtifactSection
                     file="editorial-banner.html"
                     section="editorial-banner"
+                    navSurface="dark"
                     title="STUDLYF Innovation Hubs"
                     onNavigate={handleNavigateSection}
                   />
@@ -810,6 +857,7 @@ export default function App() {
                     section="founder-reels"
                     id="reels"
                     navSection="reels"
+                    navSurface="dark"
                     title="STUDLYF Founder Reels"
                     onNavigate={handleNavigateSection}
                   />
@@ -823,6 +871,16 @@ export default function App() {
                     title="STUDLYF Startup News & Insights"
                     onNavigate={handleNavigateSection}
                   />
+
+                  {/* Stripe-parity STUDLYF Ecosystem Infrastructure Showcase */}
+                  <Suspense fallback={null}>
+                    <EcosystemInfrastructureSection
+                      opportunities={opportunities}
+                      userSession={userSession}
+                      onOpenAuth={(mode) => openAuth(mode)}
+                      onOpenWorkspace={() => setWorkspaceOpen(true)}
+                    />
+                  </Suspense>
 
                   {/* 7. About STUDLYF */}
                   <AboutSection
@@ -916,6 +974,188 @@ export default function App() {
                 >
                   <MentorPage
                     startups={startups}
+                    opportunities={opportunities}
+                    userSession={userSession}
+                    onOpenAuth={(mode) => openAuth(mode)}
+                    onOpenWorkspace={() => setWorkspaceOpen(true)}
+                  />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/opportunities/:id"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Opportunity Details...
+                    </div>
+                  }
+                >
+                  <EcosystemDetailPage
+                    mode="opportunity"
+                    opportunities={opportunities}
+                    userSession={userSession}
+                    onOpenAuth={(mode) => openAuth(mode)}
+                    onOpenWorkspace={() => setWorkspaceOpen(true)}
+                  />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/investors/:id"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Investor Profile...
+                    </div>
+                  }
+                >
+                  <EcosystemDetailPage
+                    mode="investor"
+                    opportunities={opportunities}
+                    userSession={userSession}
+                    onOpenAuth={(mode) => openAuth(mode)}
+                    onOpenWorkspace={() => setWorkspaceOpen(true)}
+                  />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/mentors/:id"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Mentor Profile...
+                    </div>
+                  }
+                >
+                  <EcosystemDetailPage
+                    mode="mentor"
+                    opportunities={opportunities}
+                    userSession={userSession}
+                    onOpenAuth={(mode) => openAuth(mode)}
+                    onOpenWorkspace={() => setWorkspaceOpen(true)}
+                  />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/grants"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Grants Discovery...
+                    </div>
+                  }
+                >
+                  <GrantsDiscoveryPage
+                    opportunities={opportunities}
+                    userSession={userSession}
+                  />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/schemes"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Schemes Discovery...
+                    </div>
+                  }
+                >
+                  <SchemesDiscoveryPage opportunities={opportunities} />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/discover/investors"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Investor Discovery...
+                    </div>
+                  }
+                >
+                  <InvestorsDiscoveryPage
+                    opportunities={opportunities}
+                    userSession={userSession}
+                    onOpenAuth={(mode) => openAuth(mode)}
+                    onOpenWorkspace={() => setWorkspaceOpen(true)}
+                  />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/incubators"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Incubators Discovery...
+                    </div>
+                  }
+                >
+                  <IncubatorsDiscoveryPage opportunities={opportunities} />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/accelerators"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Accelerators Discovery...
+                    </div>
+                  }
+                >
+                  <AcceleratorsDiscoveryPage opportunities={opportunities} />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/experts"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Experts & Mentors...
+                    </div>
+                  }
+                >
+                  <ExpertsMentorsDiscoveryPage opportunities={opportunities} />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/experts/:id"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Expert Profile...
+                    </div>
+                  }
+                >
+                  <EcosystemDetailPage
+                    mode="expert"
                     opportunities={opportunities}
                     userSession={userSession}
                     onOpenAuth={(mode) => openAuth(mode)}
@@ -1080,6 +1320,21 @@ export default function App() {
                   }
                 >
                   <TemplatesPage />
+                </Suspense>
+              }
+            />
+
+            <Route
+              path="/templates/:slug"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-[70vh] items-center justify-center pt-18 text-sm text-[#4E5258]">
+                      Loading Template...
+                    </div>
+                  }
+                >
+                  <TemplateDetailPage />
                 </Suspense>
               }
             />

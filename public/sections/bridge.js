@@ -110,6 +110,8 @@
     }
 
     if (section === 'opportunities-network') {
+      var oppRoute = el.getAttribute('data-route');
+      if (oppRoute) return oppRoute;
       if (el.matches('#grid button.cta')) return '/opportunities';
       return null;
     }
@@ -120,11 +122,17 @@
     }
 
     if (section === 'startup-news') {
-      if (el.matches('.featured .readlink')) {
-        return NEWS_SLUGS[cleanText(el.closest('.featured').querySelector('h3'))] ||
+      if (el.matches('.featured .readlink, .featured-cta')) {
+        var slug = el.getAttribute('data-slug');
+        if (slug) return '/news/' + slug;
+        var feat = el.closest('.featured, .featured-carousel');
+        var heading = feat ? feat.querySelector('h3') : null;
+        return (heading && NEWS_SLUGS[cleanText(heading)]) ||
           '/news/from-campus-ideas-to-real-world-startups';
       }
       if (el.matches('#grid .card')) {
+        var cardSlug = el.getAttribute('data-slug');
+        if (cardSlug) return '/news/' + cardSlug;
         var h4 = el.querySelector('h4');
         return h4 ? NEWS_SLUGS[cleanText(h4)] || null : null;
       }
@@ -151,7 +159,7 @@
     if (anchor) return;
 
     var target =
-      e.target.closest('.node .chip, .core, button.btn, #panel button.btn, #grid button.cta, button.explore, .featured .readlink, #grid .card');
+      e.target.closest('.node .chip, .core, button.btn, #panel button.btn, #grid button.cta, [data-route], button.explore, .featured .readlink, .featured-cta, #grid .card');
     if (!target) return;
 
     // Category/search controls inside the directory stay interactive locally

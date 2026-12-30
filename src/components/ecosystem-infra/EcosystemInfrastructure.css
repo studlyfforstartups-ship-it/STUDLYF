@@ -1,0 +1,398 @@
+/* STUDLYF Ecosystem Infrastructure — Exact Stripe dark architecture styling */
+
+.sl-infra-band {
+  position: relative;
+  width: 100%;
+  overflow-x: clip;
+  background-color: #0d1738;
+  color: #ffffff;
+}
+
+.sl-infra-container {
+  width: 100%;
+  max-width: 1266px;
+  margin-inline: auto;
+  padding-inline: 16px;
+  padding-block: 64px 104px;
+  border-inline: 1px solid #182659;
+}
+
+@media (min-width: 768px) {
+  .sl-infra-container {
+    padding-block: 96px 116px;
+  }
+}
+
+.sl-infra-divider {
+  position: relative;
+  height: 1px;
+  width: calc(100% + 32px);
+  margin-inline: -16px;
+  margin-block: 56px;
+  background: linear-gradient(
+    90deg,
+    rgba(24, 38, 89, 0.45) 0%,
+    rgba(99, 102, 241, 0.34) 50%,
+    rgba(24, 38, 89, 0.45) 100%
+  );
+}
+
+@media (min-width: 768px) {
+  .sl-infra-divider {
+    margin-block: 64px;
+  }
+}
+
+/* Stripe .hds-icon-hover-arrow chevron -> right arrow transition */
+.sl-arrow-cue {
+  display: inline-block;
+  width: 10px;
+  height: 9px;
+  overflow: visible;
+  vertical-align: middle;
+}
+
+.sl-arrow-cue .sl-arrow-shaft {
+  opacity: 0;
+  transition: opacity 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.sl-arrow-cue .sl-arrow-head {
+  transform: translateX(0);
+  transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.group:hover .sl-arrow-cue .sl-arrow-shaft,
+.group:focus-visible .sl-arrow-cue .sl-arrow-shaft,
+.sl-btn-hover:hover .sl-arrow-cue .sl-arrow-shaft,
+.sl-btn-hover:focus-visible .sl-arrow-cue .sl-arrow-shaft {
+  opacity: 1;
+}
+
+.group:hover .sl-arrow-cue .sl-arrow-head,
+.group:focus-visible .sl-arrow-cue .sl-arrow-head,
+.sl-btn-hover:hover .sl-arrow-cue .sl-arrow-head,
+.sl-btn-hover:focus-visible .sl-arrow-cue .sl-arrow-head {
+  transform: translateX(5px);
+}
+
+/* Topology container-query architecture matching Stripe 863x386 desktop */
+.sl-topology-wrap {
+  position: relative;
+  width: 100%;
+  container-type: inline-size;
+  container-name: studylf-infra;
+}
+
+.sl-topology-dotgrid {
+  position: absolute;
+  inset: -60px -8px -80px -8px;
+  pointer-events: none;
+  opacity: 0.46;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='2' height='2' fill='%2330437F'/%3E%3C/svg%3E");
+  background-size: 10px 10px;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(217, 217, 217, 0) 0%,
+    #737373 50%,
+    rgba(217, 217, 217, 0) 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(217, 217, 217, 0) 0%,
+    #737373 50%,
+    rgba(217, 217, 217, 0) 100%
+  );
+}
+
+.sl-topology-figure {
+  position: relative;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 863px;
+}
+
+.sl-topo-desktop {
+  display: none;
+}
+
+.sl-topo-mobile {
+  display: block;
+}
+
+@container studylf-infra (min-width: 600px) {
+  .sl-topo-mobile {
+    display: none;
+  }
+
+  .sl-topo-desktop {
+    display: grid;
+    grid-template-columns: 152px minmax(0, 1fr) 72px;
+    width: 100%;
+    height: 386px;
+    align-items: stretch;
+  }
+
+  .sl-topo-hide-tablet {
+    display: none;
+  }
+
+  .sl-stage-pill {
+    font-size: 11px;
+    padding-inline: 7px;
+  }
+
+  .sl-spine-line {
+    width: calc(100% + 36px);
+  }
+}
+
+@container studylf-infra (min-width: 882px) {
+  .sl-topo-desktop {
+    width: 863px;
+    margin-inline: auto;
+    grid-template-columns: 152px 559px 152px;
+    height: 386px;
+  }
+
+  .sl-topo-hide-tablet {
+    display: inline-flex;
+  }
+
+  .sl-stage-pill {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+
+  .sl-spine-line {
+    width: calc(100% + 76px);
+  }
+}
+
+/* Top stage tray slots — Stripe overlaid 2-row 48px bar */
+.sl-stage-tray {
+  position: relative;
+  width: 100%;
+  height: 48px;
+  border-radius: 6px;
+  background-color: #122054;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.sl-stage-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border-radius: 4px;
+  border: 1px dashed #362baa;
+  transition: border-color 0.35s ease;
+}
+
+.sl-stage-slot.is-mounted {
+  border-color: transparent;
+}
+
+.sl-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding-inline: 10px;
+  border-radius: 4px;
+  background-color: #2c2484;
+  color: #f2f7fe;
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+  box-shadow:
+    0 14.088px 21.132px -14.088px rgba(3, 3, 39, 0.25),
+    0 8.453px 16.906px -8.453px rgba(0, 0, 0, 0.1);
+  opacity: 0;
+  transform: scale(0.75);
+  transition:
+    opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sl-stage-pill.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Left 3x2 partner matrix & Right 40x40 tile flips */
+.sl-flip-cell {
+  perspective: 250px;
+  position: relative;
+  border-radius: 4px;
+  border: 1px dashed #23356e;
+  background-color: #101d51;
+}
+
+.sl-flip-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 2s cubic-bezier(0.9, 0, 0.1, 1);
+}
+
+.sl-flip-card.is-hidden-slot {
+  opacity: 0;
+  transform: scale(0.8);
+  transition:
+    opacity 0.45s ease,
+    transform 0.45s ease;
+}
+
+.sl-flip-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.sl-flip-face--back {
+  transform: rotateX(180deg);
+}
+
+/* Animated gradient ring on right middle Data & Grants node */
+@keyframes slBorderGlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.sl-pipeline-node-wrap {
+  position: relative;
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #7500fb, #ff39db, #533afd);
+  background-size: 200% 200%;
+  animation: slBorderGlow 2.4s ease-out infinite;
+}
+
+.sl-pipeline-node {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding-inline: 14px;
+  border-radius: 4px;
+  background-color: #533afd;
+  color: #f2f7fe;
+  font-size: 13.5px;
+  font-weight: 400;
+  white-space: nowrap;
+  transition: background-color 0.2s ease;
+}
+
+.sl-pipeline-node:hover {
+  background-color: #5d64fe;
+}
+
+/* Bottom PSP-style staggered SVG paths & 40x40 square outcome cards */
+.sl-psp-path {
+  stroke-dasharray: 120 120;
+  stroke-dashoffset: 120;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 2s cubic-bezier(0.78, 0, 0.22, 1),
+    opacity 0.25s ease;
+}
+
+.sl-psp-path--inner {
+  transition:
+    stroke-dashoffset 3.25s cubic-bezier(0.25, 1, 0.5, 1),
+    opacity 0.25s ease;
+}
+
+.sl-psp-path.is-active {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+.sl-outcome-tile {
+  opacity: 0;
+  transform: scale(0.75);
+  transition:
+    opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.5s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.2s ease;
+}
+
+.sl-outcome-tile.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Metric warm-to-cool gradient numerals matching Stripe's Three.js wave */
+.sl-metric-val {
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.sl-metric-1 {
+  background-image:
+    linear-gradient(68deg, rgba(255, 140, 108, 0.94) 0%, rgba(255, 130, 165, 0.92) 48%, rgba(218, 75, 254, 0.88) 100%),
+    linear-gradient(#e3ecf7, #e3ecf7);
+}
+
+.sl-metric-2 {
+  background-image:
+    linear-gradient(73.3deg, rgba(218, 75, 254, 0.85) 10%, rgba(113, 92, 255, 0.55) 62%),
+    linear-gradient(#e3ecf7, #e3ecf7);
+}
+
+.sl-metric-3 {
+  background-image:
+    linear-gradient(74.71deg, rgba(218, 75, 254, 0.8) 0%, rgba(113, 92, 255, 0.85) 38%, rgba(83, 58, 253, 0.9) 75%),
+    linear-gradient(#e3ecf7, #e3ecf7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-stage-pill,
+  .sl-flip-card,
+  .sl-psp-path,
+  .sl-psp-path--inner,
+  .sl-outcome-tile,
+  .sl-arrow-cue .sl-arrow-shaft,
+  .sl-arrow-cue .sl-arrow-head,
+  .sl-pipeline-node-wrap {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .sl-stage-pill,
+  .sl-outcome-tile {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .sl-psp-path {
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+}
