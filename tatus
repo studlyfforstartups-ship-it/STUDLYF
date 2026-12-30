@@ -1,0 +1,151 @@
+[1mdiff --git a/server/mongo/indexes.js b/server/mongo/indexes.js[m
+[1mindex 411c31a..d6e1fb0 100644[m
+[1m--- a/server/mongo/indexes.js[m
+[1m+++ b/server/mongo/indexes.js[m
+[36m@@ -1,3 +1,4 @@[m
+[32m+[m[32mimport { isDeepStrictEqual } from 'node:util';[m
+ import { primaryKeyField } from './sqlEngine.js';[m
+ [m
+ /**[m
+[36m@@ -124,17 +125,156 @@[m [mexport const SECONDARY_INDEXES = {[m
+   template_files: [{ key: { template_id: 1 }, name: 'idx_template_files_tpl' }],[m
+ };[m
+ [m
+[32m+[m[32m// Metadata that does not affect index semantics, so it must not be compared.[m
+[32m+[m[32mconst IGNORED_INDEX_PROPERTIES = new Set(['name', 'key', 'v', 'ns', 'background', 'commitQuorum']);[m
+[32m+[m[32mconst BOOLEAN_INDEX_OPTIONS = new Set(['unique', 'sparse', 'hidden']);[m
+[32m+[m[32mconst INDEX_RACE_CODES = new Set([48, 85, 86]); // IndexAlreadyExists, IndexOptionsConflict, IndexKeySpecsConflict[m
+[32m+[m[32mconst NAMESPACE_NOT_FOUND_CODE = 26;[m
+[32m+[m
+[32m+[m[32masync function listExistingIndexes(col) {[m
+[32m+[m[32m  try {[m
+[32m+[m[32m    return await col.listIndexes().toArray();[m
+[32m+[m[32m  } catch (err) {[m
+[32m+[m[32m    if (err?.code === NAMESPACE_NOT_FOUND_CODE) return [];[m
+[32m+[m[32m    throw err;[m
+[32m+[m[32m  }[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction canonicalize(value) {[m
+[32m+[m[32m  if (Array.isArray(value)) return value.map(canonicalize);[m
+[32m+[m[32m  if (value && typeof value === 'object' && !(value instanceof Date)) {[m
+[32m+[m[32m    return Object.fromEntries([m
+[32m+[m[32m      Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])[m
+[32m+[m[32m    );[m
+[32m+[m[32m  }[m
+[32m+[m[32m  return value;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction normalizeKey(key) {[m
+[32m+[m[32m  // Field order is significant for compound indexes, so do not sort it.[m
+[32m+[m[32m  return Object.entries(key || {}).map(([field, direction]) => [[m
+[32m+[m[32m    field,[m
+[32m+[m[32m    typeof direction === 'string' && /^-?\d+$/.test(direction) ? Number(direction) : direction,[m
+[32m+[m[32m  ]);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction keysEqual(a, b) {[m
+[32m+[m[32m  const left = normalizeKey(a);[m
+[32m+[m[32m  const right = normalizeKey(b);[m
+[32m+[m[32m  return left.length === right.length &&[m
+[32m+[m[32m    left.every(([field, direction], i) => right[i][0] === field && right[i][1] === direction);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction comparableOptions(options) {[m
+[32m+[m[32m  const result = {};[m
+[32m+[m[32m  for (const [key, value] of Object.entries(options || {})) {[m
+[32m+[m[32m    if (IGNORED_INDEX_PROPERTIES.has(key) || value === undefined) continue;[m
+[32m+[m[32m    result[key] = canonicalize(value);[m
+[32m+[m[32m  }[m
+[32m+[m[32m  for (const option of BOOLEAN_INDEX_OPTIONS) {[m
+[32m+[m[32m    if (!(option in result)) result[option] = false;[m
+[32m+[m[32m  }[m
+[32m+[m[32m  return result;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m/**[m
+[32m+[m[32m * True when an existing MongoDB index satisfies the same key pattern and all[m
+[32m+[m[32m * semantic options as the desired spec, regardless of index name.[m
+[32m+[m[32m */[m
+[32m+[m[32mexport function isEquivalentIndex(desiredSpec, existingIndex) {[m
+[32m+[m[32m  if (!keysEqual(desiredSpec.key, existingIndex.key)) return false;[m
+[32m+[m[32m  const desired = comparableOptions(desiredSpec);[m
+[32m+[m[32m  const existing = comparableOptions(existingIndex);[m
+[32m+[m[32m  return isDeepStrictEqual(desired, existing);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction createIndexOptions(spec) {[m
+[32m+[m[32m  const options = { name: spec.name, unique: Boolean(spec.unique) };[m
+[32m+[m[32m  for (const [key, value] of Object.entries(spec)) {[m
+[32m+[m[32m    if (key === 'key' || key === 'name' || key === 'unique' || value === undefined) continue;[m
+[32m+[m[32m    options[key] = value;[m
+[32m+[m[32m  }[m
+[32m+[m[32m  return options;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction indexConflictError(collectionName, desiredSpec, existingIndex) {[m
+[32m+[m[32m  return new Error([m
+[32m+[m[32m    `MONGO_INDEX_CONFLICT: index "${existingIndex.name}" on collection "${collectionName}" has the same ` +[m
+[32m+[m[32m    `key pattern as desired index "${desiredSpec.name}" but incompatible options ` +[m
+[32m+[m[32m    `(existing=${JSON.stringify(comparableOptions(existingIndex))}, ` +[m
+[32m+[m[32m    `desired=${JSON.stringify(comparableOptions(desiredSpec))}). ` +[m
+[32m+[m[32m    'No indexes were dropped; resolve this conflict manually before starting production.'[m
+[32m+[m[32m  );[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m/**[m
+[32m+[m[32m * Idempotently ensures the desired index specs on one collection.[m
+[32m+[m[32m *[m
+[32m+[m[32m * Inspects listIndexes() first and reuses any equivalent existing index even if[m
+[32m+[m[32m * its name differs (e.g. existing "email_1" satisfying desired "uniq_users_email").[m
+[32m+[m[32m * Never drops an existing index just because its name or options differ: a[m
+[32m+[m[32m * conflicting index fails fast with an actionable error so production uniqueness[m
+[32m+[m[32m * constraints and application data are never silently weakened or destroyed.[m
+[32m+[m[32m */[m
+[32m+[m[32mexport async function ensureCollectionIndexes(col, specs) {[m
+[32m+[m[32m  let existing = await listExistingIndexes(col);[m
+[32m+[m[32m  const result = { created: [], reused: [], reusedWithDifferentName: [] };[m
+[32m+[m
+[32m+[m[32m  for (const spec of specs) {[m
+[32m+[m[32m    const sameName = existing.find((idx) => idx.name === spec.name);[m
+[32m+[m[32m    if (sameName) {[m
+[32m+[m[32m      if (isEquivalentIndex(spec, sameName)) {[m
+[32m+[m[32m        result.reused.push(`${col.collectionName}.${spec.name}`);[m
+[32m+[m[32m        continue;[m
+[32m+[m[32m      }[m
+[32m+[m[32m      throw indexConflictError(col.collectionName, spec, sameName);[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    const sameKey = existing.find((idx) => keysEqual(spec.key, idx.key));[m
+[32m+[m[32m    if (sameKey) {[m
+[32m+[m[32m      if (isEquivalentIndex(spec, sameKey)) {[m
+[32m+[m[32m        result.reusedWithDifferentName.push({ collection: col.collectionName, desired: spec.name, existing: sameKey.name });[m
+[32m+[m[32m        continue;[m
+[32m+[m[32m      }[m
+[32m+[m[32m      throw indexConflictError(col.collectionName, spec, sameKey);[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    try {[m
+[32m+[m[32m      await col.createIndex(spec.key, createIndexOptions(spec));[m
+[32m+[m[32m      existing = await listExistingIndexes(col);[m
+[32m+[m[32m      result.created.push(`${col.collectionName}.${spec.name}`);[m
+[32m+[m[32m    } catch (err) {[m
+[32m+[m[32m      // Another instance may have created an equivalent index concurrently.[m
+[32m+[m[32m      if (INDEX_RACE_CODES.has(err?.code) || /already exists with a different name|already exists/i.test(err?.message || '')) {[m
+[32m+[m[32m        existing = await listExistingIndexes(col);[m
+[32m+[m[32m        const raced = existing.find((idx) => keysEqual(spec.key, idx.key));[m
+[32m+[m[32m        if (raced && isEquivalentIndex(spec, raced)) {[m
+[32m+[m[32m          if (raced.name === spec.name) result.reused.push(`${col.collectionName}.${spec.name}`);[m
+[32m+[m[32m          else result.reusedWithDifferentName.push({ collection: col.collectionName, desired: spec.name, existing: raced.name });[m
+[32m+[m[32m          continue;[m
+[32m+[m[32m        }[m
+[32m+[m[32m        if (raced) throw indexConflictError(col.collectionName, spec, raced);[m
+[32m+[m[32m      }[m
+[32m+[m[32m      throw err;[m
+[32m+[m[32m    }[m
+[32m+[m[32m  }[m
+[32m+[m[32m  return result;[m
+[32m+[m[32m}[m
+[32m+[m
+ export async function ensureMongoIndexes(db) {[m
+[32m+[m[32m  const summary = { 

@@ -3,14 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import jwt from 'jsonwebtoken';
 import { db } from './db.js';
+import { isStrongProductionJwtSecret, PRODUCTION_JWT_MIN_LENGTH } from './dbConfig.js';
 
 const SECRET_FILE = path.resolve(process.cwd(), 'server/data/.jwt_secret');
 
 function getJwtSecret() {
   const configured = (process.env.JWT_SECRET || '').trim();
   if (process.env.NODE_ENV === 'production') {
-    if (!configured || configured === 'replace_with_strong_random_secret' || configured === 'studlyff-2026') {
-      throw new Error('PRODUCTION_CONFIG_ERROR: JWT_SECRET must be set to a strong production value.');
+    if (!isStrongProductionJwtSecret(configured)) {
+      throw new Error(
+        `PRODUCTION_CONFIG_ERROR: JWT_SECRET must be a strong production value (at least ${PRODUCTION_JWT_MIN_LENGTH} characters, not a placeholder).`
+      );
     }
     return configured;
   }

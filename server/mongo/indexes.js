@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { primaryKeyField } from './sqlEngine.js';
 
 /**
@@ -124,17 +125,156 @@ export const SECONDARY_INDEXES = {
   template_files: [{ key: { template_id: 1 }, name: 'idx_template_files_tpl' }],
 };
 
+// Metadata that does not affect index semantics, so it must not be compared.
+const IGNORED_INDEX_PROPERTIES = new Set(['name', 'key', 'v', 'ns', 'background', 'commitQuorum']);
+const BOOLEAN_INDEX_OPTIONS = new Set(['unique', 'sparse', 'hidden']);
+const INDEX_RACE_CODES = new Set([48, 85, 86]); // IndexAlreadyExists, IndexOptionsConflict, IndexKeySpecsConflict
+const NAMESPACE_NOT_FOUND_CODE = 26;
+
+async function listExistingIndexes(col) {
+  try {
+    return await col.listIndexes().toArray();
+  } catch (err) {
+    if (err?.code === NAMESPACE_NOT_FOUND_CODE) return [];
+    throw err;
+  }
+}
+
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.keys(value).sort().map((key) => [key, canonicalize(value[key])])
+    );
+  }
+  return value;
+}
+
+function normalizeKey(key) {
+  // Field order is significant for compound indexes, so do not sort it.
+  return Object.entries(key || {}).map(([field, direction]) => [
+    field,
+    typeof direction === 'string' && /^-?\d+$/.test(direction) ? Number(direction) : direction,
+  ]);
+}
+
+function keysEqual(a, b) {
+  const left = normalizeKey(a);
+  const right = normalizeKey(b);
+  return left.length === right.length &&
+    left.every(([field, direction], i) => right[i][0] === field && right[i][1] === direction);
+}
+
+function comparableOptions(options) {
+  const result = {};
+  for (const [key, value] of Object.entries(options || {})) {
+    if (IGNORED_INDEX_PROPERTIES.has(key) || value === undefined) continue;
+    result[key] = canonicalize(value);
+  }
+  for (const option of BOOLEAN_INDEX_OPTIONS) {
+    if (!(option in result)) result[option] = false;
+  }
+  return result;
+}
+
+/**
+ * True when an existing MongoDB index satisfies the same key pattern and all
+ * semantic options as the desired spec, regardless of index name.
+ */
+export function isEquivalentIndex(desiredSpec, existingIndex) {
+  if (!keysEqual(desiredSpec.key, existingIndex.key)) return false;
+  const desired = comparableOptions(desiredSpec);
+  const existing = comparableOptions(existingIndex);
+  return isDeepStrictEqual(desired, existing);
+}
+
+function createIndexOptions(spec) {
+  const options = { name: spec.name, unique: Boolean(spec.unique) };
+  for (const [key, value] of Object.entries(spec)) {
+    if (key === 'key' || key === 'name' || key === 'unique' || value === undefined) continue;
+    options[key] = value;
+  }
+  return options;
+}
+
+function indexConflictError(collectionName, desiredSpec, existingIndex) {
+  return new Error(
+    `MONGO_INDEX_CONFLICT: index "${existingIndex.name}" on collection "${collectionName}" has the same ` +
+    `key pattern as desired index "${desiredSpec.name}" but incompatible options ` +
+    `(existing=${JSON.stringify(comparableOptions(existingIndex))}, ` +
+    `desired=${JSON.stringify(comparableOptions(desiredSpec))}). ` +
+    'No indexes were dropped; resolve this conflict manually before starting production.'
+  );
+}
+
+/**
+ * Idempotently ensures the desired index specs on one collection.
+ *
+ * Inspects listIndexes() first and reuses any equivalent existing index even if
+ * its name differs (e.g. existing "email_1" satisfying desired "uniq_users_email").
+ * Never drops an existing index just because its name or options differ: a
+ * conflicting index fails fast with an actionable error so production uniqueness
+ * constraints and application data are never silently weakened or destroyed.
+ */
+export async function ensureCollectionIndexes(col, specs) {
+  let existing = await listExistingIndexes(col);
+  const result = { created: [], reused: [], reusedWithDifferentName: [] };
+
+  for (const spec of specs) {
+    const sameName = existing.find((idx) => idx.name === spec.name);
+    if (sameName) {
+      if (isEquivalentIndex(spec, sameName)) {
+        result.reused.push(`${col.collectionName}.${spec.name}`);
+        continue;
+      }
+      throw indexConflictError(col.collectionName, spec, sameName);
+    }
+
+    const sameKey = existing.find((idx) => keysEqual(spec.key, idx.key));
+    if (sameKey) {
+      if (isEquivalentIndex(spec, sameKey)) {
+        result.reusedWithDifferentName.push({ collection: col.collectionName, desired: spec.name, existing: sameKey.name });
+        continue;
+      }
+      throw indexConflictError(col.collectionName, spec, sameKey);
+    }
+
+    try {
+      await col.createIndex(spec.key, createIndexOptions(spec));
+      existing = await listExistingIndexes(col);
+      result.created.push(`${col.collectionName}.${spec.name}`);
+    } catch (err) {
+      // Another instance may have created an equivalent index concurrently.
+      if (INDEX_RACE_CODES.has(err?.code) || /already exists with a different name|already exists/i.test(err?.message || '')) {
+        existing = await listExistingIndexes(col);
+        const raced = existing.find((idx) => keysEqual(spec.key, idx.key));
+        if (raced && isEquivalentIndex(spec, raced)) {
+          if (raced.name === spec.name) result.reused.push(`${col.collectionName}.${spec.name}`);
+          else result.reusedWithDifferentName.push({ collection: col.collectionName, desired: spec.name, existing: raced.name });
+          continue;
+        }
+        if (raced) throw indexConflictError(col.collectionName, spec, raced);
+      }
+      throw err;
+    }
+  }
+  return result;
+}
+
 export async function ensureMongoIndexes(db) {
+  const summary = { created: [], reused: [], reusedWithDifferentName: [] };
   for (const table of ALL_TABLES) {
-    const col = db.collection(table);
     const specs = [
       ...(UNIQUE_INDEXES[table] || []),
       ...(SECONDARY_INDEXES[table] || []),
     ];
-    for (const spec of specs) {
-      await col.createIndex(spec.key, { name: spec.name, unique: Boolean(spec.unique), ...(spec.partialFilterExpression ? { partialFilterExpression: spec.partialFilterExpression } : {}) });
-    }
+    if (!specs.length) continue;
+    const result = await ensureCollectionIndexes(db.collection(table), specs);
+    summary.created.push(...result.created);
+    summary.reused.push(...result.reused);
+    summary.reusedWithDifferentName.push(...result.reusedWithDifferentName);
   }
+  return summary;
 }
 
 export function getPrimaryKeyField(table) {
