@@ -35,7 +35,6 @@ import {
   STAGE_OPTIONS,
 } from '../data/pagesData';
 import { api } from '../services/api';
-import { createOpenSession } from '../services/localAuth';
 import { StartupLogo } from '../components/StartupLogo';
 import { AnimatedCounter, CardSkeleton, SectionReveal } from '../components/PageWidgets';
 import { getVerificationBadge } from './StartupProfilePage';
@@ -96,11 +95,16 @@ const AI_ANALYSIS_MODES = [
   'Due Diligence Questions',
 ];
 
+function formatUpcomingDay(daysAhead) {
+  const d = new Date(Date.now() + daysAhead * 86400000);
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
 const MEETING_SLOTS = [
-  { id: 'slot-1', day: 'Thu, 14 Dec', time: '11:00 AM IST', format: 'Google Meet · 30 min' },
-  { id: 'slot-2', day: 'Fri, 15 Dec', time: '03:30 PM IST', format: 'Zoom Diligence · 30 min' },
-  { id: 'slot-3', day: 'Mon, 18 Dec', time: '10:30 AM IST', format: 'Partner Briefing · 45 min' },
-  { id: 'slot-4', day: 'Tue, 19 Dec', time: '05:00 PM IST', format: 'Google Meet · 30 min' },
+  { id: 'slot-1', day: formatUpcomingDay(1), time: '11:00 AM IST', format: 'Google Meet · 30 min' },
+  { id: 'slot-2', day: formatUpcomingDay(2), time: '03:30 PM IST', format: 'Zoom Diligence · 30 min' },
+  { id: 'slot-3', day: formatUpcomingDay(4), time: '10:30 AM IST', format: 'Partner Briefing · 45 min' },
+  { id: 'slot-4', day: formatUpcomingDay(5), time: '05:00 PM IST', format: 'Google Meet · 30 min' },
 ];
 
 function parseFundingScore(reqText = '') {
@@ -457,18 +461,36 @@ export function InvestorPage({
     }
   };
 
-  const handleRegisterSubmit = (e) => {
+  const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setRegError('');
     setRegSuccess('');
-
-    const user = createOpenSession({
-      identifier: regForm.email,
-      fullName: regForm.fullName,
-      role: 'investor',
-    });
-    setRegSuccess('Account created successfully! Welcome to STUDLYF.');
-    onAuthSuccess?.('', user, true);
+    setRegSubmitting(true);
+    try {
+      const res = await api.register({
+        role: 'investor',
+        fullName: regForm.fullName.trim(),
+        email: regForm.email.trim(),
+        phone: regForm.phone.trim(),
+        password: regForm.password,
+        organization: regForm.organization.trim(),
+        investorType: regForm.investorType,
+        investmentExperience: regForm.investmentExperience.trim(),
+        investmentRange: regForm.investmentRange,
+        preferredIndustries: regForm.preferredIndustries,
+        investmentStages: regForm.investmentStages,
+        preferredLocations: regForm.preferredLocations,
+        linkedin: regForm.linkedin.trim(),
+        website: regForm.website.trim(),
+        bio: regForm.bio.trim(),
+      });
+      setRegSuccess('Account created successfully! Welcome to STUDLYF.');
+      onAuthSuccess?.(res.token, res.user, true);
+    } catch (err) {
+      setRegError(err?.message || 'Unable to register investor account.');
+    } finally {
+      setRegSubmitting(false);
+    }
   };
 
   const scrollToEl = (id) => {

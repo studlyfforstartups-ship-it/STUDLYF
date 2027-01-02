@@ -171,27 +171,23 @@ const InstitutionWorkspace = lazy(() =>
 
 const NAV_SECTION_IDS = ['ecosystem', 'investors', 'founders', 'opportunities', 'reels', 'about'];
 
-function mergeStartups(apiStartups = [], fallbackStartups = []) {
-  const byId = new Map();
-  const seenNameState = new Set();
+function readSavedIds() {
+  try {
+    const raw = localStorage.getItem('studylf_saved_ids');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
+function filterStartups(apiStartups = []) {
+  const byId = new Map();
   for (const item of apiStartups) {
     if (!item?.id) continue;
     if (/^(TestStartup|SecStartup[AB]?)-/i.test(item.name || '')) continue;
     byId.set(item.id, item);
-    if (item.name && item.stateId) {
-      seenNameState.add(`${item.name.trim().toLowerCase()}::${item.stateId}`);
-    }
   }
-
-  for (const item of fallbackStartups) {
-    if (!item?.id || byId.has(item.id)) continue;
-    const key =
-      item.name && item.stateId ? `${item.name.trim().toLowerCase()}::${item.stateId}` : '';
-    if (key && seenNameState.has(key)) continue;
-    byId.set(item.id, item);
-  }
-
   return Array.from(byId.values());
 }
 
@@ -210,7 +206,7 @@ export default function App() {
   const isAuthRoute = ['/login', '/signup', '/auth'].some((p) => location.pathname === p || location.pathname.startsWith(p + '/'));
   const isOnboardingRoute = location.pathname === '/onboarding' || location.pathname.startsWith('/onboarding/');
 
-  const [startups, setStartups] = useState(SAMPLE_STARTUPS);
+  const [startups, setStartups] = useState([]);
   const [loadingStartups, setLoadingStartups] = useState(true);
   const [opportunities, setOpportunities] = useState({
     grants: [],
@@ -218,11 +214,13 @@ export default function App() {
     mentors: [],
     experts: [],
   });
-  const [savedIds, setSavedIds] = useState(['razorpay']);
+  const [savedIds, setSavedIds] = useState(() => readSavedIds());
   const [viewCounts, setViewCounts] = useState({});
   const [selectedStartup, setSelectedStartup] = useState(null);
   const [legalModalType, setLegalModalType] = useState(null);
-  const [userSession, setUserSession] = useState(() => getLocalSession());
+  const [userSession, setUserSession] = useState(() =>
+    getStoredToken() ? getLocalSession() : null
+  );
   const [authChecking, setAuthChecking] = useState(
     () => Boolean(getLocalSession() && getStoredToken())
   );
@@ -265,12 +263,13 @@ export default function App() {
         api.getStartups({ limit: 250 }),
         api.getOpportunities({ includeClosed: true }),
       ]);
-      if (stpRes?.startups?.length > 0) {
-        setStartups(mergeStartups(stpRes.startups, SAMPLE_STARTUPS));
+      if (Array.isArray(stpRes?.startups)) {
+        setStartups(filterStartups(stpRes.startups));
       }
       if (oppRes) setOpportunities(oppRes);
     } catch {
       // Static build fallback when backend isn't running
+      setStartups((prev) => (prev.length > 0 ? prev : SAMPLE_STARTUPS));
     } finally {
       setLoadingStartups(false);
     }
@@ -292,7 +291,13 @@ export default function App() {
 
     const hydrateSession = async () => {
       if (!existing || !getStoredToken()) {
-        if (active) setAuthChecking(false);
+        clearLocalSession();
+        setStoredToken('');
+        if (active) {
+          setUserSession(null);
+          setWorkspaceOpen(false);
+          setAuthChecking(false);
+        }
         return;
       }
       try {
@@ -593,9 +598,17 @@ export default function App() {
   }, []);
 
   const handleToggleSave = (startupId) => {
-    setSavedIds((prev) =>
-      prev.includes(startupId) ? prev.filter((id) => id !== startupId) : [...prev, startupId]
-    );
+    setSavedIds((prev) => {
+      const next = prev.includes(startupId)
+        ? prev.filter((id) => id !== startupId)
+        : [...prev, startupId];
+      try {
+        localStorage.setItem('studylf_saved_ids', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
   };
 
   const handleAuthSuccess = (token, user, remember = true) => {
@@ -606,7 +619,7 @@ export default function App() {
     // Do not swap to the workspace while onboarding is still in progress.
     if (
       !location.pathname.startsWith('/onboarding') &&
-      ['investor', 'founder', 'mentor', 'expert', 'admin'].includes(user?.role)
+      ['investor', 'founder', 'mentor', 'expert', 'institution', 'admin'].includes(user?.role)
     ) {
       setWorkspaceOpen(true);
     }

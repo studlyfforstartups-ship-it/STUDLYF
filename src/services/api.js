@@ -210,6 +210,8 @@ export const api = {
   me: () => apiFetch('/api/auth/me'),
   setRole: (role) =>
     apiFetch('/api/auth/role', { method: 'PATCH', body: JSON.stringify({ role }) }),
+  updateProfile: (payload) =>
+    apiFetch('/api/auth/profile', { method: 'PATCH', body: JSON.stringify(payload) }),
   // OTP email authentication
   requestOtp: (email) =>
     apiFetch('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ email }) }),
@@ -226,6 +228,8 @@ export const api = {
     fd.append('category', category);
     return apiFetch('/api/documents/upload', { method: 'POST', body: fd });
   },
+  deleteDocument: (docId) =>
+    apiFetch(`/api/documents/${encodeURIComponent(docId)}`, { method: 'DELETE' }),
   openDocument: (docId) =>
     openAuthorizedResource(`/api/documents/${encodeURIComponent(docId)}`),
 

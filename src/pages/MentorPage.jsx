@@ -25,7 +25,6 @@ import {
   MENTOR_EXPERTISE_CATEGORIES,
   STARTUP_PROBLEM_CARDS,
 } from '../data/opportunitiesCatalog';
-import { SAMPLE_MENTORS_EXPERTS } from '../data/pagesData';
 import { AnimatedCounter, SectionReveal } from '../components/PageWidgets';
 
 const MENTOR_JOURNEY = [
@@ -70,11 +69,16 @@ const CONNECTION_FLOW_STEPS = [
   { id: 'session', label: 'Office Hours Scheduled', note: 'Focused 30-min guidance call confirmed' },
 ];
 
+function formatUpcomingMentorDay(daysAhead) {
+  const d = new Date(Date.now() + daysAhead * 86400000);
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
 const MENTOR_SLOTS = [
-  { id: 'ms-1', day: 'Wed, 13 Dec', time: '06:00 PM IST', type: '1:1 Office Hours' },
-  { id: 'ms-2', day: 'Fri, 15 Dec', time: '11:30 AM IST', type: 'GTM Teardown' },
-  { id: 'ms-3', day: 'Sat, 16 Dec', time: '10:00 AM IST', type: 'Architecture Review' },
-  { id: 'ms-4', day: 'Mon, 18 Dec', time: '04:30 PM IST', type: 'Fundraising Prep' },
+  { id: 'ms-1', day: formatUpcomingMentorDay(1), time: '06:00 PM IST', type: '1:1 Office Hours' },
+  { id: 'ms-2', day: formatUpcomingMentorDay(3), time: '11:30 AM IST', type: 'GTM Teardown' },
+  { id: 'ms-3', day: formatUpcomingMentorDay(4), time: '10:00 AM IST', type: 'Architecture Review' },
+  { id: 'ms-4', day: formatUpcomingMentorDay(6), time: '04:30 PM IST', type: 'Fundraising Prep' },
 ];
 
 export function MentorPage({
@@ -105,9 +109,7 @@ export function MentorPage({
   const [sessionConfirmed, setSessionConfirmed] = useState('');
 
   const mentorNetworkCount = useMemo(() => {
-    const dbCount =
-      (opportunities?.mentors?.length || 0) + (opportunities?.experts?.length || 0);
-    return Math.max(dbCount, SAMPLE_MENTORS_EXPERTS.length);
+    return (opportunities?.mentors?.length || 0) + (opportunities?.experts?.length || 0);
   }, [opportunities]);
 
   const toggleDomain = (domainId) => {

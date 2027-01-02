@@ -48,8 +48,8 @@ export const SAMPLE_INVESTORS = [
     previousInvestments: 'Backed early-stage enterprise SaaS & vernacular AI teams across South India',
     linkedin: 'https://www.linkedin.com',
     website: 'https://studylf.in',
-    isVerified: true,
-    isSample: false,
+    isVerified: false,
+    isSample: true,
   },
   {
     id: 'inv-sample-2',

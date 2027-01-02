@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight,
@@ -155,12 +155,41 @@ function ProgressRow({ label, count, unit, maxCount, delay, reduceMotion }) {
   );
 }
 
-export function EcosystemSection() {
+export function EcosystemSection({ startups = [], opportunities = null } = {}) {
   const navigate = useNavigate();
   const shouldReduceMotion = useReducedMotion();
 
-  const maxSectorCount = Math.max(...STARTUPS_BY_SECTOR.map((s) => s.count));
-  const maxTrackCount = Math.max(...FUNDING_BY_TRACK.map((t) => t.count));
+  const sectorData = useMemo(() => {
+    if (!Array.isArray(startups) || startups.length === 0) return STARTUPS_BY_SECTOR;
+    const map = new Map();
+    for (const s of startups) {
+      const label = s.industry || s.category || 'Other';
+      map.set(label, (map.get(label) || 0) + 1);
+    }
+    return Array.from(map.entries())
+      .map(([label, count]) => ({ label, count, unit: count === 1 ? 'startup' : 'startups' }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6);
+  }, [startups]);
+
+  const grantList = Array.isArray(opportunities?.grants) ? opportunities.grants : [];
+  const trackData = useMemo(() => {
+    if (grantList.length === 0) return FUNDING_BY_TRACK;
+    const map = new Map();
+    for (const g of grantList) {
+      const label = g.grant_type || 'Funding Program';
+      map.set(label, (map.get(label) || 0) + 1);
+    }
+    return Array.from(map.entries())
+      .map(([label, count]) => ({ label, count, unit: count === 1 ? 'program' : 'programs' }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+  }, [grantList]);
+
+  const maxSectorCount = Math.max(1, ...sectorData.map((s) => s.count));
+  const maxTrackCount = Math.max(1, ...trackData.map((t) => t.count));
+  const totalStartups = startups.length || sectorData.reduce((a, b) => a + b.count, 0);
+  const totalPrograms = grantList.length || trackData.reduce((a, b) => a + b.count, 0);
 
   return (
     <section
@@ -199,7 +228,7 @@ export function EcosystemSection() {
             <div className="flex flex-col justify-between rounded-2xl border border-[#E7E7EE] bg-[#FCFCFE] p-6 lg:col-span-5 lg:p-7">
               <div>
                 <span className="inline-flex items-center rounded-full bg-[#EEF2FF] px-3 py-1 font-mono text-[11px] font-semibold tracking-[0.12em] text-[#4338CA] uppercase">
-                  20 Featured Companies
+                  {startups.length > 0 ? `${startups.length} Listed Companies` : 'Verified Directory'}
                 </span>
                 <h3 className="mt-3.5 font-serif text-3xl leading-tight text-[#11162B]">
                   Startups
@@ -250,11 +279,11 @@ export function EcosystemSection() {
               Verified Directory Data
             </span>
             <h3 className="mt-2 font-serif text-2xl text-[#11162B]">
-              Startups by Sector (20 Listed)
+              Startups by Sector ({totalStartups} Listed)
             </h3>
 
             <div className="mt-5 space-y-3.5">
-              {STARTUPS_BY_SECTOR.map((item, idx) => (
+              {sectorData.map((item, idx) => (
                 <ProgressRow
                   key={item.label}
                   label={item.label}
@@ -274,11 +303,11 @@ export function EcosystemSection() {
               Capital &amp; Grants
             </span>
             <h3 className="mt-2 font-serif text-2xl text-[#11162B]">
-              Funding Programs by Track (6 Verified)
+              Funding Programs by Track ({totalPrograms} Tracked)
             </h3>
 
             <div className="mt-5 space-y-3.5">
-              {FUNDING_BY_TRACK.map((item, idx) => (
+              {trackData.map((item, idx) => (
                 <ProgressRow
                   key={item.label}
                   label={item.label}

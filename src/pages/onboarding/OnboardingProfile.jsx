@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronLeft } from 'lucide-react';
 import { OnboardingLayout } from './OnboardingLayout';
-import { getStoredToken } from '../../services/api';
+import { api, getStoredToken } from '../../services/api';
 import { setLocalSession } from '../../services/localAuth';
 import { getOnboardingValue, setOnboardingValue } from '../../lib/onboardingFlow';
 
@@ -21,10 +21,24 @@ export function OnboardingProfile({ userSession, onAuthSuccess }) {
   const [focus, setFocus] = useState(saved.focus || '');
   const [location, setLocation] = useState(saved.location || '');
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     const profile = { fullName: fullName.trim(), focus: focus.trim(), location: location.trim() };
     setOnboardingValue('profile', JSON.stringify(profile));
-    if (profile.fullName) {
+    if (getStoredToken() && (profile.fullName || profile.focus || profile.location)) {
+      try {
+        const res = await api.updateProfile(profile);
+        if (res?.user) {
+          setLocalSession(res.user, true);
+          onAuthSuccess?.(res.token || getStoredToken(), res.user, true);
+        }
+      } catch {
+        if (profile.fullName) {
+          const user = { ...(userSession || {}), full_name: profile.fullName };
+          setLocalSession(user, true);
+          onAuthSuccess?.(getStoredToken(), user, true);
+        }
+      }
+    } else if (profile.fullName) {
       const user = { ...(userSession || {}), full_name: profile.fullName };
       setLocalSession(user, true);
       onAuthSuccess?.(getStoredToken(), user, true);

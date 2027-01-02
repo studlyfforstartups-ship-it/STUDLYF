@@ -363,7 +363,7 @@ app.post('/api/auth/register', async (req, res) => {
             : `https://${website.trim()}`
           : '';
 
-        const cleanLogoUrl = logoDocId ? `/api/public/logos/${startupId}` : '';
+        const cleanLogoUrl = logoDocId ? `/api/public/logos/${logoDocId}` : '';
 
         await db.prepare(`
           INSERT INTO startup_profiles (
@@ -900,6 +900,48 @@ app.patch('/api/auth/role', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Invalid role. Must be one of: ' + ALLOWED_ROLES.join(', ') });
   }
   await db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, req.user.id);
+  const updated = await db
+    .prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?')
+    .get(req.user.id);
+  const token = signToken(updated);
+  return res.json({ token, user: updated });
+});
+
+app.patch('/api/auth/profile', requireAuth, async (req, res) => {
+  const { fullName, location, focus } = req.body || {};
+  const nextName = typeof fullName === 'string' ? fullName.trim() : '';
+  const nextLocation = typeof location === 'string' ? location.trim() : '';
+  const nextFocus = typeof focus === 'string' ? focus.trim() : '';
+
+  if (nextName) {
+    await db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(nextName, req.user.id);
+  }
+
+  const role = req.user.role;
+  if (role === 'founder' && (nextLocation || nextFocus)) {
+    const existingFp = await db
+      .prepare('SELECT user_id, bio, linkedin, location FROM founder_profiles WHERE user_id = ?')
+      .get(req.user.id);
+    if (existingFp) {
+      await db
+        .prepare('UPDATE founder_profiles SET location = COALESCE(NULLIF(?, \'\'), location), bio = COALESCE(NULLIF(?, \'\'), bio) WHERE user_id = ?')
+        .run(nextLocation, nextFocus, req.user.id);
+    } else {
+      await db
+        .prepare('INSERT INTO founder_profiles (user_id, bio, linkedin, location) VALUES (?, ?, \'\', ?)')
+        .run(req.user.id, nextFocus, nextLocation);
+    }
+  } else if (role === 'investor' && (nextLocation || nextFocus)) {
+    const existingIp = await db
+      .prepare('SELECT user_id FROM investor_profiles WHERE user_id = ?')
+      .get(req.user.id);
+    if (existingIp) {
+      await db
+        .prepare('UPDATE investor_profiles SET location = COALESCE(NULLIF(?, \'\'), location), investment_preferences = COALESCE(NULLIF(?, \'\'), investment_preferences) WHERE user_id = ?')
+        .run(nextLocation, nextFocus, req.user.id);
+    }
+  }
+
   const updated = await db
     .prepare('SELECT id, full_name, email, phone, role, email_verified, created_at FROM users WHERE id = ?')
     .get(req.user.id);

@@ -13,8 +13,7 @@ import {
 } from 'lucide-react';
 import { STARTUP_CATEGORIES } from '../data/ecosystemData';
 import { StartupLogo } from './StartupLogo';
-import { api } from '../services/api';
-import { createOpenSession } from '../services/localAuth';
+import { api, getStoredToken, setStoredToken } from '../services/api';
 
 function ModalShell({ open, onClose, title, maxWidth = 'max-w-2xl', children }) {
   useEffect(() => {
@@ -172,9 +171,34 @@ export function StartupDetailModal({
             </div>
           ) : (
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!isSaved) onToggleSave(startup.id);
+                try {
+                  const key = 'studylf_startup_notes';
+                  const existing = JSON.parse(localStorage.getItem(key) || '{}');
+                  existing[startup.id] = { note: note.trim(), updatedAt: new Date().toISOString() };
+                  localStorage.setItem(key, JSON.stringify(existing));
+                } catch {
+                  // Ignore storage errors
+                }
+                if (userSession?.role === 'investor' && getStoredToken()) {
+                  try {
+                    const ws = await api.getInvestorWorkspace();
+                    let listId = ws?.shortlists?.[0]?.id;
+                    if (!listId) {
+                      const created = await api.createShortlist('Saved Startups');
+                      listId = created?.id || created?.shortlist?.id;
+                    }
+                    if (listId) {
+                      await api.addShortlistItems(listId, {
+                        items: [{ startupId: startup.id, privateNotes: note.trim() }],
+                      });
+                    }
+                  } catch {
+                    // Non-blocking: local shortlist and note already saved
+                  }
+                }
                 setConnectSent(true);
               }}
               className="space-y-3"
@@ -221,7 +245,7 @@ export function StartupDetailModal({
               onClick={() => setShowConnectForm(true)}
               className="inline-flex items-center gap-2 rounded-lg bg-[#2F3CC8] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#3B49DF]"
             >
-              <Send className="h-4 w-4 text-[#3B49DF]" />
+              <Send className="h-4 w-4 text-white" />
               <span>Shortlist / Connect</span>
             </button>
           ) : (
@@ -270,6 +294,7 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
   const [startupDescription, setStartupDescription] = useState('');
   const [pitchDeckDocId, setPitchDeckDocId] = useState(null);
   const [pitchDeckName, setPitchDeckName] = useState('');
+  const [pendingPitchDeckFile, setPendingPitchDeckFile] = useState(null);
 
   // Investor fields
   const [organization, setOrganization] = useState('');
@@ -296,6 +321,7 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
   useEffect(() => {
     setError('');
     setSuccessMsg('');
+    setPendingPitchDeckFile(null);
     setResetMode(mode === 'recovery' ? 'reset' : 'none');
     if (mode === 'signin' || mode === 'login' || mode === 'recovery') setActiveTab('signin');
     else if (mode === 'investor') setActiveTab('investor');
@@ -311,29 +337,116 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
     setArr(arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val]);
   };
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
-    const user = createOpenSession({
-      identifier: email,
-      role: 'founder',
-    });
-    onAuthSuccess('', user, rememberMe);
-    onClose();
+    setSuccessMsg('');
+    if (!email.trim() || !password) {
+      setError('Enter your email/username and password.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.login({ identifier: email.trim(), password });
+      onAuthSuccess(res.token, res.user, rememberMe);
+      onClose();
+    } catch (err) {
+      setError(err?.message || 'Unable to log in. Please verify your credentials.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
     setError('');
+    setSuccessMsg('');
     const role = activeTab === 'mentor' ? networkRole : activeTab;
-    const user = createOpenSession({
-      identifier: email,
-      fullName,
-      role,
-    });
-    onAuthSuccess('', user, true);
-    setSuccessMsg('Account created successfully! Welcome to STUDLYF.');
-    setTimeout(() => onClose(), 500);
+    if (!fullName.trim() || !email.trim() || password.length < 6) {
+      setError('Full name, valid email, and a password of at least 6 characters are required.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const selectedState = INDIA_STATES_DATA.locations.find((s) => s.id === stateId);
+      const payload = {
+        fullName: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        password,
+        role,
+      };
+      if (role === 'founder') {
+        Object.assign(payload, {
+          startupName: startupName.trim(),
+          website: website.trim(),
+          industry,
+          stateId,
+          stateName: selectedState?.name || stateId,
+          headquarters: headquarters.trim(),
+          foundingYear: foundingYear ? Number(foundingYear) : undefined,
+          fundingStage,
+          fundingRequirements: fundingRequirements.trim(),
+          startupDescription: startupDescription.trim(),
+          pitchDeckDocId: pitchDeckDocId || undefined,
+        });
+      } else if (role === 'investor') {
+        Object.assign(payload, {
+          organization: organization.trim(),
+          investorType,
+          website: website.trim(),
+          location: investorLocation.trim(),
+          investmentRange: investmentRange.trim(),
+          portfolioInfo: portfolioInfo.trim(),
+          preferredIndustries,
+          investmentStages,
+          investmentPreferences: investmentPreferences.trim(),
+        });
+      } else {
+        Object.assign(payload, {
+          organization: organization.trim(),
+          experienceYears: experienceYears.trim(),
+          expertise: expertise.trim(),
+          industry: role === 'expert' ? expertCategory : industry,
+          availability: availability.trim(),
+          linkedin: linkedin.trim(),
+          bio: profileDescription.trim(),
+        });
+      }
+
+      const res = await api.register(payload);
+      if (pendingPitchDeckFile && res?.token && role === 'founder') {
+        setStoredToken(res.token, true);
+        try {
+          const uploaded = await api.uploadDocument(pendingPitchDeckFile, 'pitch_deck');
+          if (uploaded?.id) {
+            await api.saveFounderStartup({
+              name: startupName.trim(),
+              description: startupDescription.trim(),
+              website: website.trim(),
+              industry,
+              stateId,
+              stateName: selectedState?.name || stateId,
+              headquarters: headquarters.trim(),
+              foundingYear: foundingYear ? Number(foundingYear) : undefined,
+              fundingStage,
+              fundingRequirements: fundingRequirements.trim(),
+              pitchDeckDocId: uploaded.id,
+            });
+          }
+        } catch {
+          // Non-blocking: account was created; founder can upload in workspace
+        }
+      }
+
+      onAuthSuccess(res.token, res.user, true);
+      setSuccessMsg('Account created successfully! Welcome to STUDLYF.');
+      setTimeout(() => onClose(), 500);
+    } catch (err) {
+      setError(err?.message || 'Unable to complete registration.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -399,11 +512,23 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
           <div className="mt-6 space-y-4">
             {resetMode === 'forgot' ? (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   setError('');
-                  setSuccessMsg('Password reset instructions noted. You can log in immediately.');
-                  setResetMode('none');
+                  setSuccessMsg('');
+                  setSubmitting(true);
+                  try {
+                    const res = await api.forgotPassword(email.trim());
+                    setSuccessMsg(
+                      res?.message ||
+                        'If an account exists for this email, reset instructions have been sent.'
+                    );
+                    setResetMode('reset');
+                  } catch (err) {
+                    setError(err?.message || 'Unable to send reset instructions.');
+                  } finally {
+                    setSubmitting(false);
+                  }
                 }}
                 className="space-y-3"
               >
@@ -438,12 +563,26 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
               </form>
             ) : (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   setError('');
-                  setSuccessMsg('Password updated! You can log in now.');
-                  setResetMode('none');
-                  setNewResetPassword('');
+                  setSuccessMsg('');
+                  setSubmitting(true);
+                  try {
+                    await api.resetPassword({
+                      email: email.trim(),
+                      token: resetToken.trim(),
+                      newPassword: newResetPassword,
+                    });
+                    setSuccessMsg('Password updated! You can log in now.');
+                    setResetMode('none');
+                    setResetToken('');
+                    setNewResetPassword('');
+                  } catch (err) {
+                    setError(err?.message || 'Unable to reset password.');
+                  } finally {
+                    setSubmitting(false);
+                  }
                 }}
                 className="space-y-3"
               >
@@ -808,10 +947,15 @@ export function AuthJoinModal({ mode, onClose, onAuthSuccess }) {
                     onChange={async (e) => {
                       const f = e.target.files?.[0];
                       if (!f) return;
+                      if (!getStoredToken()) {
+                        setPendingPitchDeckFile(f);
+                        setPitchDeckName(f.name);
+                        return;
+                      }
                       try {
                         const up = await api.uploadDocument(f, 'pitch_deck');
                         setPitchDeckDocId(up.id);
-                        setPitchDeckName(up.originalName);
+                        setPitchDeckName(up.originalName || f.name);
                       } catch (err) {
                         setError(err.message);
                       }

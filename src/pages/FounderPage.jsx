@@ -32,14 +32,11 @@ import {
   INDIAN_STATES,
   INVESTMENT_RANGES,
   INVESTOR_TYPES,
-  SAMPLE_INVESTORS,
-  SAMPLE_MENTORS_EXPERTS,
   STAGE_OPTIONS,
   STARTUP_RESOURCES,
 } from '../data/pagesData';
 import { ACCELERATORS_DATA, PROGRAMS_DATA } from '../data/opportunitiesCatalog';
-import { api } from '../services/api';
-import { createOpenSession } from '../services/localAuth';
+import { api, getStoredToken, setStoredToken } from '../services/api';
 import { AnimatedCounter, SectionReveal } from '../components/PageWidgets';
 
 const FOUNDER_JOURNEY_STEPS = [
@@ -176,6 +173,7 @@ export function FounderPage({
   const [pitchDeckName, setPitchDeckName] = useState('');
   const [logoDocId, setLogoDocId] = useState('');
   const [logoName, setLogoName] = useState('');
+  const [pendingFiles, setPendingFiles] = useState({ pitchDeck: null, logo: null });
   const [uploadingField, setUploadingField] = useState('');
   const [regError, setRegError] = useState('');
   const [regSuccess, setRegSuccess] = useState('');
@@ -192,20 +190,15 @@ export function FounderPage({
       .catch(() => {});
   }, [userSession]);
 
-  // Combine DB investors with clearly marked sample investors
+  // Use backend-verified investor records directly
   const allInvestors = useMemo(() => {
-    const live = (opportunities?.investors || []).map((inv) => ({
+    return (opportunities?.investors || []).map((inv) => ({
       ...inv,
       isSample: false,
       previousInvestments:
         inv.portfolioInfo || inv.investmentPreferences || 'Active ecosystem investor',
       linkedin: inv.linkedin || '',
     }));
-    const seen = new Set(live.map((i) => `${i.name}|${i.organization}`.toLowerCase()));
-    const extras = SAMPLE_INVESTORS.filter(
-      (s) => !seen.has(`${s.name}|${s.organization}`.toLowerCase())
-    );
-    return [...live, ...extras];
   }, [opportunities]);
 
   const investorLocations = useMemo(() => {
@@ -270,14 +263,10 @@ export function FounderPage({
       deadlineNote: g.deadline ? '' : 'Verify active cohort dates on official portal.',
       isSample: false,
     }));
-    const seen = new Set(liveGrants.map((g) => String(g.name || '').toLowerCase()));
-    const rest = INDIAN_GRANT_SCHEMES.filter(
-      (s) => !seen.has(String(s.name || '').toLowerCase())
-    );
-    return [...liveGrants, ...rest];
+    return liveGrants.length > 0 ? liveGrants : INDIAN_GRANT_SCHEMES;
   }, [opportunities]);
 
-  // Combine DB mentors/experts with sample profiles
+  // Use DB mentors and experts directly without injecting sample directory profiles
   const allMentorsExperts = useMemo(() => {
     const rawMentors = Array.isArray(opportunities?.mentors) ? opportunities.mentors : [];
     const rawExperts = Array.isArray(opportunities?.experts) ? opportunities.experts : [];
@@ -301,12 +290,7 @@ export function FounderPage({
       organization: ex.organization || 'STUDLYF Network',
       isSample: false,
     }));
-    const merged = [...liveMentors, ...liveExperts];
-    const seen = new Set(merged.map((m) => String(m.name || '').toLowerCase()));
-    const extras = SAMPLE_MENTORS_EXPERTS.filter(
-      (s) => !seen.has(String(s.name || '').toLowerCase())
-    );
-    return [...merged, ...extras];
+    return [...liveMentors, ...liveExperts];
   }, [opportunities]);
 
   const filteredMentors = useMemo(() => {
@@ -420,20 +404,26 @@ export function FounderPage({
 
   const handleFileUpload = async (file, kind) => {
     if (!file) return;
-    setUploadingField(kind);
     setRegError('');
+    if (!getStoredToken()) {
+      setPendingFiles((prev) => ({ ...prev, [kind]: file }));
+      if (kind === 'pitchDeck') setPitchDeckName(file.name);
+      else setLogoName(file.name);
+      return;
+    }
+    setUploadingField(kind);
     try {
       const res = await api.uploadDocument(
         file,
-        kind === 'pitchDeck' ? 'pitch_deck' : 'logo'
+        kind === 'pitchDeck' ? 'pitch_deck' : 'startup_logo'
       );
-      if (res?.document?.id) {
+      if (res?.id) {
         if (kind === 'pitchDeck') {
-          setPitchDeckDocId(res.document.id);
-          setPitchDeckName(file.name);
+          setPitchDeckDocId(res.id);
+          setPitchDeckName(res.originalName || file.name);
         } else {
-          setLogoDocId(res.document.id);
-          setLogoName(file.name);
+          setLogoDocId(res.id);
+          setLogoName(res.originalName || file.name);
         }
       }
     } catch (err) {
@@ -457,19 +447,84 @@ export function FounderPage({
     }
   };
 
-  const handleRegisterStartup = (e) => {
+  const handleRegisterStartup = async (e) => {
     e.preventDefault();
     setRegError('');
     setRegSuccess('');
+    setRegSubmitting(true);
+    try {
+      const matchedState = INDIAN_STATES.find((s) => s.id === form.stateId);
+      const res = await api.register({
+        role: 'founder',
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        password: form.password,
+        startupName: form.startupName.trim(),
+        website: form.website.trim(),
+        industry: form.industry,
+        headquarters: form.headquarters.trim(),
+        stateId: form.stateId,
+        stateName: matchedState?.name || form.stateId,
+        foundingYear: form.foundingYear ? Number(form.foundingYear) : undefined,
+        startupDescription: form.startupDescription.trim(),
+        problemStatement: form.problemStatement.trim(),
+        solutionUvp: form.solutionUvp.trim(),
+        businessModel: form.businessModel.trim(),
+        fundingStage: form.fundingStage,
+        fundingRequirements: form.fundingRequirements.trim(),
+        traction: form.traction.trim(),
+        teamSize: form.teamSize.trim(),
+        pitchDeckDocId: pitchDeckDocId || undefined,
+        logoDocId: logoDocId || undefined,
+      });
 
-    const user = createOpenSession({
-      identifier: form.email,
-      fullName: form.fullName,
-      role: 'founder',
-    });
-    setRegSuccess('Account created successfully! Welcome to STUDLYF.');
-    onStartupCreated?.();
-    onAuthSuccess?.('', user, true);
+      if (res?.token && (pendingFiles.pitchDeck || pendingFiles.logo)) {
+        setStoredToken(res.token, true);
+        let nextPitchId = pitchDeckDocId;
+        let nextLogoId = logoDocId;
+        try {
+          if (pendingFiles.pitchDeck) {
+            const up = await api.uploadDocument(pendingFiles.pitchDeck, 'pitch_deck');
+            if (up?.id) nextPitchId = up.id;
+          }
+          if (pendingFiles.logo) {
+            const up = await api.uploadDocument(pendingFiles.logo, 'startup_logo');
+            if (up?.id) nextLogoId = up.id;
+          }
+          if (nextPitchId || nextLogoId) {
+            await api.saveFounderStartup({
+              name: form.startupName.trim(),
+              description: form.startupDescription.trim(),
+              website: form.website.trim(),
+              industry: form.industry,
+              stateId: form.stateId,
+              stateName: matchedState?.name || form.stateId,
+              headquarters: form.headquarters.trim(),
+              foundingYear: form.foundingYear ? Number(form.foundingYear) : undefined,
+              problemStatement: form.problemStatement.trim(),
+              solutionUvp: form.solutionUvp.trim(),
+              businessModel: form.businessModel.trim(),
+              fundingStage: form.fundingStage,
+              fundingRequirements: form.fundingRequirements.trim(),
+              traction: form.traction.trim(),
+              pitchDeckDocId: nextPitchId || undefined,
+              logoDocId: nextLogoId || undefined,
+            });
+          }
+        } catch {
+          // Non-blocking: founder account was registered cleanly
+        }
+      }
+
+      setRegSuccess('Account created successfully! Welcome to STUDLYF.');
+      onStartupCreated?.();
+      onAuthSuccess?.(res.token, res.user, true);
+    } catch (err) {
+      setRegError(err?.message || 'Unable to register founder startup.');
+    } finally {
+      setRegSubmitting(false);
+    }
   };
 
   const completionPct = useMemo(() => {
@@ -1167,7 +1222,7 @@ export function FounderPage({
                     </div>
                     <div>
                       <h3 className="text-lg font-bold text-white">
-                        {form.startupName || 'VaaniStack AI'}
+                        {form.startupName || 'Your Startup'}
                       </h3>
                       <p className="text-xs text-[#B6B9BF]">
                         {form.industry} · {form.fundingStage} ·{' '}
@@ -1689,7 +1744,7 @@ export function FounderPage({
                     required
                     value={form.startupName}
                     onChange={(e) => setForm((p) => ({ ...p, startupName: e.target.value }))}
-                    placeholder="VaaniStack AI"
+                    placeholder="Your Startup Name"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1711,7 +1766,7 @@ export function FounderPage({
                     required
                     value={form.email}
                     onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                    placeholder="aarav@vaanistack.in"
+                    placeholder="founder@yourcompany.in"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>
@@ -1743,7 +1798,7 @@ export function FounderPage({
                     type="url"
                     value={form.website}
                     onChange={(e) => setForm((p) => ({ ...p, website: e.target.value }))}
-                    placeholder="https://vaanistack.in"
+                    placeholder="https://yourcompany.in"
                     className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                   />
                 </div>

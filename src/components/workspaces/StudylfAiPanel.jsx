@@ -25,9 +25,9 @@ const INVESTOR_SUGGESTED_PROMPTS = [
 ];
 
 function buildDemoPreviewGuidance(question, startup) {
-  const name = startup?.name || 'Kinetix AI Labs';
-  const sector = startup?.industry || 'AI';
-  const stage = startup?.fundingStage || 'Seed';
+  const name = startup?.name || 'Your Startup';
+  const sector = startup?.industry || 'Technology';
+  const stage = startup?.fundingStage || 'Early Stage';
   const q = question.toLowerCase();
 
   if (q.includes('grant')) {
@@ -183,7 +183,7 @@ export function StudylfAiPanel({
       await onRefreshWorkspace?.();
     } catch (err) {
       setInlineNotice(
-        err?.message || 'Live AI request could not be completed. Showing demo preview mode.'
+        err?.message || 'Live AI request could not be completed. Please try again.'
       );
     } finally {
       setLoading(false);

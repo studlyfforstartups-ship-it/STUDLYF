@@ -226,7 +226,7 @@ export function FounderWorkspace({
 
   const [meetingDraft, setMeetingDraft] = useState({
     title: '',
-    organizer_name: '',
+    targetUserId: '',
     date: '',
     time: '11:00',
     agenda: '',
@@ -329,16 +329,7 @@ export function FounderWorkspace({
     };
 
     if (!getStoredToken()) {
-      setWorkspace((prev) => ({
-        ...(prev || {}),
-        startup: updatedStartup,
-        overview: {
-          ...(prev?.overview || {}),
-          profileCompletion: 100,
-        },
-      }));
-      onStartupUpdated?.(updatedStartup);
-      notifyUser('Startup profile saved in workspace.');
+      setError('Your session has expired. Please sign in again.');
       return;
     }
 
@@ -358,20 +349,8 @@ export function FounderWorkspace({
 
   const handleUploadDoc = async (file, category, linkToStartup = true) => {
     if (!getStoredToken()) {
-      const localDoc = {
-        id: `demo-doc-${Date.now()}`,
-        original_name: file.name,
-        category,
-        uploaded_at: new Date().toISOString(),
-        size_bytes: file.size || 0,
-        isDemo: true,
-      };
-      setWorkspace((prev) => ({
-        ...(prev || {}),
-        documents: [localDoc, ...(prev?.documents || [])],
-      }));
-      notifyUser(`Added ${file.name} to documents.`);
-      return localDoc;
+      setError('Your session has expired. Please sign in again.');
+      return null;
     }
 
     try {
@@ -523,7 +502,7 @@ export function FounderWorkspace({
           {user?.full_name || 'Founder Member'}
         </p>
         <p className="truncate text-xs text-[#4E5258]">
-          {startup?.name || 'Kinetix AI Labs'}
+          {startup?.name || 'Your Startup'}
         </p>
       </div>
 
@@ -583,7 +562,7 @@ export function FounderWorkspace({
             </button>
             <BrandLogo />
             <span className="hidden rounded-full border border-[#3B49DF]/25 bg-[#EEF0FC] px-3 py-1 font-mono text-[11px] font-semibold text-[#2F3CC8] sm:inline-block">
-              Founder Workspace · {startup?.name || 'Kinetix AI Labs'}
+              Founder Workspace · {startup?.name || 'Startup Profile'}
             </span>
           </div>
 
@@ -696,7 +675,7 @@ export function FounderWorkspace({
                               Welcome back, {user?.full_name || 'Founder'}
                             </span>
                             <h1 className="mt-1.5 font-serif text-[28px] leading-tight text-[#0E1012] sm:text-[32px]">
-                              {startup?.name || 'Kinetix AI Labs'}
+                              {startup?.name || 'Founder Workspace'}
                             </h1>
                             <p className="mt-2 text-sm leading-relaxed text-[#4E5258] sm:text-[15px]">
                               {startup?.description ||
@@ -705,15 +684,21 @@ export function FounderWorkspace({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full bg-[#EEF0FC] px-3 py-1 font-mono text-xs font-semibold text-[#2F3CC8]">
-                              {startup?.industry || 'AI'}
-                            </span>
-                            <span className="rounded-full border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-1 font-mono text-xs font-semibold text-[#0E1012]">
-                              {startup?.fundingStage || 'Seed'}
-                            </span>
-                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                              Sample Demo Workspace
-                            </span>
+                            {startup?.industry && (
+                              <span className="rounded-full bg-[#EEF0FC] px-3 py-1 font-mono text-xs font-semibold text-[#2F3CC8]">
+                                {startup.industry}
+                              </span>
+                            )}
+                            {startup?.fundingStage && (
+                              <span className="rounded-full border border-[#DCDCD4] bg-[#F4F4F0] px-3 py-1 font-mono text-xs font-semibold text-[#0E1012]">
+                                {startup.fundingStage}
+                              </span>
+                            )}
+                            {startup?.verificationStatus && (
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                                {startup.verificationStatus}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -722,13 +707,13 @@ export function FounderWorkspace({
                           <div className="flex items-center justify-between text-xs font-semibold">
                             <span className="text-[#4E5258]">Startup Profile Completion</span>
                             <span className="font-mono text-[#0E1012] tabular-nums">
-                              {overview.profileCompletion ?? 88}%
+                              {overview.profileCompletion ?? 0}%
                             </span>
                           </div>
                           <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#EFEFF5]">
                             <motion.div
                               initial={shouldReduceMotion ? false : { width: 0 }}
-                              animate={{ width: `${overview.profileCompletion ?? 88}%` }}
+                              animate={{ width: `${overview.profileCompletion ?? 0}%` }}
                               transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
                               className="h-full rounded-full bg-gradient-to-r from-[#2F3CC8] to-[#6D28D9]"
                             />
@@ -762,17 +747,21 @@ export function FounderWorkspace({
                             label: 'Applications Submitted',
                             value: overview.applicationsSubmitted ?? applications.length,
                             icon: Inbox,
-                            hint: 'Sample investor outreach',
+                            hint: 'Direct investor outreach',
                           },
                           {
                             label: 'Under Review',
-                            value: overview.applicationsUnderReview ?? 1,
+                            value:
+                              overview.applicationsUnderReview ??
+                              applications.filter((a) => a.status === 'Under Review').length,
                             icon: Clock,
                             hint: 'Active diligence',
                           },
                           {
                             label: 'Shortlisted',
-                            value: overview.shortlistedApplications ?? 1,
+                            value:
+                              overview.shortlistedApplications ??
+                              applications.filter((a) => a.status === 'Shortlisted').length,
                             icon: CheckCircle2,
                             hint: 'Partner review stage',
                           },
@@ -790,7 +779,9 @@ export function FounderWorkspace({
                           },
                           {
                             label: 'Pending Assignments',
-                            value: overview.pendingAssignments ?? 1,
+                            value:
+                              overview.pendingAssignments ??
+                              assignments.filter((a) => a.status !== 'Submitted' && a.status !== 'Completed').length,
                             icon: ClipboardList,
                             hint: 'Due from investors',
                           },
@@ -798,7 +789,7 @@ export function FounderWorkspace({
                             label: 'Offers Received',
                             value: overview.offersReceived ?? offers.length,
                             icon: FileText,
-                            hint: 'Sample term sheets',
+                            hint: 'Active term sheets',
                           },
                         ]}
                       />
@@ -944,7 +935,7 @@ export function FounderWorkspace({
                       <PageHeader
                         eyebrow="Company Record"
                         title="My Startup Profile"
-                        description="Manage Kinetix AI Labs details, founding team, traction, and funding requirements."
+                        description="Manage your startup details, founding team, traction, and funding requirements."
                         actions={
                           <button
                             type="button"
@@ -1221,7 +1212,7 @@ export function FounderWorkspace({
                             No applications match your filter
                           </p>
                           <p className="mt-1 text-sm text-[#4E5258]">
-                            Explore investors or reset your filters to view all sample applications.
+                            Explore investors or reset your filters to view all applications.
                           </p>
                         </div>
                       ) : (
@@ -1257,15 +1248,7 @@ export function FounderWorkspace({
                                         type="button"
                                         onClick={async () => {
                                           if (!getStoredToken()) {
-                                            setWorkspace((prev) => ({
-                                              ...(prev || {}),
-                                              applications: (prev?.applications || []).map((item) =>
-                                                item.id === a.id
-                                                  ? { ...item, status: 'Withdrawn' }
-                                                  : item
-                                              ),
-                                            }));
-                                            notifyUser('Application withdrawn.');
+                                            setError('Please sign in again to withdraw applications.');
                                             return;
                                           }
                                           await api.withdrawApplication(a.id);
@@ -1304,16 +1287,7 @@ export function FounderWorkspace({
                                         const txt = appReplyMap[a.id];
                                         if (!txt?.trim()) return;
                                         if (!getStoredToken()) {
-                                          setWorkspace((prev) => ({
-                                            ...(prev || {}),
-                                            applications: (prev?.applications || []).map((item) =>
-                                              item.id === a.id
-                                                ? { ...item, founder_response_message: txt.trim() }
-                                                : item
-                                            ),
-                                          }));
-                                          setAppReplyMap((p) => ({ ...p, [a.id]: '' }));
-                                          notifyUser('Response sent in workspace.');
+                                          setError('Please sign in again to respond.');
                                           return;
                                         }
                                         await api.respondApplicationInfo(a.id, txt.trim());
@@ -1466,27 +1440,7 @@ export function FounderWorkspace({
                                 onSubmit={async (e) => {
                                   e.preventDefault();
                                   if (!getStoredToken()) {
-                                    const newApp = {
-                                      id: `demo-app-${Date.now()}`,
-                                      investor_id: inv.id,
-                                      investor_name: inv.name,
-                                      investor_org: inv.organization || '',
-                                      status: 'Under Review',
-                                      pitch_note: pitchNote,
-                                      created_at: new Date().toISOString(),
-                                    };
-                                    setWorkspace((prev) => ({
-                                      ...(prev || {}),
-                                      applications: [newApp, ...(prev?.applications || [])],
-                                      overview: {
-                                        ...(prev?.overview || {}),
-                                        applicationsSubmitted:
-                                          (prev?.overview?.applicationsSubmitted || 0) + 1,
-                                      },
-                                    }));
-                                    setPitchNote('');
-                                    setApplyingInvestorId('');
-                                    notifyUser('Application submitted in workspace.');
+                                    setError('Please sign in again to submit an application.');
                                     return;
                                   }
                                   await api.applyToInvestor({ investorUserId: inv.id, pitchNote });
@@ -1615,13 +1569,7 @@ export function FounderWorkspace({
                                     type="button"
                                     onClick={async () => {
                                       if (!getStoredToken()) {
-                                        setWorkspace((prev) => {
-                                          const cur = prev?.savedGrantIds || [];
-                                          const next = isSaved
-                                            ? cur.filter((id) => id !== g.id)
-                                            : [...cur, g.id];
-                                          return { ...(prev || {}), savedGrantIds: next };
-                                        });
+                                        setError('Please sign in again to bookmark grants.');
                                         return;
                                       }
                                       if (isSaved) await api.unsaveGrant(g.id);
@@ -1652,24 +1600,7 @@ export function FounderWorkspace({
                                   onSubmit={async (e) => {
                                     e.preventDefault();
                                     if (!getStoredToken()) {
-                                      setWorkspace((prev) => ({
-                                        ...(prev || {}),
-                                        grantApplications: [
-                                          {
-                                            id: `demo-gapp-${Date.now()}`,
-                                            grantId: g.id,
-                                            grantTitle: g.title,
-                                            statement: grantStatement,
-                                            status: 'Tracked',
-                                            createdAt: new Date().toISOString(),
-                                          },
-                                          ...(prev?.grantApplications || []),
-                                        ],
-                                      }));
-                                      setGrantStatement('');
-                                      setGrantDocId(null);
-                                      setApplyingGrantId('');
-                                      notifyUser('Grant application tracked.');
+                                      setError('Please sign in again to submit grant applications.');
                                       return;
                                     }
                                     await api.applyToGrant(g.id, {
@@ -1818,24 +1749,7 @@ export function FounderWorkspace({
                           onSubmit={async (e) => {
                             e.preventDefault();
                             if (!getStoredToken()) {
-                              setWorkspace((prev) => ({
-                                ...(prev || {}),
-                                mentorshipRequests: [
-                                  {
-                                    id: `demo-mreq-${Date.now()}`,
-                                    target_name: requestTarget.name,
-                                    target_type: requestTarget._type,
-                                    topic: reqTopic,
-                                    status: 'Requested (Demo)',
-                                    created_at: new Date().toISOString(),
-                                  },
-                                  ...(prev?.mentorshipRequests || []),
-                                ],
-                              }));
-                              setRequestTarget(null);
-                              setReqTopic('');
-                              setReqDetails('');
-                              notifyUser('Mentorship request submitted.');
+                              setError('Please sign in again to request a mentorship session.');
                               return;
                             }
                             await api.requestNetworkSession({
@@ -2000,22 +1914,7 @@ export function FounderWorkspace({
                                     type="button"
                                     onClick={async () => {
                                       if (!getStoredToken()) {
-                                        setWorkspace((prev) => ({
-                                          ...(prev || {}),
-                                          assignments: (prev?.assignments || []).map((item) =>
-                                            item.id === asg.id
-                                              ? {
-                                                  ...item,
-                                                  status: 'Submitted',
-                                                  submission_notes:
-                                                    asgNotesMap[asg.id] ||
-                                                    item.submission_notes ||
-                                                    'Submitted',
-                                                }
-                                              : item
-                                          ),
-                                        }));
-                                        notifyUser('Assignment submitted.');
+                                        setError('Please sign in again to submit assignments.');
                                         return;
                                       }
                                       await api.submitAssignment(asg.id, {
@@ -2045,25 +1944,7 @@ export function FounderWorkspace({
                                     const txt = asgCommentMap[asg.id];
                                     if (!txt?.trim()) return;
                                     if (!getStoredToken()) {
-                                      setWorkspace((prev) => ({
-                                        ...(prev || {}),
-                                        assignments: (prev?.assignments || []).map((item) =>
-                                          item.id === asg.id
-                                            ? {
-                                                ...item,
-                                                comments: [
-                                                  ...(item.comments || []),
-                                                  {
-                                                    id: `c-${Date.now()}`,
-                                                    author_name: user?.full_name || 'Founder',
-                                                    comment: txt.trim(),
-                                                  },
-                                                ],
-                                              }
-                                            : item
-                                        ),
-                                      }));
-                                      setAsgCommentMap((p) => ({ ...p, [asg.id]: '' }));
+                                      setError('Please sign in again to comment.');
                                       return;
                                     }
                                     await api.addAssignmentComment(asg.id, txt.trim());
@@ -2169,13 +2050,7 @@ export function FounderWorkspace({
                                 type="button"
                                 onClick={async () => {
                                   if (!getStoredToken()) {
-                                    setWorkspace((prev) => ({
-                                      ...(prev || {}),
-                                      meetings: (prev?.meetings || []).map((item) =>
-                                        item.id === m.id ? { ...item, status: 'Accepted' } : item
-                                      ),
-                                    }));
-                                    notifyUser('Meeting accepted.');
+                                    setError('Please sign in again to update meetings.');
                                     return;
                                   }
                                   await api.respondMeetingFounder(m.id, { status: 'Accepted' });
@@ -2189,15 +2064,7 @@ export function FounderWorkspace({
                                 type="button"
                                 onClick={async () => {
                                   if (!getStoredToken()) {
-                                    setWorkspace((prev) => ({
-                                      ...(prev || {}),
-                                      meetings: (prev?.meetings || []).map((item) =>
-                                        item.id === m.id
-                                          ? { ...item, status: 'Reschedule Requested' }
-                                          : item
-                                      ),
-                                    }));
-                                    notifyUser('Reschedule requested.');
+                                    setError('Please sign in again to update meetings.');
                                     return;
                                   }
                                   await api.respondMeetingFounder(m.id, {
@@ -2214,13 +2081,7 @@ export function FounderWorkspace({
                                 type="button"
                                 onClick={async () => {
                                   if (!getStoredToken()) {
-                                    setWorkspace((prev) => ({
-                                      ...(prev || {}),
-                                      meetings: (prev?.meetings || []).map((item) =>
-                                        item.id === m.id ? { ...item, status: 'Declined' } : item
-                                      ),
-                                    }));
-                                    notifyUser('Meeting declined.');
+                                    setError('Please sign in again to update meetings.');
                                     return;
                                   }
                                   await api.respondMeetingFounder(m.id, { status: 'Declined' });
@@ -2343,16 +2204,7 @@ export function FounderWorkspace({
                                     onSubmit={async (e) => {
                                       e.preventDefault();
                                       if (!getStoredToken()) {
-                                        setWorkspace((prev) => ({
-                                          ...(prev || {}),
-                                          offers: (prev?.offers || []).map((item) =>
-                                            item.id === o.id
-                                              ? { ...item, status: 'Accepted' }
-                                              : item
-                                          ),
-                                        }));
-                                        setAcceptingOfferId(null);
-                                        notifyUser('Offer proposal accepted.');
+                                        setError('Please sign in again to accept offers.');
                                         return;
                                       }
                                       await api.respondOfferFounder(o.id, {
@@ -2391,16 +2243,21 @@ export function FounderWorkspace({
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setWorkspace((prev) => ({
-                                          ...(prev || {}),
-                                          offers: (prev?.offers || []).map((item) =>
-                                            item.id === o.id
-                                              ? { ...item, status: 'Declined' }
-                                              : item
-                                          ),
-                                        }));
-                                        notifyUser('Offer declined.');
+                                      onClick={async () => {
+                                        if (!getStoredToken()) {
+                                          setError('Please sign in again to respond to offers.');
+                                          return;
+                                        }
+                                        try {
+                                          await api.respondOfferFounder(o.id, {
+                                            action: 'decline',
+                                            responseNote: offerResponseNote,
+                                          });
+                                          await loadWorkspace();
+                                          notifyUser('Offer declined.');
+                                        } catch (err) {
+                                          setError(err?.message || 'Unable to decline offer.');
+                                        }
                                       }}
                                       className="rounded-lg border border-[#DCDCD4] px-3.5 py-1.5 text-xs font-semibold text-[#4E5258]"
                                     >
@@ -2501,11 +2358,7 @@ export function FounderWorkspace({
                                 <div className="flex items-center gap-2">
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      notifyUser(
-                                        `${d.original_name || d.originalName} (${d.category}) ready.`
-                                      )
-                                    }
+                                    onClick={() => api.openDocument(d.id)}
                                     className="rounded-lg border border-[#DCDCD4] px-3 py-1.5 text-xs font-semibold text-[#2F3CC8]"
                                   >
                                     View
@@ -2549,7 +2402,7 @@ export function FounderWorkspace({
         open={publicProfileOpen}
         onClose={() => setPublicProfileOpen(false)}
         subtitle="Public Startup Preview"
-        title={startup?.name || 'Kinetix AI Labs'}
+        title={startup?.name || 'Startup Profile'}
       >
         <div className="space-y-4 text-sm text-[#4E5258]">
           <div className="flex flex-wrap gap-2">
@@ -2710,29 +2563,38 @@ export function FounderWorkspace({
         title="Schedule Meeting"
       >
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
+            if (!getStoredToken()) {
+              setError('Please sign in again to request a meeting.');
+              return;
+            }
+            const participantId =
+              meetingDraft.targetUserId ||
+              investors[0]?.id ||
+              mentors.find((m) => m.user_id)?.user_id ||
+              experts.find((ex) => ex.user_id)?.user_id ||
+              '';
+            if (!participantId) {
+              setError('Select an investor, mentor, or expert to request a meeting with.');
+              return;
+            }
             const scheduledIso = meetingDraft.date
               ? new Date(`${meetingDraft.date}T${meetingDraft.time || '11:00'}`).toISOString()
               : new Date(Date.now() + 86400000).toISOString();
-            const newMtg = {
-              id: `demo-mtg-${Date.now()}`,
-              title: meetingDraft.title || 'Founder Sync',
-              organizer_name: meetingDraft.organizer_name || 'Investor Partner',
-              scheduled_at: scheduledIso,
-              duration_minutes: 30,
-              timezone: 'Asia/Kolkata (IST)',
-              agenda: meetingDraft.agenda,
-              status: 'Accepted',
-              isDemo: true,
-            };
-            setWorkspace((prev) => ({
-              ...(prev || {}),
-              meetings: [newMtg, ...(prev?.meetings || [])],
-            }));
-            setScheduleMeetingOpen(false);
-            setMeetingDraft({ title: '', organizer_name: '', date: '', time: '11:00', agenda: '' });
-            notifyUser('Meeting scheduled in workspace.');
+            try {
+              await api.requestMeeting({
+                targetUserId: participantId,
+                scheduledAt: scheduledIso,
+                purpose: [meetingDraft.title, meetingDraft.agenda].filter(Boolean).join(' — '),
+              });
+              setScheduleMeetingOpen(false);
+              setMeetingDraft({ title: '', targetUserId: '', date: '', time: '11:00', agenda: '' });
+              await loadWorkspace();
+              notifyUser('Meeting request sent.');
+            } catch (err) {
+              setError(err?.message || 'Unable to request meeting.');
+            }
           }}
           className="space-y-3"
         >
@@ -2744,13 +2606,32 @@ export function FounderWorkspace({
             placeholder="Meeting title *"
             className="w-full rounded-xl border border-[#DCDCD4] bg-[#F8F8FA] px-3.5 py-2.5 text-sm"
           />
-          <input
-            type="text"
-            value={meetingDraft.organizer_name}
-            onChange={(e) => setMeetingDraft((d) => ({ ...d, organizer_name: e.target.value }))}
-            placeholder="Participant / Investor name"
+          <select
+            value={meetingDraft.targetUserId}
+            onChange={(e) => setMeetingDraft((d) => ({ ...d, targetUserId: e.target.value }))}
             className="w-full rounded-xl border border-[#DCDCD4] bg-[#F8F8FA] px-3.5 py-2.5 text-sm"
-          />
+          >
+            <option value="">Select investor, mentor, or expert *</option>
+            {investors.map((inv) => (
+              <option key={`inv-${inv.id}`} value={inv.id}>
+                {inv.name || inv.organization} (Investor)
+              </option>
+            ))}
+            {mentors
+              .filter((m) => m.user_id)
+              .map((m) => (
+                <option key={`mnt-${m.id}`} value={m.user_id}>
+                  {m.name} (Mentor)
+                </option>
+              ))}
+            {experts
+              .filter((ex) => ex.user_id)
+              .map((ex) => (
+                <option key={`exp-${ex.id}`} value={ex.user_id}>
+                  {ex.name} (Expert)
+                </option>
+              ))}
+          </select>
           <div className="grid grid-cols-2 gap-3">
             <input
               type="date"
@@ -2806,13 +2687,21 @@ export function FounderWorkspace({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setWorkspace((prev) => ({
-                    ...(prev || {}),
-                    documents: (prev?.documents || []).filter((d) => d.id !== deleteDocTarget.id),
-                  }));
-                  setDeleteDocTarget(null);
-                  notifyUser('Document removed from workspace.');
+                onClick={async () => {
+                  if (!getStoredToken()) {
+                    setError('Please sign in again to delete documents.');
+                    setDeleteDocTarget(null);
+                    return;
+                  }
+                  try {
+                    await api.deleteDocument(deleteDocTarget.id);
+                    setDeleteDocTarget(null);
+                    await loadWorkspace();
+                    notifyUser('Document deleted from workspace.');
+                  } catch (err) {
+                    setError(err?.message || 'Unable to delete document.');
+                    setDeleteDocTarget(null);
+                  }
                 }}
                 className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
               >

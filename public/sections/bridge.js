@@ -105,6 +105,8 @@
     }
 
     if (section === 'ecosystem-hub') {
+      var hubRoute = el.getAttribute('data-route');
+      if (hubRoute) return hubRoute;
       if (el.matches('#panel button.btn')) return HUB_ROUTES[text] || null;
       return null;
     }
